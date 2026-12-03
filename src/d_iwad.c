@@ -27,6 +27,7 @@
 #include "deh_str.h"
 #include "doomkeys.h"
 #include "d_iwad.h"
+#include "d_prinstall.h" // [Daniel DOOM] DEMO.1/DEMO.2
 #include "i_system.h"
 #include "m_argv.h"
 #include "m_config.h"
@@ -977,6 +978,47 @@ static char *FindWADNearby(const char *name, char *searched, size_t len)
     return found;
 }
 
+// [Daniel DOOM] The press release beta as id shipped it is DEMO.1 and
+// DEMO.2 (halves of an installer archive), not DOOMPRES.WAD.  If those are
+// near the game, unpack DOOMPRES.WAD from them once.
+static char *UnpackPressBetaNearby(void)
+{
+    char scratch[1024];
+    char *demo1, *exedir, *wad;
+    const char *error;
+
+    demo1 = M_FileCaseExists("DEMO.1");
+    if (demo1 == NULL)
+    {
+        demo1 = FindWADNearby("DEMO.1", scratch, sizeof(scratch));
+    }
+    if (demo1 == NULL)
+    {
+        return NULL;
+    }
+
+    {
+        char *base = SDL_GetBasePath();
+
+        exedir = M_StringDuplicate(base != NULL ? base : ".");
+        SDL_free(base);
+    }
+
+    printf("D_FindIWAD: unpacking DOOMPRES.WAD from %s and DEMO.2\n", demo1);
+    wad = D_UnpackPressBeta(demo1, exedir, configdir, &error);
+    if (wad == NULL)
+    {
+        I_Error("The press release beta is here as DEMO.1 and DEMO.2,\n"
+                "but DOOMPRES.WAD could not be unpacked from them:\n%s.",
+                error);
+    }
+    printf("D_FindIWAD: wrote %s\n", wad);
+
+    free(exedir);
+    free(demo1);
+    return wad;
+}
+
 //
 // D_TryWADByName
 //
@@ -1038,17 +1080,25 @@ char *D_FindIWAD(int mask, GameMission_t *mission)
 
             result = FindWADNearby(iwadfile, searched, sizeof(searched));
 
-            if (result != NULL)
+            if (result == NULL
+             && !strcasecmp(M_BaseName(iwadfile), "DOOMPRES.WAD"))
+            {
+                result = UnpackPressBetaNearby();
+            }
+            else if (result != NULL)
             {
                 printf("D_FindIWAD: %s not in the game folder; using %s\n",
                        iwadfile, result);
             }
             else
             {
-                I_Error("Could not find %s.\n\n"
+                I_Error("Could not find %s%s.\n\n"
                         "Put it in the same folder as daniel-doom.exe.\n"
                         "Looked in the current folder and:\n%s",
-                        iwadfile, searched);
+                        iwadfile,
+                        strcasecmp(M_BaseName(iwadfile), "DOOMPRES.WAD") ? ""
+                            : " (or the beta's original DEMO.1 + DEMO.2)",
+                        searched);
             }
         }
         

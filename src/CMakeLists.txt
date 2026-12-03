@@ -16,6 +16,7 @@ set(COMMON_SOURCE_FILES
 set(DEDSERV_FILES
     d_dedicated.c
     d_iwad.c            d_iwad.h
+    d_prinstall.c       d_prinstall.h
     d_mode.c            d_mode.h
     deh_str.c           deh_str.h
     i_timer.c           i_timer.h
@@ -67,6 +68,7 @@ set(GAME_SOURCE_FILES
                         doomkeys.h
                         doomtype.h
     d_iwad.c            d_iwad.h
+    d_prinstall.c       d_prinstall.h
     d_loop.c            d_loop.h
     d_mode.c            d_mode.h
                         d_ticcmd.h
@@ -234,6 +236,7 @@ set(SETUP_FILES
     deh_str.c           deh_str.h
     d_mode.c            d_mode.h
     d_iwad.c            d_iwad.h
+    d_prinstall.c       d_prinstall.h
     i_timer.c           i_timer.h
     m_config.c          m_config.h
     m_controls.c        m_controls.h
@@ -280,7 +283,7 @@ if (DEFINED EMSCRIPTEN)
     set_target_properties("${PROGRAM_PREFIX}hexen" PROPERTIES LINK_FLAGS "${SDL_FLAGS} -s ALLOW_MEMORY_GROWTH=1 -s ASYNCIFY=1 -s EXPORTED_FUNCTIONS=_main,ccall,cwrap,FS,ENV,PATH,ERRNO_CODES")
 endif()
 
-add_executable(midiread midifile.c z_native.c i_system.c m_argv.c m_misc.c d_iwad.c deh_str.c m_config.c)
+add_executable(midiread midifile.c z_native.c i_system.c m_argv.c m_misc.c d_iwad.c d_prinstall.c deh_str.c m_config.c)
 target_compile_definitions(midiread PRIVATE "-DTEST")
 target_include_directories(midiread PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/../")
 if (EMSCRIPTEN_SDL_PORTS)
@@ -290,7 +293,7 @@ else()
     target_link_libraries(midiread SDL2::SDL2)
 endif()
 
-add_executable(mus2mid mus2mid.c memio.c z_native.c i_system.c m_argv.c m_misc.c d_iwad.c deh_str.c m_config.c)
+add_executable(mus2mid mus2mid.c memio.c z_native.c i_system.c m_argv.c m_misc.c d_iwad.c d_prinstall.c deh_str.c m_config.c)
 target_compile_definitions(mus2mid PRIVATE "-DSTANDALONE")
 target_include_directories(mus2mid PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/../")
 if (EMSCRIPTEN_SDL_PORTS)
