@@ -1,102 +1,61 @@
-# Chocolate Doom
+# Daniel DOOM
 
-Chocolate Doom aims to accurately reproduce the original DOS version of
-Doom and other games based on the Doom engine in a form that can be
-run on modern computers.
+A Doom source port that picks up where id Software's **press release pre-beta**
+(`NEWDOOM.EXE`, 4 October 1993) left off. It plays the beta's levels with the
+beta's own rules, alongside *The Ultimate Doom*, *Doom II* and modern WADs.
 
-Originally, Chocolate Doom was only a Doom source port. The project
-now includes ports of Heretic and Hexen, and Strife.
+Daniel DOOM is built on [Chocolate Doom](https://github.com/chocolate-doom/chocolate-doom)
+3.1.1, which is id Software's GPL Doom source made to behave exactly like the
+DOS executables. That exactness is what keeps original demos in sync.
 
-Chocolate Doom’s aims are:
+## Goals
 
- * To always be 100% Free and Open Source software.
- * Portability to as many different operating systems as possible.
- * Accurate reproduction of the original DOS versions of the games,
-   including bugs.
- * Compatibility with the DOS demo, configuration and savegame files.
- * To provide an accurate retro “feel” (display and input should
-   behave the same).
+- **Press release beta as a first-class game.** `DOOMPRES.WAD` is detected and
+  runs under beta rules (weapons, items, status bar, renderer quirks). Those
+  rules are checked against a static recompilation of the real `NEWDOOM.EXE`.
+- **Sound for the beta.** The beta shipped silent. Sounds and music come from a
+  release IWAD you own (Freedoom as a fallback).
+- **Bug fixes without broken demos.** Compatibility levels: beta, Doom 1.9
+  (all variants) and a "fixed" level. Demos always play under the rules they
+  were recorded with.
+- **Smooth play above 35 fps.** Rendering is interpolated, so the 35 Hz game
+  simulation and demo playback are unaffected.
+- Widescreen and high-resolution rendering, WASD defaults with full rebinding,
+  XInput/game controllers through SDL.
+- Raised limits and performance work, then mod support in stages (PWADs,
+  DeHackEd, UMAPINFO, ...).
 
-More information about the philosophy and design behind Chocolate Doom
-can be found in the PHILOSOPHY file distributed with the source code.
+## Game data
 
-## Setting up gameplay
+No id Software data is included or will be committed. You need your own:
 
-For instructions on how to set up Chocolate Doom for play, see the
-INSTALL file.
+| Game | Files |
+|---|---|
+| Press release beta | `DOOMPRES.WAD` (+ `TEXTURE2.LMP`). If you only have id's original `DEMO.1`/`DEMO.2`, join and unpack them first. |
+| The Ultimate Doom / Doom | `DOOM.WAD` |
+| Doom II | `DOOM2.WAD` |
 
-## Configuration File
+## Building
 
-Chocolate Doom is compatible with the DOS Doom configuration file
-(normally named `default.cfg`). Existing configuration files for DOS
-Doom should therefore simply work out of the box. However, Chocolate
-Doom also provides some extra settings. These are stored in a
-separate file named `chocolate-doom.cfg`.
+Linux:
 
-The configuration can be edited using the chocolate-setup tool.
+    cmake -B build && cmake --build build --target daniel-doom
 
-## Command line options
+Windows (cross-compiled with mingw-w64 from Linux):
 
-Chocolate Doom supports a number of command line parameters, including
-some extras that were not originally suported by the DOS versions. For
-binary distributions, see the CMDLINE file included with your
-download; more information is also available on the Chocolate Doom
-website.
+    ./build-windows.sh        # -> build-win/src/daniel-doom.exe + SDL2 DLLs
 
-## Playing TCs
+## Testing
 
-With Vanilla Doom there is no way to include sprites in PWAD files.
-Chocolate Doom’s ‘-file’ command line option behaves exactly the same
-as Vanilla Doom, and trying to play TCs by adding the WAD files using
-‘-file’ will not work.
+`tests/demo-regress.sh` plays every built-in demo of the IWADs in `$IWAD_DIR`
+with `-tichash`. That option hashes the whole simulation state every tic. The
+script compares the result with the golden hashes in `tests/demos/golden`,
+which were recorded from the unmodified engine. A change that alters demo
+playback fails at the exact tic where it diverges.
 
-Many Total Conversions (TCs) are distributed as a PWAD file which must
-be merged into the main IWAD. Typically a copy of DEUSF.EXE is
-included which performs this merge. Chocolate Doom includes a new
-option, ‘-merge’, which will simulate this merge. Essentially, the
-WAD directory is merged in memory, removing the need to modify the
-IWAD on disk.
+    IWAD_DIR=~/iwads tests/demo-regress.sh
 
-To play TCs using Chocolate Doom, run like this:
+## Licence
 
-```
-chocolate-doom -merge thetc.wad
-```
-
-Here are some examples:
-
-```
-chocolate-doom -merge batman.wad -deh batman.deh vbatman.deh  (Batman Doom)
-chocolate-doom -merge aoddoom1.wad -deh aoddoom1.deh  (Army of Darkness Doom)
-```
-
-## Other information
-
- * Chocolate Doom includes a number of different options for music
-   playback. See the README.Music file for more details.
-
- * More information, including information about how to play various
-   classic TCs, is available on the Chocolate Doom website:
-
-     https://www.chocolate-doom.org/
-
-   You are encouraged to sign up and contribute any useful information
-   you may have regarding the port!
-
- * Chocolate Doom is not perfect. Although it aims to accurately
-   emulate and reproduce the DOS executables, some behavior can be very
-   difficult to reproduce. Because of the nature of the project, you
-   may also encounter Vanilla Doom bugs; these are intentionally
-   present; see the NOT-BUGS file for more information.
-
-   New bug reports, feedback, questions or suggestions can be submitted
-   to the issue tracker on Github:
-
-     https://github.com/chocolate-doom/chocolate-doom/issues
-
- * Source code patches are welcome, but please follow the style
-   guidelines - see the file named HACKING included with the source
-   distribution.
-
- * Chocolate Doom is distributed under the GNU GPL. See the COPYING
-   file for more information.
+GNU General Public License, version 2 (see `COPYING.md`). Doom source code ©
+id Software; Chocolate Doom © its contributors (see `AUTHORS`).
