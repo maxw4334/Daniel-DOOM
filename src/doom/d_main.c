@@ -1550,10 +1550,10 @@ void D_AddBetaSoundSource(const char *iwadfile)
 
     if (found == NULL)
     {
-        printf(" Press release beta: no release IWAD found for sound "
-               "(put DOOM.WAD or DOOM2.WAD next to DOOMPRES.WAD).\n");
-        snd_noaudiodata = true;
-        return;
+        I_Error("The press release beta needs a release IWAD for its sound,\n"
+                "music and the menu screens it never had.\n\n"
+                "Put DOOM.WAD, DOOM2.WAD or Freedoom (freedoom1.wad, free to\n"
+                "download) in the same folder as DOOMPRES.WAD.");
     }
     printf(" Press release beta: sounds, music and missing screens from %s\n",
            found);
