@@ -61,10 +61,16 @@ class Map:
         ld = lumps[i + 3][1]
         n = struct.unpack_from('<i', ld)[0]
         self.lines = []
+        v03 = FORMAT == '03'    # 0.3: no special or tag on lines or sectors
         for k in range(n):
-            o = 4 + 36 * k
-            p1, p2, flags, length, special, tag = struct.unpack_from('<6h', ld, o)
-            sides = [struct.unpack_from('<6h', ld, o + 12 + 12 * s) for s in range(2)]
+            o = 4 + (32 if v03 else 36) * k
+            if v03:
+                p1, p2, flags, length = struct.unpack_from('<4h', ld, o)
+                special = tag = 0
+            else:
+                p1, p2, flags, length, special, tag = struct.unpack_from('<6h', ld, o)
+            hdr = 8 if v03 else 12
+            sides = [struct.unpack_from('<6h', ld, o + hdr + 12 * s) for s in range(2)]
             secs = [sides[0][1], sides[1][1] if flags & ML_TWOSIDED else -1]
             self.lines.append(dict(p1=p1, p2=p2, flags=flags, special=special, tag=tag, sec=secs))
         sd = lumps[i + 4][1]
@@ -72,8 +78,13 @@ class Map:
         self.sectors = []
         for k in range(n):
             o = struct.unpack_from('<i', sd, 4 + 4 * k)[0]
-            fh, ch, ft, ct, light, special, tag, lc = struct.unpack_from('<8h', sd, o)
-            sl = list(struct.unpack_from('<%dh' % lc, sd, o + 16))
+            if v03:
+                fh, ch, ft, ct, light, special, lc = struct.unpack_from('<7h', sd, o)
+                tag = 0
+                sl = list(struct.unpack_from('<%dh' % lc, sd, o + 14))
+            else:
+                fh, ch, ft, ct, light, special, tag, lc = struct.unpack_from('<8h', sd, o)
+                sl = list(struct.unpack_from('<%dh' % lc, sd, o + 16))
             self.sectors.append(dict(floor=fh, ceil=ch, ftex=ft, special=special, tag=tag, lines=sl))
         th = lumps[i + 5][1]
         n = struct.unpack_from('<i', th)[0]
@@ -497,11 +508,18 @@ def draw(m, path):
 
 
 LIFT101 = False
+FORMAT = '05'
 
 
 def use_engine(v):
     """0.4 has far fewer specials (decompiled P_PlayerUseSpecialLine /
     P_PlayerCrossSpecialLine): manual doors, lights and the exit."""
+    global FORMAT
+    FORMAT = v
+    if v == '03':
+        # 0.3's maps have no line specials or tags; its engine isn't decoded yet,
+        # so this assumes 0.4's step (24) and headroom (48)
+        CROSS.clear(); USE.clear(); MANUAL.clear()
     if v == '04':
         CROSS.clear(); CROSS.update({104: 'light', 1000: 'exit'})
         USE.clear(); USE.update({1: 'manual door'})
