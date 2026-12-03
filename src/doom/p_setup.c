@@ -21,6 +21,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "z_zone.h"
 
@@ -679,6 +680,8 @@ void P_GroupLines (void)
 }
 
 
+static boolean betamaplayout;
+
 static void P_LoadReject(int lumpnum)
 {
     int minlength;
@@ -770,8 +773,14 @@ P_SetupLevel
 
     leveltime = 0;
 	
+    // Daniel DOOM: press release beta maps have no REJECT lump; BLOCKMAP
+    // follows SECTORS directly.
+    betamaplayout = gamebeta
+                 && !strncasecmp(lumpinfo[lumpnum + ML_REJECT]->name,
+                                 "BLOCKMAP", 8);
+
     // note: most of this ordering is important	
-    P_LoadBlockMap (lumpnum+ML_BLOCKMAP);
+    P_LoadBlockMap (lumpnum + (betamaplayout ? ML_REJECT : ML_BLOCKMAP));
     P_LoadVertexes (lumpnum+ML_VERTEXES);
     P_LoadSectors (lumpnum+ML_SECTORS);
     P_LoadSideDefs (lumpnum+ML_SIDEDEFS);
@@ -782,7 +791,18 @@ P_SetupLevel
     P_LoadSegs (lumpnum+ML_SEGS);
 
     P_GroupLines ();
-    P_LoadReject (lumpnum+ML_REJECT);
+    if (betamaplayout)
+    {
+        // No reject table: every sector may see every other.
+        int len = (numsectors * numsectors + 7) / 8;
+
+        rejectmatrix = Z_Malloc(len, PU_LEVEL, &rejectmatrix);
+        memset(rejectmatrix, 0, len);
+    }
+    else
+    {
+        P_LoadReject (lumpnum+ML_REJECT);
+    }
 
     bodyqueslot = 0;
     deathmatch_p = deathmatchstarts;

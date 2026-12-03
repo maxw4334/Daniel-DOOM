@@ -58,6 +58,9 @@ typedef enum
 
 typedef enum
 {
+    exe_prbeta,      // NEWDOOM.EXE, press release pre-beta (Oct 4 1993);
+                     // older than every release, so version comparisons
+                     // give it the oldest behaviour
     exe_doom_1_2,    // Doom 1.2: shareware and registered
     exe_doom_1_5,    // Doom 1.5: "
     exe_doom_1_666,  // Doom 1.666: for shareware, registered and commercial
@@ -69,7 +72,6 @@ typedef enum
     exe_final,       // Final Doom
     exe_final2,      // Final Doom (alternate exe)
     exe_chex,        // Chex Quest executable (based on Final Doom)
-    exe_prbeta,      // NEWDOOM.EXE, press release pre-beta (Oct 4 1993)
 
     exe_heretic_1_3, // Heretic 1.3
 

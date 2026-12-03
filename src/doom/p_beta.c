@@ -227,3 +227,65 @@ void P_BetaUpdateAnims(void)
         }
     }
 }
+
+//
+// Bonus items and lives (pickup code at 0x2b0xx, 0x2ae6c, 0x2ae90).
+//
+// The four bonus items (demonic dagger, skullchest, evil sceptre, unholy
+// bible) only raise the ITEM count on the status bar; every 50 items give an
+// extra life.  The score gives a life each time it passes a threshold that
+// starts at 20000 and doubles.
+//
+
+void P_BetaGiveBonusItem(player_t *player, const char *message)
+{
+    player->betaitems++;
+    if (player->betaitems > 50)
+    {
+        player->betalives++;
+        player->betaitems -= 50;
+    }
+    player->message = message;
+}
+
+void P_BetaAddScore(player_t *player, int points)
+{
+    player->betascore += points;
+    if (player->betascore > player->betanextlife)
+    {
+        player->betalives++;
+        player->betanextlife <<= 1;
+    }
+}
+
+//
+// Levels.
+//
+// The beta's episode menu (0x2475c) starts E1M2, E2M5 or E3M2, the only map
+// of each episode in DOOMPRES.WAD.  Daniel DOOM plays them as one short
+// campaign: finishing a level moves on to the next episode's map, and the
+// third ends the game.
+//
+
+int P_BetaEpisodeMap(int episode)
+{
+    static const int maps[] = {2, 5, 2};
+
+    if (episode < 1 || episode > 3)
+    {
+        episode = 1;
+    }
+    return maps[episode - 1];
+}
+
+int P_BetaStartMap(int episode, int map)
+{
+    char name[9];
+
+    M_snprintf(name, sizeof(name), "E%dM%d", episode, map);
+    if (W_CheckNumForName(name) >= 0)
+    {
+        return map;
+    }
+    return P_BetaEpisodeMap(episode);
+}

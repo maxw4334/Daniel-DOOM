@@ -200,6 +200,10 @@ static void InitMusicModule(void)
 //  allocates channel buffer, sets S_sfx lookup.
 //
 
+// Set by the game when there is no audio data to play (e.g. the press
+// release beta without a release IWAD to borrow sounds from).
+boolean snd_noaudiodata = false;
+
 void I_InitSound(GameMission_t mission)
 {
     boolean nosound, nosfx, nomusic, nomusicpacks;
@@ -218,7 +222,7 @@ void I_InitSound(GameMission_t mission)
     // Disable sound effects. 
     //
 
-    nosfx = M_CheckParm("-nosfx") > 0;
+    nosfx = M_CheckParm("-nosfx") > 0 || snd_noaudiodata;
 
     //!
     // @vanilla
@@ -226,7 +230,7 @@ void I_InitSound(GameMission_t mission)
     // Disable music.
     //
 
-    nomusic = M_CheckParm("-nomusic") > 0;
+    nomusic = M_CheckParm("-nomusic") > 0 || snd_noaudiodata;
 
     //!
     //

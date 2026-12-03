@@ -164,6 +164,9 @@ typedef enum
     SPR_BRS1,
     SPR_TLMP,
     SPR_TLP2,
+    // Daniel DOOM: press release beta pickups (sprites only in DOOMPRES.WAD)
+    SPR_BON3,
+    SPR_BON4,
     NUMSPRITES
 
 } spritenum_t;
@@ -1137,6 +1140,9 @@ typedef enum
     S_TECH2LAMP2,
     S_TECH2LAMP3,
     S_TECH2LAMP4,
+    // Daniel DOOM: press release beta
+    S_BETA_BON3,
+    S_BETA_BON4,
     NUMSTATES
 } statenum_t;
 
@@ -1294,6 +1300,9 @@ typedef enum {
     MT_MISC84,
     MT_MISC85,
     MT_MISC86,
+    // Daniel DOOM: press release beta
+    MT_BETA_SCEPTRE,
+    MT_BETA_BIBLE,
     NUMMOBJTYPES
 
 } mobjtype_t;

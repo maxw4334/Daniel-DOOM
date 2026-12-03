@@ -688,6 +688,12 @@ void S_ChangeMusic(int musicnum, int looping)
     if (!music->lumpnum)
     {
         M_snprintf(namebuf, sizeof(namebuf), "d_%s", DEH_String(music->name));
+        if (gamebeta && W_CheckNumForName(namebuf) < 0)
+        {
+            // Press release beta with a sound source that lacks this
+            // track (e.g. Doom II has no D_E1M2): play nothing.
+            return;
+        }
         music->lumpnum = W_GetNumForName(namebuf);
     }
 

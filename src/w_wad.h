@@ -45,6 +45,10 @@ struct lumpinfo_s
     int		size;
     void       *cache;
 
+    // Daniel DOOM: size on disk of a press release beta patch, which is
+    // stored in an earlier layout and rebuilt when read; 0 otherwise.
+    int         patch16_size;
+
     // Used for hash table lookups
     lumpindex_t next;
 };
@@ -54,7 +58,10 @@ extern lumpinfo_t **lumpinfo;
 extern unsigned int numlumps;
 
 wad_file_t *W_AddFile(const char *filename);
+wad_file_t *W_AddFileFiltered(const char *filename,
+                              boolean (*keep)(const char *lumpname));
 void W_Reload(void);
+void W_ConvertBetaPatches(wad_file_t *wad);
 
 lumpindex_t W_CheckNumForName(const char *name);
 lumpindex_t W_GetNumForName(const char *name);

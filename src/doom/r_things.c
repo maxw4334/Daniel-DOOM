@@ -501,12 +501,23 @@ void R_ProjectSprite (mobj_t* thing)
 		 thing->sprite);
 #endif
     sprdef = &sprites[thing->sprite];
-#ifdef RANGECHECK
-    if ( (thing->frame&FF_FRAMEMASK) >= sprdef->numframes )
-	I_Error ("R_ProjectSprite: invalid sprite frame %i : %i ",
-		 thing->sprite, thing->frame);
-#endif
-    sprframe = &sprdef->spriteframes[ thing->frame & FF_FRAMEMASK];
+    if ( (thing->frame & FF_FRAMEMASK) < sprdef->numframes )
+    {
+        sprframe = &sprdef->spriteframes[ thing->frame & FF_FRAMEMASK ];
+    }
+    else if (gamebeta && sprdef->numframes > 0)
+    {
+        // Daniel DOOM: the press release beta has fewer frames for some
+        // sprites than the release states that animate them; show the
+        // first frame.
+        sprframe = &sprdef->spriteframes[0];
+    }
+    else
+    {
+        I_Error ("R_ProjectSprite: invalid sprite frame %i : %i ",
+                 thing->sprite, thing->frame);
+        return;
+    }
 
     if (sprframe->rotate)
     {
@@ -654,12 +665,23 @@ void R_DrawPSprite (pspdef_t* psp)
 		 psp->state->sprite);
 #endif
     sprdef = &sprites[psp->state->sprite];
-#ifdef RANGECHECK
-    if ( (psp->state->frame & FF_FRAMEMASK)  >= sprdef->numframes)
-	I_Error ("R_ProjectSprite: invalid sprite frame %i : %i ",
-		 psp->state->sprite, psp->state->frame);
-#endif
-    sprframe = &sprdef->spriteframes[ psp->state->frame & FF_FRAMEMASK ];
+    if ( (psp->state->frame & FF_FRAMEMASK) < sprdef->numframes )
+    {
+        sprframe = &sprdef->spriteframes[ psp->state->frame & FF_FRAMEMASK ];
+    }
+    else if (gamebeta && sprdef->numframes > 0)
+    {
+        // Daniel DOOM: the press release beta has fewer frames for some
+        // sprites than the release states that animate them; show the
+        // first frame.
+        sprframe = &sprdef->spriteframes[0];
+    }
+    else
+    {
+        I_Error ("R_ProjectSprite: invalid sprite frame %i : %i ",
+                 psp->state->sprite, psp->state->frame);
+        return;
+    }
 
     lump = sprframe->lump[0];
     flip = (boolean)sprframe->flip[0];
