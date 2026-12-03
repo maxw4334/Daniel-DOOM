@@ -1170,6 +1170,12 @@ void G_DoLoadLevel (void)
     {
         players[consoleplayer].message = "Press escape to quit.";
     }
+    else if (!demoplayback && I_SoundFailed())
+    {
+        // Daniel DOOM: say so instead of failing silently.
+        players[consoleplayer].message =
+            "NO SOUND DEVICE OPENED - SEE DANIEL-DOOM.LOG";
+    }
 } 
 
 static void SetJoyButtons(unsigned int buttons_mask)

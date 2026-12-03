@@ -8,9 +8,8 @@
 
 (function () {
   const KEY = {
-    up: 0xad, down: 0xaf, left: 0xac, right: 0xae, esc: 27, enter: 13,
-    tab: 9, fire: 0x80 + 0x1d, use: 32, shift: 0x80 + 0x36,
-    prevweapon: 91 /* [ */, nextweapon: 93 /* ] */, y: 121, n: 110,
+    up: 0xad, down: 0xaf, left: 0xac, right: 0xae, enter: 13,
+    y: 121, n: 110,
   };
   const STICK_RADIUS = 60;
 
@@ -22,6 +21,13 @@
   let lastMenuMode = -1;
 
   function $(id) { return document.getElementById(id); }
+  // In-game buttons send actions (the engine looks up the current key
+  // binding); menu buttons send fixed menu keys.
+  const ACTION = { fire: 0, use: 1, prevweapon: 2, nextweapon: 3, map: 4,
+                   menu: 5, run: 6 };
+  function action(code, down) {
+    if (window.Module && Module._daniel_web_action) Module._daniel_web_action(code, down ? 1 : 0);
+  }
   function key(code, down) {
     if (window.Module && Module._daniel_web_key) Module._daniel_web_key(code, down ? 1 : 0);
   }
@@ -29,10 +35,10 @@
     return ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   }
 
-  function holdButton(id, code) {
+  function holdButton(id, code, send = key) {
     const el = $(id);
-    const press = (e) => { e.preventDefault(); el.classList.add('down'); key(code, true); };
-    const release = (e) => { e.preventDefault(); el.classList.remove('down'); key(code, false); };
+    const press = (e) => { e.preventDefault(); el.classList.add('down'); send(code, true); };
+    const release = (e) => { e.preventDefault(); el.classList.remove('down'); send(code, false); };
     el.addEventListener('touchstart', press, { passive: false });
     el.addEventListener('touchend', release, { passive: false });
     el.addEventListener('touchcancel', release, { passive: false });
@@ -137,12 +143,12 @@
 
     setupStick();
     setupTurn();
-    holdButton('b-fire', KEY.fire);
-    holdButton('b-use', KEY.use);
-    holdButton('b-prev', KEY.prevweapon);
-    holdButton('b-next', KEY.nextweapon);
-    holdButton('b-map', KEY.tab);
-    holdButton('b-esc', KEY.esc);
+    holdButton('b-fire', ACTION.fire, action);
+    holdButton('b-use', ACTION.use, action);
+    holdButton('b-prev', ACTION.prevweapon, action);
+    holdButton('b-next', ACTION.nextweapon, action);
+    holdButton('b-map', ACTION.map, action);
+    holdButton('b-esc', ACTION.menu, action);
     holdButton('m-up', KEY.up);
     holdButton('m-down', KEY.down);
     holdButton('m-left', KEY.left);
@@ -156,7 +162,7 @@
       e.preventDefault();
       running = !running;
       run.classList.toggle('on', running);
-      key(KEY.shift, running);
+      action(ACTION.run, running);
     });
 
     // Keep settings between visits.

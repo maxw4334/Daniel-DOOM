@@ -1132,6 +1132,65 @@ static int GetSliceSize(void)
     return 1024;
 }
 
+// Daniel DOOM: open the mixer on SDL's preferred audio driver, and if that
+// fails try each other driver SDL was built with (on Windows: WASAPI, then
+// DirectSound, then waveOut), logging what happened.
+
+static boolean OpenMixerOnDriver(const char *driver)
+{
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0)
+    {
+        fprintf(stderr, "I_SDL_InitSound: audio driver %s: %s\n",
+                driver != NULL ? driver : "(default)", SDL_GetError());
+        return false;
+    }
+
+    if (Mix_OpenAudioDevice(snd_samplerate, AUDIO_S16SYS, 2, GetSliceSize(),
+                            NULL, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE) < 0)
+    {
+        fprintf(stderr, "I_SDL_InitSound: SDL_mixer on %s: %s\n",
+                SDL_GetCurrentAudioDriver() != NULL
+                    ? SDL_GetCurrentAudioDriver() : "(none)",
+                Mix_GetError());
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        return false;
+    }
+
+    return true;
+}
+
+static boolean OpenMixer(void)
+{
+    int i, n;
+
+    if (OpenMixerOnDriver(NULL))
+    {
+        return true;
+    }
+
+    n = SDL_GetNumAudioDrivers();
+    for (i = 0; i < n; i++)
+    {
+        const char *driver = SDL_GetAudioDriver(i);
+
+        if (!strcmp(driver, "dummy") || !strcmp(driver, "disk"))
+        {
+            continue;
+        }
+        // OVERRIDE so this also beats an SDL_AUDIODRIVER variable.
+        SDL_SetHintWithPriority(SDL_HINT_AUDIODRIVER, driver,
+                                SDL_HINT_OVERRIDE);
+        if (OpenMixerOnDriver(driver))
+        {
+            return true;
+        }
+    }
+
+    fprintf(stderr, "I_SDL_InitSound: no audio driver worked; "
+                    "sound effects are off.\n");
+    return false;
+}
+
 static boolean I_SDL_InitSound(GameMission_t mission)
 {
     int i;
@@ -1144,21 +1203,18 @@ static boolean I_SDL_InitSound(GameMission_t mission)
         channels_playing[i] = NULL;
     }
 
-    if (SDL_Init(SDL_INIT_AUDIO) < 0)
+    if (!OpenMixer())
     {
-        fprintf(stderr, "Unable to set up sound.\n");
-        return false;
-    }
-
-    if (Mix_OpenAudioDevice(snd_samplerate, AUDIO_S16SYS, 2, GetSliceSize(), NULL, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE) < 0)
-    {
-        fprintf(stderr, "Error initialising SDL_mixer: %s\n", Mix_GetError());
         return false;
     }
 
     ExpandSoundData = ExpandSoundData_SDL;
 
     Mix_QuerySpec(&mixer_freq, &mixer_format, &mixer_channels);
+    printf("I_SDL_InitSound: %s, %i Hz, %i channels, SDL_mixer %i.%i.%i\n",
+           SDL_GetCurrentAudioDriver(), mixer_freq, mixer_channels,
+           Mix_Linked_Version()->major, Mix_Linked_Version()->minor,
+           Mix_Linked_Version()->patch);
 
 #ifdef HAVE_LIBSAMPLERATE
     if (use_libsamplerate != 0)

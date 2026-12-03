@@ -30,11 +30,13 @@
 #include "i_system.h"
 
 #include "m_config.h"
+#include "m_controls.h"
 #include "m_fixed.h"
 #include "m_misc.h"
 
 static SDL_GameController *gamepad = NULL;
 static SDL_Joystick *joystick = NULL;
+static boolean gamepad_subsystem = false;
 
 // Configuration variables:
 
@@ -99,6 +101,10 @@ void I_ShutdownGamepad(void)
     {
         SDL_GameControllerClose(gamepad);
         gamepad = NULL;
+    }
+
+    if (SDL_WasInit(SDL_INIT_GAMECONTROLLER))
+    {
         SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
     }
 }
@@ -187,12 +193,16 @@ void I_InitGamepad(void)
         return;
     }
 
+    gamepad_subsystem = true;
     index = DeviceIndexGamepad();
+
+    // Daniel DOOM: keep the subsystem running with no pad attached, so a
+    // controller plugged in later is picked up (see PollForGamepad).
+    I_AtExit(I_ShutdownGamepad, true);
 
     if (index < 0)
     {
-        printf("I_InitGamepad: No gamepad found.\n");
-        SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
+        printf("I_InitGamepad: No gamepad found (plug one in at any time).\n");
         return;
     }
 
@@ -201,14 +211,13 @@ void I_InitGamepad(void)
     if (gamepad == NULL)
     {
         printf("I_InitGamepad: Failed to open gamepad: %s\n", SDL_GetError());
-        SDL_QuitSubSystem(SDL_INIT_GAMECONTROLLER);
         return;
     }
 
     joystick_index = index;
     gamepad_type = SDL_GameControllerTypeForIndex(index);
 
-    if (strcmp(joystick_guid, ""))
+    if (!strcmp(joystick_guid, ""))
     {
         joystick_guid = malloc(GUID_STRING_BUF_SIZE);
     }
@@ -221,7 +230,49 @@ void I_InitGamepad(void)
     SDL_GameControllerEventState(SDL_ENABLE);
 
     printf("I_InitGamepad: %s\n", SDL_GameControllerName(gamepad));
-    I_AtExit(I_ShutdownGamepad, true);
+}
+
+// Daniel DOOM: hot-plugging.  Called once a tic while gamepad mode is on.
+
+static void PollForGamepad(void)
+{
+    static int countdown = 0;
+    int index;
+
+    if (gamepad != NULL)
+    {
+        if (!SDL_GameControllerGetAttached(gamepad))
+        {
+            printf("I_UpdateGamepad: gamepad disconnected\n");
+            SDL_GameControllerClose(gamepad);
+            gamepad = NULL;
+        }
+        return;
+    }
+
+    if (!gamepad_subsystem || --countdown > 0)
+    {
+        return;
+    }
+
+    countdown = 35;
+
+    index = FindFirstGamepad();
+
+    if (index >= 0)
+    {
+        gamepad = SDL_GameControllerOpen(index);
+
+        if (gamepad != NULL)
+        {
+            joystick_index = index;
+            gamepad_type = SDL_GameControllerTypeForIndex(index);
+            SDL_JoystickEventState(SDL_ENABLE);
+            SDL_GameControllerEventState(SDL_ENABLE);
+            printf("I_UpdateGamepad: connected %s\n",
+                   SDL_GameControllerName(gamepad));
+        }
+    }
 }
 
 static int GetTriggerStateGamepad(SDL_GameControllerAxis trigger)
@@ -409,6 +460,8 @@ static int GetDirectionalInputGamepad(const int *axis_values)
 
 void I_UpdateGamepad(void)
 {
+    PollForGamepad();
+
     if (gamepad != NULL)
     {
         event_t ev;
@@ -439,6 +492,17 @@ void I_UpdateGamepad(void)
                                        joystick_look_invert,
                                        joystick_look_dead_zone);
         ev.data6 = GetDirectionalInputGamepad(axis_values);
+
+        // Daniel DOOM: A and B always confirm / go back in menus,
+        // whatever the in-game bindings are.
+        if (SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_A))
+        {
+            ev.data1 |= JOY_MENU_SELECT_BIT;
+        }
+        if (SDL_GameControllerGetButton(gamepad, SDL_CONTROLLER_BUTTON_B))
+        {
+            ev.data1 |= JOY_MENU_BACK_BIT;
+        }
 
         D_PostEvent(&ev);
     }
@@ -516,14 +580,21 @@ void I_InitJoystick(void)
 {
     int index;
 
-    if (!usejoystick || !strcmp(joystick_guid, ""))
+    if (!usejoystick)
     {
         return;
     }
 
+    // Daniel DOOM: gamepad mode needs no saved device; the first
+    // controller found is used.
     if (use_gamepad)
     {
         I_InitGamepad();
+        return;
+    }
+
+    if (!strcmp(joystick_guid, ""))
+    {
         return;
     }
 
@@ -787,6 +858,65 @@ void I_UpdateJoystick(void)
                                 joystick_look_dead_zone);
         ev.data6 = GetDirectionalInput(ev.data2, ev.data3);
         D_PostEvent(&ev);
+    }
+}
+
+// Daniel DOOM: modern twin-stick layout, applied once by the controls
+// upgrade.  Left stick moves and strafes, right stick turns, RT fires,
+// LT runs, A uses, LB/RB change weapon, Start opens the menu and Back
+// shows the automap.
+
+void I_SetModernGamepadDefaults(void)
+{
+    static const struct { int *var; int physical; } buttons[] =
+    {
+        { &joybfire,        GAMEPAD_BUTTON_TRIGGERRIGHT },
+        { &joybspeed,       GAMEPAD_BUTTON_TRIGGERLEFT },
+        { &joybuse,         SDL_CONTROLLER_BUTTON_A },
+        { &joybprevweapon,  SDL_CONTROLLER_BUTTON_LEFTSHOULDER },
+        { &joybnextweapon,  SDL_CONTROLLER_BUTTON_RIGHTSHOULDER },
+        { &joybmenu,        SDL_CONTROLLER_BUTTON_START },
+        { &joybautomap,     SDL_CONTROLLER_BUTTON_BACK },
+    };
+    int *unbound[] =
+    {
+        &joybstrafe, &joybstrafeleft, &joybstraferight, &joybjump,
+        &joybuseartifact, &joybinvleft, &joybinvright,
+        &joybflyup, &joybflydown, &joybflycenter,
+    };
+    int i;
+
+    usejoystick = 1;
+    use_gamepad = 1;
+    use_analog = 1;
+
+    joystick_x_axis = SDL_CONTROLLER_AXIS_RIGHTX;
+    joystick_x_invert = 0;
+    joystick_y_axis = SDL_CONTROLLER_AXIS_LEFTY;
+    joystick_y_invert = 0;
+    joystick_strafe_axis = SDL_CONTROLLER_AXIS_LEFTX;
+    joystick_strafe_invert = 0;
+    joystick_look_axis = -1;
+    joystick_x_dead_zone = 15;
+    joystick_y_dead_zone = 20;
+    joystick_strafe_dead_zone = 20;
+    joystick_turn_sensitivity = 10;
+    joystick_move_sensitivity = 10;
+
+    for (i = 0; i < NUM_VIRTUAL_BUTTONS; ++i)
+    {
+        joystick_physical_buttons[i] = i;
+    }
+
+    for (i = 0; i < arrlen(unbound); ++i)
+    {
+        *unbound[i] = -1;
+    }
+
+    for (i = 0; i < arrlen(buttons); ++i)
+    {
+        *buttons[i].var = i;
+        joystick_physical_buttons[i] = buttons[i].physical;
     }
 }
 

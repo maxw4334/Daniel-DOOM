@@ -755,9 +755,19 @@ void HU_Start(void)
     // [crispy] display names of single special levels in Automap
     HU_SetSpecialLevelName(W_WadNameForLump(maplumpinfo), &s);
 
+    // Daniel DOOM: the press release levels are early layouts that do not
+    // match the release maps' names, so show only the map slot.
+    if (gamebeta)
+    {
+        static char betatitle[8];
+
+        M_snprintf(betatitle, sizeof(betatitle), "E%dM%d",
+                   gameepisode, gamemap);
+        s = betatitle;
+    }
     // [crispy] explicitely display (episode and) map if the
     // map is from a PWAD or if the map title string has been dehacked
-    if (!W_IsIWADLump(maplumpinfo) &&
+    else if (!W_IsIWADLump(maplumpinfo) &&
         (DEH_HasStringReplacement(s) ||
         (!(crispy->havenerve && gamemission == pack_nerve) &&
         !(crispy->havemaster && gamemission == pack_master))))

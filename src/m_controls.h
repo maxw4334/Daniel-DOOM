@@ -202,6 +202,7 @@ extern int joybflycenter;
 extern int dclick_use;
 
 void M_BindBaseControls(void);
+int M_UpgradeControls(void);
 void M_BindHereticControls(void);
 void M_BindHexenControls(void);
 void M_BindStrifeControls(void);

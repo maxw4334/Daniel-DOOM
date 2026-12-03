@@ -30,6 +30,11 @@
 // autorun value.
 #define MAX_VIRTUAL_BUTTONS 20
 
+// Daniel DOOM: raw gamepad A/B, reported above the virtual buttons so
+// the menu can always be driven with them.
+#define JOY_MENU_SELECT_BIT (1 << MAX_VIRTUAL_BUTTONS)
+#define JOY_MENU_BACK_BIT   (1 << (MAX_VIRTUAL_BUTTONS + 1))
+
 // If this bit is set in a configuration file axis value, the axis is
 // not actually a joystick axis, but instead is a "button axis". This
 // means that instead of reading an SDL joystick axis, we read the
@@ -110,6 +115,7 @@ void I_ShutdownJoystick(void);
 void I_UpdateJoystick(void);
 
 void I_BindJoystickVariables(void);
+void I_SetModernGamepadDefaults(void);
 
 #endif /* #ifndef __I_JOYSTICK__ */
 

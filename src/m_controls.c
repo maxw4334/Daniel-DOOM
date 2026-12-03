@@ -30,16 +30,19 @@ int key_right = KEY_RIGHTARROW;
 int key_left = KEY_LEFTARROW;
 int key_reverse = 0; // [crispy]
 
-int key_up = KEY_UPARROW;
-int key_alt_up = 'w'; // [crispy]
-int key_down = KEY_DOWNARROW; 
-int key_alt_down = 's'; // [crispy]
-int key_strafeleft = ',';
-int key_alt_strafeleft = 'a'; // [crispy]
-int key_straferight = '.';
-int key_alt_straferight = 'd'; // [crispy]
+// Daniel DOOM: WASD by default.  The old arrow and comma/period keys stay
+// as second bindings (key_alt_*), and left/right arrows still turn.
+int key_up = 'w';
+int key_down = 's';
+int key_strafeleft = 'a';
+int key_straferight = 'd';
+int key_alt_up = KEY_UPARROW;
+int key_alt_down = KEY_DOWNARROW;
+int key_alt_strafeleft = ',';
+int key_alt_straferight = '.';
 int key_fire = KEY_RCTRL;
-int key_use = ' ';
+int key_use = 'e';
+int daniel_controls_version = 0;
 int key_strafe = KEY_RALT;
 int key_speed = KEY_RSHIFT; 
 int key_demospeed = KEYP_PLUS; // [crispy]
@@ -113,9 +116,9 @@ int key_invdrop   = KEY_BACKSPACE;
 //
 
 int mousebfire = 0;
-int mousebstrafe = 1;
-int mousebforward = 2;
-int mousebspeed = 3;
+int mousebstrafe = -1;
+int mousebforward = -1;
+int mousebspeed = -1;
 
 int mousebjump = -1;
 
@@ -124,7 +127,7 @@ int mousebstraferight = -1;
 int mousebturnleft = -1;
 int mousebturnright = -1;
 int mousebbackward = -1;
-int mousebuse = -1;
+int mousebuse = 1; // Daniel DOOM: right button uses
 int mousebmouselook = -1; // [crispy]
 int mousebreverse = -1; // [crispy]
 
@@ -272,6 +275,7 @@ void M_BindBaseControls(void)
     M_BindIntVariable("key_strafe",         &key_strafe);
     M_BindIntVariable("key_speed",          &key_speed);
     M_BindIntVariable("key_demospeed",      &key_demospeed); // [crispy]
+    M_BindIntVariable("daniel_controls_version", &daniel_controls_version);
 
     M_BindIntVariable("mouseb_fire",        &mousebfire);
     M_BindIntVariable("mouseb_strafe",      &mousebstrafe);
@@ -520,3 +524,46 @@ void M_ApplyPlatformDefaults(void)
     // no-op. Add your platform-specific patches here.
 }
 
+
+//
+// Daniel DOOM: move a config written by an older build (or by Chocolate
+// Doom) over to the modern layout once.  After that the player's own
+// changes are left alone.
+//
+
+#define DANIEL_CONTROLS_VERSION 1
+
+int M_UpgradeControls(void)
+{
+    if (daniel_controls_version >= DANIEL_CONTROLS_VERSION)
+    {
+        return false;
+    }
+
+    key_up = 'w';
+    key_down = 's';
+    key_strafeleft = 'a';
+    key_straferight = 'd';
+    key_left = KEY_LEFTARROW;
+    key_right = KEY_RIGHTARROW;
+    key_alt_up = KEY_UPARROW;
+    key_alt_down = KEY_DOWNARROW;
+    key_alt_strafeleft = ',';
+    key_alt_straferight = '.';
+    key_use = 'e';
+    key_fire = KEY_RCTRL;
+    key_speed = KEY_RSHIFT;
+    key_strafe = KEY_RALT;
+
+    mousebfire = 0;
+    mousebuse = 1;
+    mousebstrafe = -1;
+    mousebforward = -1;
+    mousebspeed = -1;
+    mousebnextweapon = 3;
+    mousebprevweapon = 4;
+
+    daniel_controls_version = DANIEL_CONTROLS_VERSION;
+
+    return true;
+}
