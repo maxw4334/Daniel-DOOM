@@ -31,6 +31,7 @@ static struct
     int map;
 } valid_modes[] = {
     { pack_chex, retail,     1, 5 },
+    { pack_prbeta, registered, 3, 9 },
     { doom,      shareware,  1, 9 },
     { doom,      registered, 3, 9 },
     { doom,      retail,     4, 9 },
@@ -133,6 +134,7 @@ static struct {
     { doom,     exe_final },
     { doom,     exe_final2 },
     { doom,     exe_chex },
+    { doom,     exe_prbeta },
     { heretic,  exe_heretic_1_3 },
     { hexen,    exe_hexen_1_1 },
     { hexen,    exe_hexen_1_1r2 },
@@ -148,7 +150,8 @@ boolean D_ValidGameVersion(GameMission_t mission, GameVersion_t version)
 
     if (mission == doom2 || mission == pack_plut || mission == pack_tnt
      || mission == pack_hacx || mission == pack_chex
-     || mission == pack_nerve || mission == pack_master)
+     || mission == pack_nerve || mission == pack_master
+     || mission == pack_prbeta)
     {
         mission = doom;
     }
@@ -174,6 +177,7 @@ boolean D_IsEpisodeMap(GameMission_t mission)
         case doom:
         case heretic:
         case pack_chex:
+        case pack_prbeta:
             return true;
 
         case none:
@@ -209,6 +213,8 @@ const char *D_GameMissionString(GameMission_t mission)
             return "hacx";
         case pack_chex:
             return "chex";
+        case pack_prbeta:
+            return "prbeta";
         case heretic:
             return "heretic";
         case hexen:

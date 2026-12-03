@@ -1141,6 +1141,7 @@ static const struct
     {"Final Doom",           "final",      exe_final},
     {"Final Doom (alt)",     "final2",     exe_final2},
     {"Chex Quest",           "chex",       exe_chex},
+    {"Press release beta",   "prbeta",     exe_prbeta},
     { NULL,                  NULL,         0},
 };
 
@@ -1194,7 +1195,13 @@ static void InitGameVersion(void)
     {
         // Determine automatically
 
-        if (gamemission == pack_chex)
+        if (gamemission == pack_prbeta)
+        {
+            // NEWDOOM.EXE: identified by iwad filename
+
+            gameversion = exe_prbeta;
+        }
+        else if (gamemission == pack_chex)
         {
             // chex.exe - identified by iwad filename
 

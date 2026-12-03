@@ -38,6 +38,7 @@ typedef enum
     doom2f,          // Doom 2: L'Enfer sur Terre
     pack_nerve,      // Doom 2: No Rest For The Living
     pack_master,     // Master Levels for Doom 2
+    pack_prbeta,     // Doom press release pre-beta (Oct 1993)
 
     none
 } GameMission_t;
@@ -70,6 +71,7 @@ typedef enum
     exe_final,       // Final Doom
     exe_final2,      // Final Doom (alternate exe)
     exe_chex,        // Chex Quest executable (based on Final Doom)
+    exe_prbeta,      // NEWDOOM.EXE, press release pre-beta (Oct 4 1993)
 
     exe_heretic_1_3, // Heretic 1.3
 

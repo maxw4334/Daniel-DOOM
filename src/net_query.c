@@ -721,6 +721,8 @@ static const char *GameDescription(GameMode_t mode, GameMission_t mission)
             return "plutonia";
         case pack_chex:
             return "chex";
+        case pack_prbeta:
+            return "prbeta";
         case pack_hacx:
             return "hacx";
         case heretic:
