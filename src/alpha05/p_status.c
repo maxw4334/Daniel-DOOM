@@ -241,7 +241,12 @@ void P_GetThingAt(byte* spot)
     }
 
     if (check == &actorcap)
-        IO_Error("P_GetThingAt: actor not located\n");
+    {
+        // Daniel DOOM: unfinished maps (MENUMAP) leave pickup marks with no
+        // actor behind them. Clear the stale mark instead of quitting.
+        *spot &= ~BMF_GETTABLE;
+        return;
+    }
 
     switch (check->r->sprite)
     {

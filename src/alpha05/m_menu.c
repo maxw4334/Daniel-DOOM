@@ -108,21 +108,25 @@ typedef enum
 	endgame,
 	readthis,
 	quitdoom,
+	levelselect,
 	main_end
 } main_e;
 
-menuitem_t MainMenu[5] =
+void M_LevelSelect(int choice);
+
+menuitem_t MainMenu[6] =
 {
 	{1, "M_NGAME", &M_NewGame},
 	{1, "M_OPTION", &M_Options},
 	{1, "M_ENDGAM", &M_EndGame},
 	{1, "M_RDTHIS", &M_ReadThis},
-	{1, "M_QUITG", &M_QuitDOOM}
+	{1, "M_QUITG", &M_QuitDOOM},
+	{1, "", &M_LevelSelect}		// Daniel DOOM: drawn as text
 };
 
 menu_t MainDef =
 {
-	5,
+	6,
 	NULL,
 	&MainMenu,
 	&M_DrawMainMenu,
@@ -307,6 +311,8 @@ menu_t* currentMenu;
 void M_DrawMainMenu(void)
 {
 	V_DrawPatch(94, 2, (patch_t*)W_GetName("M_DOOM"));
+	V_DrawStringDirect(MainDef.x, MainDef.y + levelselect * LINEHEIGHT + 3,
+		"LEVEL SELECT", hudfont);
 }
 
 //============================================= 
@@ -320,14 +326,160 @@ void M_DrawNewGame(void)
 	V_DrawPatch(54, 38, (patch_t*)W_GetName("M_SKILL"));
 }
 
+static char pendingmap[9];
+
 void M_NewGame(int choice)
 {
+	pendingmap[0] = '\0';
+	NewDef.prevMenu = &MainDef;
 	M_SetupNextMenu(&NewDef);
 }
 
 void M_StartGame(int choice)
 {
+	if (pendingmap[0])
+	{
+		G_StartMap(pendingmap, choice);
+		pendingmap[0] = '\0';
+		return;
+	}
 	G_StartNewGame(1, choice, 0);
+}
+
+//=============================================
+//
+// Daniel DOOM: LEVEL SELECT
+//
+// Lists every map in the WAD, including the ones id left unreachable
+// (E2M1, MENUMAP), then asks for a skill like New Game does.
+//
+//=============================================
+
+#define MAXLEVELS		64
+#define LEVELROWS		10
+#define LEVELROWHEIGHT	11
+#define LKEY_HOME		0x47
+#define LKEY_PGUP		0x49
+#define LKEY_END		0x4F
+#define LKEY_PGDN		0x51
+
+static char levelnames[MAXLEVELS][9];
+static int numlevels = -1;
+static int levelOn, levelTop;
+
+menu_t LevelDef =
+{
+	0,
+	&MainDef,
+	NULL,
+	NULL,
+	0, 0, 0, 0, 0
+};
+
+static void M_FindLevels(void)
+{
+	int i;
+
+	numlevels = 0;
+	for (i = 0; i + 1 < numlumps && numlevels < MAXLEVELS; i++)
+	{
+		if (strncmp(lumpinfo[i + 1].name, "FLATNAME", 8) == 0)
+		{
+			strncpy(levelnames[numlevels], lumpinfo[i].name, 8);
+			levelnames[numlevels][8] = '\0';
+			numlevels++;
+		}
+	}
+}
+
+// Maps the original world map can lead to; the rest were unreachable.
+extern boolean G_MapOnWorldMap(const char* name);
+
+int V_DrawStringDirect(int sx, int sy, char* string, font_t* font);
+
+static void M_CenterStringDirect(int y, char* string)
+{
+	V_DrawStringDirect(160 - V_StringWidth(string, hudfont) / 2, y, string, hudfont);
+}
+
+static void M_DrawLevelSelect(void)
+{
+	int i, y;
+	char line[40];
+
+	M_CenterStringDirect(14, "LEVEL SELECT");
+	for (i = 0; i < LEVELROWS && levelTop + i < numlevels; i++)
+	{
+		int n = levelTop + i;
+		y = 32 + i * LEVELROWHEIGHT;
+		snprintf(line, sizeof(line), "%s%s", levelnames[n],
+			G_MapOnWorldMap(levelnames[n]) ? "" : "   (unused)");
+		V_DrawStringDirect(120, y, line, hudfont);
+		if (n == levelOn)
+			V_DrawStringDirect(104, y, whichSkull ? ">" : "-", hudfont);
+	}
+	if (levelTop > 0)
+		V_DrawStringDirect(120, 32 - LEVELROWHEIGHT + 4, "...", hudfont);
+	if (levelTop + LEVELROWS < numlevels)
+		V_DrawStringDirect(120, 32 + LEVELROWS * LEVELROWHEIGHT, "...", hudfont);
+	if (--skullAnimCounter <= 0)
+	{
+		whichSkull ^= 1;
+		skullAnimCounter = 20;
+	}
+}
+
+void M_LevelSelect(int choice)
+{
+	if (numlevels < 0)
+		M_FindLevels();
+	if (numlevels == 0)
+		return;
+	if (levelOn >= numlevels)
+		levelOn = 0;
+	M_SetupNextMenu(&LevelDef);
+}
+
+static void M_LevelSelectKey(int ch)
+{
+	switch (ch)
+	{
+	case KEY_UPARROW:
+		levelOn = levelOn > 0 ? levelOn - 1 : numlevels - 1;
+		break;
+	case KEY_DOWNARROW:
+		levelOn = levelOn < numlevels - 1 ? levelOn + 1 : 0;
+		break;
+	case LKEY_PGUP:
+		levelOn -= LEVELROWS;
+		break;
+	case LKEY_PGDN:
+		levelOn += LEVELROWS;
+		break;
+	case LKEY_HOME:
+		levelOn = 0;
+		break;
+	case LKEY_END:
+		levelOn = numlevels - 1;
+		break;
+	case KEY_ENTER:
+		strcpy(pendingmap, levelnames[levelOn]);
+		NewDef.prevMenu = &LevelDef;
+		M_SetupNextMenu(&NewDef);
+		return;
+	case KEY_ESCAPE:
+		M_SetupNextMenu(&MainDef);
+		itemOn = levelselect;
+		return;
+	}
+	if (levelOn < 0)
+		levelOn = 0;
+	if (levelOn > numlevels - 1)
+		levelOn = numlevels - 1;
+	if (levelOn < levelTop)
+		levelTop = levelOn;
+	if (levelOn >= levelTop + LEVELROWS)
+		levelTop = levelOn - LEVELROWS + 1;
 }
 
 //============================================= 
@@ -554,6 +706,12 @@ void M_ControlCallback(int ch)
 		if (ch == KEY_ESCAPE)
 			M_StartControlPanel();
 	}
+	else if (currentMenu == &LevelDef)
+	{
+		M_LevelSelectKey(ch);
+		M_InputKey(&M_ControlCallback);
+		return;
+	}
 	else //[ISB] is this a switch in the original like M_Responder in the release source?
 	{
 		if (ch == KEY_DOWNARROW)
@@ -676,6 +834,11 @@ void M_DrawSelf(void)
 		return;
 
 	R_StartInstanceDrawing();
+	if (currentMenu == &LevelDef)
+	{
+		M_DrawLevelSelect();
+		return;
+	}
 	if (currentMenu->routine)
 		currentMenu->routine();         // call Draw routine 
 	

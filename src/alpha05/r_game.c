@@ -227,6 +227,39 @@ void R_InitLumps(void)
 	numpatches = W_GetNumForName("P_END") - patchstartlump;
 }
 
+// Daniel DOOM: maps that id never finished (E2M1 asks for NUKAGE6, which
+// the 0.5 WAD lacks) would stop the game. Use the nearest flat of the same
+// family instead, or the first flat, so the level can still be played.
+static int R_FlatNumForMapName(char* name)
+{
+	char base[9];
+	int lump, len, i;
+
+	lump = W_CheckNumForName(name);
+	if (lump != -1)
+		return lump;
+
+	strncpy(base, name, 8);
+	base[8] = '\0';
+	len = (int)strlen(base);
+	while (len > 0 && base[len - 1] >= '0' && base[len - 1] <= '9')
+		base[--len] = '\0';
+
+	for (i = 1; i <= 9 && len > 0 && len < 8; i++)
+	{
+		char guess[9];
+		snprintf(guess, sizeof(guess), "%s%d", base, i);
+		lump = W_CheckNumForName(guess);
+		if (lump > flatstartlump)
+			break;
+	}
+	if (lump <= flatstartlump)
+		lump = flatstartlump + 1;
+
+	fprintf(stderr, "R_LoadMapPlanes: flat %s missing, using %.8s\n", name, lumpinfo[lump].name);
+	return lump;
+}
+
 void R_LoadMapPlanes(int maplump)
 {
 	int* names;
@@ -242,7 +275,7 @@ void R_LoadMapPlanes(int maplump)
 	for (i = 0; i < nummapflats; i++)
 	{
 		strncpy(&name[0], (char*)(names + i * 2), 8);
-		flattranslation[i] = W_GetNumForName(name) - flatstartlump;
+		flattranslation[i] = R_FlatNumForMapName(name) - flatstartlump;
 	}
 }
 

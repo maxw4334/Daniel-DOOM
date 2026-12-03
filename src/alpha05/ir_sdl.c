@@ -794,6 +794,34 @@ void V_DrawPatch(int x, int y, patch_t* patch)
 	}
 }
 
+// Daniel DOOM: draw font text the same way V_DrawPatch draws, straight to
+// the page being built, so menu text shows over the view like the patches.
+int V_DrawStringDirect(int sx, int sy, char* string, font_t* font)
+{
+	int x = sx;
+
+	for (; *string; string++)
+	{
+		int ch = (byte)*string;
+		int w = font->width[ch];
+		byte* source = ((byte*)&font->height) + font->charofs[ch];
+		int col, row;
+
+		for (col = 0; col < w; col++, x++)
+		{
+			IO_SetMapMask(1 << (x & 3));
+			for (row = 0; row < font->height; row++, source++)
+			{
+				if (*source)
+					IO_WriteMunge(*source, planewidthlookup[sy + row] + buffercrtc + (x / 4));
+			}
+		}
+		x++;
+	}
+	V_MarkUpdateBlock(sx, sy, x, sy + font->height - 1);
+	return x;
+}
+
 void IO_NoPlayBlit(void)
 {
 	V_MarkUpdateBlock(windowx, windowy, windowx + naturalwidth - 1, windowy + naturalheight - 1);

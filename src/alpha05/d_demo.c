@@ -486,6 +486,15 @@ void D_DemoLoop(void)
         gamestart = gs_warp;
     }
 
+    // Daniel DOOM: -warp <map name>, e.g. -warp E2M1
+    p = D_CheckParm("warp");
+    if (p != 0 && p < my_argc - 1)
+    {
+        G_StartMap(my_argv[p + 1], sk_hard);
+        demoaction = da_startgame;
+        gamestart = gs_warp;
+    }
+
     p = D_CheckParm("play");
     if (p != 0)
     {

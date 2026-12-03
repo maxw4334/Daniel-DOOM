@@ -133,6 +133,17 @@ int G_StartSavedGame(int savegame)
 	return 0;
 }
 
+// Daniel DOOM: start any map of the WAD by name (level select, -warp).
+static char startmapname[9];
+void G_SetWorldMapPoint(const char* name);
+
+void G_StartMap(const char* mapname, skill_t skill)
+{
+	strncpy(startmapname, mapname, 8);
+	startmapname[8] = '\0';
+	G_StartNewGame(1, skill, 0);
+}
+
 void G_StartNewGame(int episode, skill_t skill, int player)
 {
 	demoaction = da_startgame;
@@ -152,6 +163,12 @@ void G_SetupNewGame(void)
 	memset(&sd->playeringame[0], 0, MAXPLAYERS * sizeof(byte));
 	G_InitPlayer(startplayer);
 	sprintf(mapname, "E1M%d", startepisode);
+	if (startmapname[0])
+	{
+		strcpy(mapname, startmapname);
+		startmapname[0] = '\0';
+		G_SetWorldMapPoint(mapname);
+	}
 	G_WarpToMap(mapname);
 	gameaction = ga_runmap;
 }

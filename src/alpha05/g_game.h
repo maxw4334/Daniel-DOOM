@@ -52,6 +52,7 @@ extern byte* demobuffer;
 
 void G_PlayDemo(char* demoname);
 void G_RecordDemo(char* map, char* demo);
+void G_StartMap(const char* mapname, skill_t skill); // Daniel DOOM
 void G_StartNewGame(int episode, skill_t skill, int player);
 void G_GameLoop();
 

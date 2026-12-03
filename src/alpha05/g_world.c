@@ -50,6 +50,43 @@ mappt_t mappts[16] =
 {32,  16,   0,  13, 13,  0,  "E1M13"}    //[16] Observatory
 };
 
+// Daniel DOOM: the world map tags some entries ("*E1M9", "S3E1M10");
+// the lump name is what follows the tag.
+static char* G_WorldMapLump(char* name)
+{
+    while (name[0] && name[1] && W_CheckNumForName(name) == -1)
+        name++;
+    return name;
+}
+
+boolean G_MapOnWorldMap(const char* name)
+{
+    int i;
+
+    for (i = 0; i < 16; i++)
+    {
+        if (mappts[i].mapname && !strcasecmp(G_WorldMapLump(mappts[i].mapname), name))
+            return true;
+    }
+    return false;
+}
+
+// Daniel DOOM: point the world map at a map started from level select, so
+// finishing it moves on to the next stop instead of the old one.
+void G_SetWorldMapPoint(const char* name)
+{
+    int i;
+
+    for (i = 0; i < 16; i++)
+    {
+        if (mappts[i].mapname && !strcasecmp(G_WorldMapLump(mappts[i].mapname), name))
+        {
+            gamestate.mappoint = i;
+            return;
+        }
+    }
+}
+
 void G_WorldMap()
 {
     char* mapname;
@@ -71,6 +108,6 @@ void G_WorldMap()
             }
         } while (mappts[gamestate.mappoint].mapname == NULL);
     }
-    G_WarpToMap(mappts[gamestate.mappoint].mapname);
+    G_WarpToMap(G_WorldMapLump(mappts[gamestate.mappoint].mapname));
     gameaction = ga_runmap;
 }
