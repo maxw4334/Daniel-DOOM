@@ -138,13 +138,55 @@ FIXES05 = [
     ('E1M6', 'line', 693, 'tag', 900),
     ('E1M6', 'line', 703, 'special', 19),
     ('E1M6', 'line', 703, 'tag', 773),
+    # E1M2: part of the pit around the launcher's pillar becomes a lift.
+    ('E1M2', 'sector', 10, 'special', 4),
+    # E1M7: the step out of the low room under the ledge, halfway.
+    ('E1M7', 'sector', 50, 'floor', 72),
+    # E1M9: the square below the ledge becomes a lift.
+    ('E1M9', 'sector', 218, 'special', 4),
+    # E1M10: two pits 120 deep; 24 deep instead.
+    ('E1M10', 'sector', 11, 'floor', 72),
+    ('E1M10', 'sector', 15, 'floor', 72),
+    # E1M13: an alcove 32 high that can be entered but not left.
+    ('E1M13', 'line', 838, 'flags', 5),
+]
+
+
+# 0.4's fixes (the runtime's table in recomp/rt/mapfix04.c says the same).  0.4
+# has no floor movers: the runtime adds perpetual lifts (sector special 4 here)
+# and runs switches 101 (start a perpetual lift) and 102 (lower floor).
+FIXES04 = [
+    # E1M2: the stairs at sectors 39 and 40 have 32-unit steps.
+    ('E1M2', 'sector', 39, 'floor', 24),
+    ('E1M2', 'sector', 40, 'floor', 48),
+    # E1M7: each way into most of the map is two 64-unit steps; the middle one
+    # becomes a lift.
+    ('E1M7', 'sector', 16, 'special', 4),
+    ('E1M7', 'sector', 58, 'special', 4),
+    ('E1M7', 'sector', 44, 'special', 4),
+    # E1M5: the room and stairs below the ledge at sector 209 are 96 below it
+    # with no way back; they are raised 72 (floors and ceilings, nothing in
+    # them changes) so the ledge is a 24-unit step.
+] + [('E1M5', 'sector+', s, f, d) for s in [205] + list(range(210, 223)) for f, d in (('floor', 72), ('ceil', 72))] + [
+    # E1M9: two pools 32 deep (one leads to a room up a 32-unit step) become 24
+    # deep, and a pit 120 deep with a 56-high passage at its top becomes a lift.
+    ('E1M9', 'sector', 33, 'floor', -24),
+    ('E1M9', 'sector', 55, 'floor', -24),
+    ('E1M9', 'sector', 26, 'special', 4),
+    # E1M11: a hole 112 deep in a platform becomes a lift; a pit 72 deep
+    # becomes 24 deep.
+    ('E1M11', 'sector', 23, 'special', 4),
+    ('E1M11', 'sector', 89, 'floor', -24),
 ]
 
 
 def apply_fixes(m, fixes):
     for name, kind, idx, field, value in fixes:
         if name == m.name:
-            (m.lines if kind == 'line' else m.sectors)[idx][field] = value
+            if kind == 'sector+':       # relative change
+                m.sectors[idx][field] += value
+            else:
+                (m.lines if kind == 'line' else m.sectors)[idx][field] = value
 
 
 def lowest_ceil_around(m, s):
@@ -262,6 +304,9 @@ def audit(m, verbose=False):
                 ch |= widen_ceil(t, lowest_ceil_around(m, t) - 4)
             elif sp == 3:
                 ch |= widen_ceil(t, flo[t])
+            elif sp == 101 and LIFT101:
+                ch |= widen_floor(t, lowest_floor_around(m, t))
+                ch |= widen_floor(t, min(highest_floor_around(m, t), m.sectors[t]['ceil'] - 56))
             elif sp in (5, 101):
                 ch |= widen_floor(t, min(lowest_ceil_around(m, t), m.sectors[t]['ceil']))
             elif sp in (19, 102):
@@ -298,6 +343,35 @@ def audit(m, verbose=False):
             break
 
     # --- report ---
+    # traps: reachable sectors from which the start can't be reached again
+    back = {start}
+    todo = [start]
+    while todo:
+        b = todo.pop()
+        for li in m.sectors[b]['lines']:
+            l = m.lines[li]
+            if not l['flags'] & ML_TWOSIDED:
+                continue
+            a = l['sec'][1] if l['sec'][0] == b else l['sec'][0]
+            if a in reach and a not in back and passable(a, b, l):
+                back.add(a)
+                todo.append(a)
+    traps = sorted(reach - back)
+    m.traps = set(traps)
+    if traps:
+        notes.append('no way back from sectors %s' % traps)
+        exits = []
+        for li, l in enumerate(m.lines):
+            a, b = l['sec']
+            if b < 0 or not l['flags'] & ML_TWOSIDED:
+                continue
+            for x, y in ((a, b), (b, a)):
+                if x in reach and x not in back and y in back:
+                    why = 'blocking flag' if l['flags'] & ML_BLOCKING else \
+                        'step %d' % (flo[y] - fhi[x]) if flo[y] - fhi[x] > STEP else \
+                        'gap %d' % (chi[y] - max(fhi[x], flo[y]))
+                    exits.append('%d(%d->%d %s)' % (li, x, y, why))
+        notes.append('  ways out: ' + (', '.join(exits[:12]) or 'none') + (' ...' if len(exits) > 12 else ''))
     for li, l in enumerate(m.lines):
         sp = l['special']
         if sp and sp not in CROSS and sp not in USE:
@@ -406,10 +480,13 @@ def draw(m, path):
             col = (120, 200, 120) if ra else (200, 60, 60)
         elif ra != rb:
             col = (255, 255, 255)
+        elif a in getattr(m, 'traps', ()) or (b >= 0 and b in getattr(m, 'traps', ())):
+            col = (255, 140, 0)
         else:
             col = (60, 110, 60) if ra else (110, 40, 40)
         d.line([P(l['p1']), P(l['p2'])], fill=col, width=3 if col == (255, 255, 255) or l['special'] else 1)
-        if ra != rb and l['flags'] & ML_TWOSIDED or (l['special'] and li not in m.used):
+        trap_edge = b >= 0 and (a in getattr(m, 'traps', ())) != (b in getattr(m, 'traps', ()))
+        if ra != rb and l['flags'] & ML_TWOSIDED or (l['special'] and li not in m.used) or trap_edge:
             (xa, ya), (xb, yb) = P(l['p1']), P(l['p2'])
             d.text(((xa + xb) / 2 + 3, (ya + yb) / 2), str(li), fill=(255, 255, 255))
     for t in m.things:
@@ -419,7 +496,26 @@ def draw(m, path):
     im.save(path)
 
 
+LIFT101 = False
+
+
+def use_engine(v):
+    """0.4 has far fewer specials (decompiled P_PlayerUseSpecialLine /
+    P_PlayerCrossSpecialLine): manual doors, lights and the exit."""
+    if v == '04':
+        CROSS.clear(); CROSS.update({104: 'light', 1000: 'exit'})
+        USE.clear(); USE.update({1: 'manual door'})
+        MANUAL.clear(); MANUAL.add(1)
+
+
 def main():
+    eng = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--engine=')), '05')
+    use_engine(eng)
+    if eng == '04' and '--fixed' in sys.argv:
+        # the runtime's switches: 101 starts a perpetual lift, 102 lowers a floor
+        global LIFT101
+        LIFT101 = True
+        USE.update({101: 'lift (runtime)', 102: 'lower floor (runtime)'})
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     verbose = '--verbose' in sys.argv
     pngdir = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--png=')), None)
@@ -431,7 +527,7 @@ def main():
         try:
             m = Map(lumps, i)
             if '--fixed' in sys.argv:
-                apply_fixes(m, FIXES05)
+                apply_fixes(m, FIXES04 if eng == '04' else FIXES05)
                 for li, how in door_rule(m):
                     print('%s: door rule: line %d %s' % (m.name, li, how))
         except Exception as e:

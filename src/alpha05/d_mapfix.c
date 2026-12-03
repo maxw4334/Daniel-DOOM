@@ -1,7 +1,8 @@
 //-----------------------------------------------------------------------------
 //
 // Daniel DOOM: fixes to the 0.5 alpha's maps, applied as each map loads, for
-// lifts that can't work and steps that can't be climbed.  Everything else
+// lifts that can't work, steps that can't be climbed and pits that can't be
+// climbed out of.  Everything else
 // about the maps and the game is left as it was.  -nomapfixes turns them off.
 //
 // tools/alphamap_audit.py finds these (it walks each map with the engine's
@@ -20,7 +21,7 @@
 
 int mapfixes = -1;      // -1 until the command line has been read
 
-enum { FIX_LINE_SPECIAL, FIX_LINE_TAG, FIX_LINE_FLAGS, FIX_SECTOR_FLOOR, FIX_SECTOR_TAG };
+enum { FIX_LINE_SPECIAL, FIX_LINE_TAG, FIX_LINE_FLAGS, FIX_SECTOR_FLOOR, FIX_SECTOR_TAG, FIX_SECTOR_SPECIAL };
 
 typedef struct
 {
@@ -48,6 +49,23 @@ static const mapfix_t fixes05[] =
 	{ "E1M6", FIX_LINE_TAG, 693, 900 },
 	{ "E1M6", FIX_LINE_SPECIAL, 703, 19 },
 	{ "E1M6", FIX_LINE_TAG, 703, 773 },
+	// E1M2: the pit around the rocket launcher's pillar is 72 deep with no way
+	// out.  Part of it becomes a lift (sector special 4) between the pit's
+	// floor and the pillar's, so the launcher and the way out both work.
+	{ "E1M2", FIX_SECTOR_SPECIAL, 10, 4 },
+	// E1M7: the low room under the ledge (sector 40) is 56 below the only way
+	// out; the step between is put halfway.
+	{ "E1M7", FIX_SECTOR_FLOOR, 50, 72 },
+	// E1M9: the room below the ledge is 96 below everything around it; the
+	// 160-unit square that rises to the floor above it becomes the lift it
+	// looks like.
+	{ "E1M9", FIX_SECTOR_SPECIAL, 218, 4 },
+	// E1M10: two pits 120 deep with no way out; 24 deep instead.
+	{ "E1M10", FIX_SECTOR_FLOOR, 11, 72 },
+	{ "E1M10", FIX_SECTOR_FLOOR, 15, 72 },
+	// E1M13: a lit alcove 32 high, which the engine lets a player step up
+	// into but not out of.
+	{ "E1M13", FIX_LINE_FLAGS, 838, ML_TWOSIDED | ML_BLOCKING },
 	{ NULL }
 };
 
@@ -126,6 +144,7 @@ void P_FixAlphaMap(const char* name)
 		case FIX_LINE_FLAGS: if (f->index < numlines) lines[f->index].flags = f->value; break;
 		case FIX_SECTOR_FLOOR: if (f->index < numsectors) sectors[f->index].floorheight = f->value << FRACBITS; break;
 		case FIX_SECTOR_TAG: if (f->index < numsectors) sectors[f->index].tag = f->value; break;
+		case FIX_SECTOR_SPECIAL: if (f->index < numsectors) sectors[f->index].special = f->value; break;
 		}
 		n++;
 	}
