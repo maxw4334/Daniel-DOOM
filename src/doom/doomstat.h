@@ -65,7 +65,11 @@ extern GameVariant_t    gamevariant;
 
 #define logical_gamemission                             \
     (gamemission == pack_chex ? doom :                  \
+     gamemission == pack_prbeta ? doom :                \
      gamemission == pack_hacx ? doom2 : gamemission)
+
+// Playing the press release pre-beta's own rules (DOOMPRES.WAD).
+#define gamebeta (gameversion == exe_prbeta)
 
 // Set if homebrew PWAD stuff has been added.
 extern  boolean	modifiedgame;
