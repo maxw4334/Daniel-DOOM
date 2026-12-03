@@ -181,6 +181,20 @@ static int DeviceIndexGamepad(void)
     return index;
 }
 
+// Daniel DOOM: say in the log what the pad can do, so missing rumble
+// (for instance trigger rumble on an Xbox pad reached through plain
+// XInput) can be told apart from a bug.
+
+static void LogRumbleSupport(void)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    printf("  rumble: %s, trigger rumble: %s, type %d\n",
+           SDL_GameControllerHasRumble(gamepad) ? "yes" : "no",
+           SDL_GameControllerHasRumbleTriggers(gamepad) ? "yes" : "no",
+           (int) SDL_GameControllerGetType(gamepad));
+#endif
+}
+
 void I_InitGamepad(void)
 {
     SDL_JoystickGUID guid;
@@ -233,6 +247,7 @@ void I_InitGamepad(void)
     SDL_GameControllerEventState(SDL_ENABLE);
 
     printf("I_InitGamepad: %s\n", SDL_GameControllerName(gamepad));
+    LogRumbleSupport();
 }
 
 // Daniel DOOM: hot-plugging.  Called once a tic while gamepad mode is on.
@@ -274,6 +289,7 @@ static void PollForGamepad(void)
             SDL_GameControllerEventState(SDL_ENABLE);
             printf("I_UpdateGamepad: connected %s\n",
                    SDL_GameControllerName(gamepad));
+            LogRumbleSupport();
         }
     }
 }
