@@ -174,7 +174,7 @@ static unsigned int TH_Mix(unsigned int h, int v)
 
 void P_TicHash(void)
 {
-    extern int prndindex, rndindex;
+    extern int prndindex;
     unsigned int h = 2166136261u;
     thinker_t *th;
     int i;
@@ -195,12 +195,20 @@ void P_TicHash(void)
     }
 
     h = TH_Mix(h, prndindex);
-    h = TH_Mix(h, rndindex);
+    // rndindex (M_Random) is left out: it drives only menus, wipes and
+    // sound pitch, and Crispy calls it a different number of times.
     for (th = thinkercap.next; th != &thinkercap; th = th->next)
     {
         if (th->function.acp1 == (actionf_p1) P_MobjThinker)
         {
             mobj_t *mo = (mobj_t *) th;
+
+            // Puffs and blood are inert; their P_Random calls are already
+            // in prndindex.  [crispy] moves them and adds cosmetic ones.
+            if (mo->type == MT_PUFF || mo->type == MT_BLOOD)
+            {
+                continue;
+            }
 
             h = TH_Mix(h, mo->type);
             h = TH_Mix(h, mo->x);
@@ -210,8 +218,12 @@ void P_TicHash(void)
             h = TH_Mix(h, mo->momx);
             h = TH_Mix(h, mo->momy);
             h = TH_Mix(h, mo->momz);
-            h = TH_Mix(h, mo->health);
-            h = TH_Mix(h, mo->flags);
+            // [crispy] flips corpse and decoration sprites by changing the
+            // low bit of health where it has no effect: hash only the
+            // health of live, shootable things.
+            h = TH_Mix(h, (mo->flags & MF_SHOOTABLE) && mo->health > 0
+                          ? mo->health : mo->health > 0);
+            h = TH_Mix(h, mo->flags & 0x0fffffff); // [crispy] high bits are cosmetic
             h = TH_Mix(h, (int) (mo->state - states));
             h = TH_Mix(h, mo->tics);
             h = TH_Mix(h, mo->movedir);
@@ -235,7 +247,7 @@ void P_TicHash(void)
             h = TH_Mix(h, pl->health);
             h = TH_Mix(h, pl->armorpoints);
             h = TH_Mix(h, pl->readyweapon);
-            h = TH_Mix(h, pl->viewz);
+            // viewz is camera only ([crispy] changes view bob).
             h = TH_Mix(h, pl->killcount);
             h = TH_Mix(h, pl->itemcount);
             h = TH_Mix(h, pl->secretcount);
