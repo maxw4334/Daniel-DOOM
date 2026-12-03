@@ -1640,6 +1640,7 @@ void G_Ticker (void)
     { 
       case GS_LEVEL: 
 	P_Ticker (); 
+	P_TicHash ();
 	ST_Ticker (); 
 	AM_Ticker (); 
 	HU_Ticker ();            

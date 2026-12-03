@@ -27,6 +27,7 @@
 // can call G_PlayerExited.
 // Carries out all thinking of monsters and players.
 void P_Ticker (void);
+void P_TicHash (void);
 
 
 extern int init_thinkers_count;

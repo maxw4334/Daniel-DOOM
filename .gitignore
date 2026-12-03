@@ -71,3 +71,7 @@ win-deps/include/
 win-deps/lib/
 win-deps/bin/
 win-deps/dl/
+*.wad
+*.WAD
+*.lmp
+*.LMP

@@ -157,3 +157,95 @@ void P_Ticker (void)
     // for par times
     leveltime++;	
 }
+
+
+//
+// Demo regression testing: "-tichash <file>" writes one line per game tic
+// with a hash of the simulation state (RNG, every mobj, every sector, the
+// players).  Two builds that produce identical files play demos identically.
+//
+
+#include <stdio.h>
+#include "m_argv.h"
+#include "m_random.h"
+
+static FILE *tichash_fp;
+static boolean tichash_init;
+
+static unsigned int TH_Mix(unsigned int h, int v)
+{
+    h ^= (unsigned int) v;
+    return h * 16777619u;
+}
+
+void P_TicHash(void)
+{
+    extern int prndindex, rndindex;
+    unsigned int h = 2166136261u;
+    thinker_t *th;
+    int i;
+
+    if (!tichash_init)
+    {
+        int p = M_CheckParmWithArgs("-tichash", 1);
+
+        tichash_init = true;
+        if (p)
+        {
+            tichash_fp = fopen(myargv[p + 1], "w");
+        }
+    }
+    if (tichash_fp == NULL)
+    {
+        return;
+    }
+
+    h = TH_Mix(h, prndindex);
+    h = TH_Mix(h, rndindex);
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    {
+        if (th->function.acp1 == (actionf_p1) P_MobjThinker)
+        {
+            mobj_t *mo = (mobj_t *) th;
+
+            h = TH_Mix(h, mo->type);
+            h = TH_Mix(h, mo->x);
+            h = TH_Mix(h, mo->y);
+            h = TH_Mix(h, mo->z);
+            h = TH_Mix(h, (int) mo->angle);
+            h = TH_Mix(h, mo->momx);
+            h = TH_Mix(h, mo->momy);
+            h = TH_Mix(h, mo->momz);
+            h = TH_Mix(h, mo->health);
+            h = TH_Mix(h, mo->flags);
+            h = TH_Mix(h, (int) (mo->state - states));
+            h = TH_Mix(h, mo->tics);
+            h = TH_Mix(h, mo->movedir);
+            h = TH_Mix(h, mo->movecount);
+            h = TH_Mix(h, mo->reactiontime);
+        }
+    }
+    for (i = 0; i < numsectors; i++)
+    {
+        h = TH_Mix(h, sectors[i].floorheight);
+        h = TH_Mix(h, sectors[i].ceilingheight);
+        h = TH_Mix(h, sectors[i].lightlevel);
+        h = TH_Mix(h, sectors[i].special);
+    }
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        if (playeringame[i])
+        {
+            player_t *pl = &players[i];
+
+            h = TH_Mix(h, pl->health);
+            h = TH_Mix(h, pl->armorpoints);
+            h = TH_Mix(h, pl->readyweapon);
+            h = TH_Mix(h, pl->viewz);
+            h = TH_Mix(h, pl->killcount);
+            h = TH_Mix(h, pl->itemcount);
+            h = TH_Mix(h, pl->secretcount);
+        }
+    }
+    fprintf(tichash_fp, "%d %d %d %08x\n", gameepisode, gamemap, leveltime, h);
+}
