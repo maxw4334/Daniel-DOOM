@@ -199,6 +199,10 @@ int P_FindSectorFromLineTag(line_t* line, int start)
     int i;
     int secnum = -1;
 
+    // Daniel DOOM: tag 0 meant every untagged sector in the map (a whole
+    // map's floors at once); no alpha map uses it on purpose.
+    if (line->tag == 0 && mapfixes)
+        return -1;
     for (i=start+1;i<numsectors;i++)
         if (sectors[i].tag == line->tag)
             return i;
@@ -1080,7 +1084,10 @@ void P_ChangeSwitchTexture(line_t* line, boolean useAgain)
         }
     }
 
-    IO_Error("P_ChangeSwitchTexture: Couldn't find a matching switch!");
+    // Daniel DOOM: a special on a wall that isn't a switch texture did its
+    // job above and then stopped the game here; now it just stays as it is.
+    if (!mapfixes)
+        IO_Error("P_ChangeSwitchTexture: Couldn't find a matching switch!");
 }
 
 /*

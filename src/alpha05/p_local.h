@@ -159,6 +159,8 @@ extern int viewplayerangle;
 extern int debugmove;
 
 extern boolean automapup;
+extern int mapfixes;                   // d_mapfix.c
+void P_FixAlphaMap(const char* name);
 extern int goldshift;
 extern int redshift;
 

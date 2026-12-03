@@ -126,9 +126,13 @@ static int FindViewSector(int cur, int prev, fixed_t x, fixed_t y)
 		return cur;
 	if (prev >= 0 && prev < numsectors && PointInSector(prev, x, y))
 		return prev;
-	for (i = 0; i < sectors[cur].numadjacentsectors; i++)
+	for (i = 0; i < sectors[cur].linecount; i++)
 	{
-		int s = (int)(sectors[cur].adjacentsectors[i] - sectors);
+		line_t* l = &lines[sectors[cur].lines[i]];
+		int s;
+		if (!(l->flags & ML_TWOSIDED))
+			continue;
+		s = sides[l->side[0]].sector == cur ? sides[l->side[1]].sector : sides[l->side[0]].sector;
 		if (PointInSector(s, x, y))
 			return s;
 	}

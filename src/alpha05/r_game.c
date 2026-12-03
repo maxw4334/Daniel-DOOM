@@ -393,6 +393,10 @@ void R_LoadMapSectors(int maplump)
 		en->lines = Z_Malloc(playzone, en->linecount * sizeof(int));
 		en->things = NULL;
 		en->specialdata = NULL;
+		// Daniel DOOM: never worked out in 0.5 (P_RecursiveAudConnect's note),
+		// and the zone isn't cleared: say "none" instead of whatever was there.
+		en->numadjacentsectors = 0;
+		en->adjacentsectors = NULL;
 		for (j = 0; j < en->linecount; j++)
 			en->lines[j] = (int)me->lines[j];
 
@@ -479,6 +483,7 @@ void R_LoadMap(char* name)
 	R_LoadMapPoints(maplump);
 	R_LoadMapLines(maplump);
 	R_LoadMapSectors(maplump);
+	P_FixAlphaMap(name);	// Daniel DOOM: stuck lifts, one-way doors (d_mapfix.c)
 	R_InitBlockMap();
 	R_LoadMapThings(maplump);
 	P_SpawnSpecialSectors();
