@@ -576,6 +576,7 @@ static menu_t  Crispness2Def =
 enum
 {
     crispness_sep_tactical,
+    crispness_alwaysrun,
     crispness_freelook,
     crispness_mouselook,
     crispness_bobfactor,
@@ -600,6 +601,7 @@ enum
 static menuitem_t Crispness3Menu[]=
 {
     {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleAlwaysRun,'r'},
     {3,"",	M_CrispyToggleFreelook,'a'},
     {3,"",	M_CrispyToggleMouseLook,'p'},
     {3,"",	M_CrispyToggleBobfactor,'p'},
@@ -1748,6 +1750,7 @@ static void M_DrawCrispness3(void)
 
     M_DrawCrispnessSeparator(crispness_sep_tactical, "Tactical");
 
+    M_DrawCrispnessItem(crispness_alwaysrun, "Always Run", alwaysrun, true);
     M_DrawCrispnessMultiItem(crispness_freelook, "Allow Free Look", multiitem_freelook, crispy->freelook, true);
     M_DrawCrispnessItem(crispness_mouselook, "Permanent Mouse Look", crispy->mouselook, true);
     M_DrawCrispnessMultiItem(crispness_bobfactor, "Player View/Weapon Bobbing", multiitem_bobfactor, crispy->bobfactor, true);

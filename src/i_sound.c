@@ -38,6 +38,9 @@
 
 int snd_samplerate = 44100;
 
+// [Daniel DOOM] Windows: unmute this program in the volume mixer if needed
+int snd_winfix = 1;
+
 // Maximum number of bytes to dedicate to allocated sound effects.
 // (Default: 64MB)
 
@@ -577,6 +580,7 @@ void I_BindSoundVariables(void)
     M_BindStringVariable("snd_musiccmd",         &snd_musiccmd);
     M_BindStringVariable("snd_dmxoption",        &snd_dmxoption);
     M_BindIntVariable("snd_samplerate",          &snd_samplerate);
+    M_BindIntVariable("snd_winfix",              &snd_winfix);
     M_BindIntVariable("snd_cachesize",           &snd_cachesize);
     M_BindIntVariable("opl_io_port",             &opl_io_port);
     M_BindIntVariable("snd_pitchshift",          &snd_pitchshift);

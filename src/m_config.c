@@ -922,6 +922,7 @@ static default_t extra_defaults_list[] =
     //
 
     CONFIG_VARIABLE_INT(snd_samplerate),
+    CONFIG_VARIABLE_INT(snd_winfix),
 
     //!
     // Maximum number of bytes to allocate for caching converted sound
@@ -1283,6 +1284,7 @@ static default_t extra_defaults_list[] =
     //
 
     CONFIG_VARIABLE_INT(daniel_controls_version),
+    CONFIG_VARIABLE_INT(always_run),
 
     //!
     // Mouse acceleration factor.  When the speed of mouse movement

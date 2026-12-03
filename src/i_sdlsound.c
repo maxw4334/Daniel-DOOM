@@ -31,6 +31,7 @@
 
 #include "deh_str.h"
 #include "i_sound.h"
+#include "i_winaudio.h"
 #include "i_system.h"
 #include "i_swap.h"
 #include "m_argv.h"
@@ -200,6 +201,10 @@ static void DiagReport(void)
            diag_last_vol, diag_last_sep, Mix_Playing(-1),
            Mix_PlayingMusic() ? "playing (SDL_mixer)" : "not via SDL_mixer");
     diag_peak = 0;
+
+    // [Daniel DOOM] Windows: report (and on the first check, repair) a
+    // muted or silent volume-mixer entry for this program.
+    I_WinAudioCheck(diag_report == 1 && snd_winfix);
 }
 
 static boolean use_sfx_prefix;

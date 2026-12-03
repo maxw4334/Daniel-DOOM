@@ -506,6 +506,7 @@ void D_BindVariables(void)
 #endif
     M_BindIntVariable("crispy_uncapped",        &crispy->uncapped);
     M_BindIntVariable("crispy_vsync",           &crispy->vsync);
+    M_BindIntVariable("always_run",             &alwaysrun); // [Daniel DOOM]
     M_BindIntVariable("crispy_widescreen",      &crispy->widescreen);
 }
 

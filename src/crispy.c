@@ -27,6 +27,7 @@ static crispy_t crispy_s = {
 	.gamma = 9,  // default level is "OFF" for intermediate gamma levels
 	.hires = 1,
 	.soundfix = 1,
+	.uncapped = 1, // [Daniel DOOM] interpolated frames by default
 #ifdef CRISPY_TRUECOLOR
 	.smoothlight = 1,
 	.truecolor = 1,

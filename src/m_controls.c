@@ -230,6 +230,9 @@ int joybstrafe = 1;
 int joybuse = 3;
 int joybspeed = 2;
 
+// [Daniel DOOM] always run (toggled with key_toggleautorun or the menu)
+int alwaysrun = 0;
+
 int joybstrafeleft = -1;
 int joybstraferight = -1;
 

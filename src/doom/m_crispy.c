@@ -27,6 +27,7 @@
 #include "r_sky.h" // [crispy] R_InitSkyMap()
 
 #include "m_crispy.h"
+#include "m_controls.h" // [Daniel DOOM] alwaysrun
 
 multiitem_t multiitem_bobfactor[NUM_BOBFACTORS] =
 {
@@ -445,6 +446,13 @@ void M_CrispyToggleHires(int choice)
     hookchoice = choice;
 
     crispy->post_rendering_hook = M_CrispyToggleHiresHook;
+}
+
+// [Daniel DOOM]
+void M_CrispyToggleAlwaysRun(int choice)
+{
+    choice = 0;
+    alwaysrun = !alwaysrun;
 }
 
 void M_CrispyToggleJumping(int choice)

@@ -467,7 +467,8 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     // [crispy] when "always run" is active,
     // pressing the "run" key will result in walking
     speed = (key_speed >= NUMKEYS
-         || joybspeed >= MAX_JOY_BUTTONS);
+         || joybspeed >= MAX_JOY_BUTTONS
+         || alwaysrun);
     speed ^= speedkeydown();
  
     forward = side = look = 0;
@@ -518,21 +519,12 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     // [crispy] toggle "always run"
     if (gamekeydown[key_toggleautorun])
     {
-        static int joybspeed_old = 2;
-
-        if (joybspeed >= MAX_JOY_BUTTONS)
-        {
-            joybspeed = joybspeed_old;
-        }
-        else
-        {
-            joybspeed_old = joybspeed;
-            joybspeed = MAX_JOY_BUTTONS;
-        }
+        // [Daniel DOOM] a setting of its own, so the gamepad keeps its
+        // run button (Crispy used to borrow joyb_speed for this).
+        alwaysrun = !alwaysrun;
 
         M_snprintf(playermessage, sizeof(playermessage), "ALWAYS RUN %s%s",
-            crstr[CR_GREEN],
-            (joybspeed >= MAX_JOY_BUTTONS) ? "ON" : "OFF");
+            crstr[CR_GREEN], alwaysrun ? "ON" : "OFF");
         player->message = playermessage;
         S_StartSoundOptional(NULL, sfx_mnusli, sfx_swtchn); // [NS] Optional menu sounds.
 
