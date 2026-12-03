@@ -851,6 +851,18 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(force_software_renderer),
 
     //!
+    // [Daniel DOOM] 1 draws the 3D view with OpenGL 3.3 at the window's
+    // own resolution; 0 uses the software renderer.
+    //
+    CONFIG_VARIABLE_INT(vid_hardware),
+
+    //!
+    // [Daniel DOOM] Hardware renderer: resolution of the frame as a
+    // percentage of the window's (100 = native, 200 = supersampled).
+    //
+    CONFIG_VARIABLE_INT(gl_render_scale),
+
+    //!
     // Maximum number of pixels to use for intermediate scaling buffer.
     // More pixels mean that the screen can be rendered more precisely,
     // but there are diminishing returns on quality. The default limits to

@@ -47,6 +47,7 @@
 
 #include "f_finale.h"
 #include "f_wipe.h"
+#include "r_gl.h" // [Daniel DOOM]
 
 #include "m_argv.h"
 #include "m_config.h"
@@ -205,7 +206,9 @@ boolean D_Display (void)
     }
 
     // save the current screen if about to wipe
-    if (gamestate != wipegamestate)
+    // [Daniel DOOM] no melt with the hardware renderer: the 2D layer has
+    // see-through holes where the 3D view goes.
+    if (gamestate != wipegamestate && !R_GL_Active())
     {
 	wipe = true;
 	wipe_StartScreen(0, 0, SCREENWIDTH, SCREENHEIGHT);

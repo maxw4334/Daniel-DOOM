@@ -47,6 +47,7 @@
 #include "doomstat.h"
 
 #include "p_mapformat.h" // [crispy] support extended node formats
+#include "r_gl.h" // [Daniel DOOM]
 
 void	P_SpawnMapThing (mapthing_t*	mthing);
 
@@ -1422,6 +1423,9 @@ P_SetupLevel
     // preload graphics
     if (precache)
 	R_PrecacheLevel ();
+
+    // [Daniel DOOM] floor and ceiling polygons for the hardware renderer
+    R_GL_LevelLoaded ();
 
     //printf ("free memory: 0x%x\n", Z_FreeMemory());
 

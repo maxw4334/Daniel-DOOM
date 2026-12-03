@@ -85,6 +85,7 @@ set(GAME_SOURCE_FILES
     i_sdlmusic.c
     i_sdlsound.c
     i_winaudio.c       i_winaudio.h
+    i_glvideo.c        i_glvideo.h
     i_sound.c           i_sound.h
     i_timer.c           i_timer.h
     i_truecolor.c       i_truecolor.h

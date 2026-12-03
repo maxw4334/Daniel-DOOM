@@ -62,6 +62,7 @@
 #include "sounds.h"
 
 #include "m_menu.h"
+#include "i_glvideo.h" // [Daniel DOOM] I_GL_Active()
 #include "m_crispy.h" // [crispy] Crispness menu
 
 #include "v_trans.h" // [crispy] colored "invert mouse" message
@@ -645,6 +646,11 @@ enum
     crispness_demousetimer,
     crispness_sep_demos_,
 
+    crispness_sep_hardware,
+    crispness_renderer,
+    crispness_renderscale,
+    crispness_sep_hardware_,
+
     crispness4_next,
     crispness4_prev,
     crispness4_end
@@ -663,6 +669,10 @@ static menuitem_t Crispness4Menu[]=
     {3,"",	M_CrispyToggleDemoTimerDir,'a'},
     {3,"",	M_CrispyToggleDemoBar,'w'},
     {3,"",	M_CrispyToggleDemoUseTimer,'u'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleRenderer,'r'},
+    {3,"",	M_CrispyToggleRenderScale,'s'},
     {-1,"",0,'\0'},
     {1,"",	M_CrispnessNext,'n'},
     {1,"",	M_CrispnessPrev,'p'},
@@ -1790,6 +1800,14 @@ static void M_DrawCrispness4(void)
     M_DrawCrispnessMultiItem(crispness_demotimerdir, "Playback Timer Direction", multiitem_demotimerdir, crispy->demotimerdir + 1, crispy->demotimer & DEMOTIMER_PLAYBACK);
     M_DrawCrispnessItem(crispness_demobar, "Show Demo Progress Bar", crispy->demobar, true);
     M_DrawCrispnessItem(crispness_demousetimer, "\"Use\" Button Timer", crispy->btusetimer, true);
+
+    // [Daniel DOOM]
+    M_DrawCrispnessSeparator(crispness_sep_hardware, "Hardware Renderer");
+    M_DrawCrispnessMultiItem(crispness_renderer,
+        vid_hardware != I_GL_Active() ? "Renderer (after restart)" : "Renderer",
+        multiitem_renderer, vid_hardware, true);
+    M_DrawCrispnessMultiItem(crispness_renderscale, "3D Resolution",
+        multiitem_renderscale, M_RenderScaleIndex(), I_GL_Active());
 
     M_DrawCrispnessGoto(crispness4_next, "First Page >");
     M_DrawCrispnessGoto(crispness4_prev, "< Prev Page");

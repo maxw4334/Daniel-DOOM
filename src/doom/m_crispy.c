@@ -28,6 +28,7 @@
 
 #include "m_crispy.h"
 #include "m_controls.h" // [Daniel DOOM] alwaysrun
+#include "i_glvideo.h" // [Daniel DOOM] hardware renderer
 
 multiitem_t multiitem_bobfactor[NUM_BOBFACTORS] =
 {
@@ -446,6 +447,52 @@ void M_CrispyToggleHires(int choice)
     hookchoice = choice;
 
     crispy->post_rendering_hook = M_CrispyToggleHiresHook;
+}
+
+// [Daniel DOOM] hardware renderer
+multiitem_t multiitem_renderer[2] =
+{
+    {0, "Software"},
+    {1, "Hardware"},
+};
+
+multiitem_t multiitem_renderscale[NUM_RENDERSCALES] =
+{
+    {50, "50%"},
+    {75, "75%"},
+    {100, "100%"},
+    {150, "150%"},
+    {200, "200%"},
+};
+
+int M_RenderScaleIndex(void)
+{
+    int i;
+
+    for (i = NUM_RENDERSCALES - 1; i > 0; --i)
+    {
+        if (gl_render_scale >= multiitem_renderscale[i].value)
+        {
+            break;
+        }
+    }
+    return i;
+}
+
+// Takes effect the next time the game starts (the window has to be
+// created for OpenGL).
+void M_CrispyToggleRenderer(int choice)
+{
+    ChangeSettingEnum(&vid_hardware, choice, 2);
+}
+
+void M_CrispyToggleRenderScale(int choice)
+{
+    int index = M_RenderScaleIndex();
+
+    ChangeSettingEnum(&index, choice, NUM_RENDERSCALES);
+    gl_render_scale = multiitem_renderscale[index].value;
+    I_GL_SetRenderScale(gl_render_scale);
 }
 
 // [Daniel DOOM]

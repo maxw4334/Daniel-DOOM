@@ -41,6 +41,8 @@
 #include "r_data.h"
 #include "v_trans.h" // [crispy] tranmap, CRMAX
 #include "r_bmaps.h" // [crispy] R_BrightmapForTexName()
+#include "r_gl.h" // [Daniel DOOM] hardware renderer
+#include <string.h>
 
 //
 // Graphics.
@@ -1532,3 +1534,80 @@ void R_PrecacheLevel (void)
 
 
 
+
+// [Daniel DOOM] Build a wall texture as index+alpha texels for the
+// hardware renderer.  Like the software composite, a column covered by a
+// single patch is read from the top of that patch (its originy is
+// ignored), as vanilla does.
+void R_GL_CompositeTexture(int texnum, byte *out)
+{
+    const texture_t *texture = textures[texnum];
+    const int w = texture->width, h = texture->height;
+    byte *count = calloc(w, 1);
+    const texpatch_t *patch;
+    int i, x;
+
+    memset(out, 0, (size_t) w * h * 2);
+
+    for (i = 0, patch = texture->patches; i < texture->patchcount;
+         i++, patch++)
+    {
+        const patch_t *realpatch = W_CacheLumpNum(patch->patch, PU_CACHE);
+        const int x1 = patch->originx;
+        const int x2 = x1 + SHORT(realpatch->width);
+
+        for (x = MAX(x1, 0); x < MIN(x2, w); x++)
+        {
+            if (count[x] < 255)
+            {
+                count[x]++;
+            }
+        }
+    }
+
+    for (i = 0, patch = texture->patches; i < texture->patchcount;
+         i++, patch++)
+    {
+        const patch_t *realpatch = W_CacheLumpNum(patch->patch, PU_CACHE);
+        const int x1 = patch->originx;
+        const int pw = SHORT(realpatch->width);
+
+        for (x = 0; x < pw; x++)
+        {
+            const int tx = x1 + x;
+            const column_t *column;
+            int top = -1;
+            int y0;
+
+            if (tx < 0 || tx >= w)
+            {
+                continue;
+            }
+            y0 = count[tx] > 1 ? patch->originy : 0;
+            column = (const column_t *) ((const byte *) realpatch
+                                         + LONG(realpatch->columnofs[x]));
+            while (column->topdelta != 0xff)
+            {
+                const byte *source = (const byte *) column + 3;
+                int y, n;
+
+                // [crispy] tall patches
+                top = column->topdelta <= top ? top + column->topdelta
+                                              : column->topdelta;
+                for (n = 0; n < column->length; n++)
+                {
+                    y = y0 + top + n;
+                    if (y >= 0 && y < h)
+                    {
+                        out[(y * w + tx) * 2] = source[n];
+                        out[(y * w + tx) * 2 + 1] = 255;
+                    }
+                }
+                column = (const column_t *) ((const byte *) column
+                                             + column->length + 4);
+            }
+        }
+    }
+
+    free(count);
+}

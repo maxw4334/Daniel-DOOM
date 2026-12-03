@@ -40,6 +40,7 @@
 #include "i_joystick.h"
 #include "i_system.h"
 #include "i_timer.h"
+#include "i_glvideo.h" // [Daniel DOOM] hardware renderer
 #include "i_video.h"
 #include "m_argv.h"
 #include "m_config.h"
@@ -168,6 +169,37 @@ int vga_porch_flash = false;
 // acceleration
 
 int force_software_renderer = false;
+
+// [Daniel DOOM] Hardware (OpenGL) renderer: 0 = software, 1 = hardware.
+// The 3D view's resolution is gl_render_scale percent of the window's.
+int vid_hardware = 0;
+int gl_render_scale = 100;
+static boolean gl_unavailable;
+
+// -hardware / -software override the setting for this run only.
+static boolean WantHardware(void)
+{
+    //!
+    // @category video
+    //
+    // Draw the 3D view with OpenGL (hardware renderer).
+    //
+    if (M_ParmExists("-hardware"))
+    {
+        return !gl_unavailable;
+    }
+
+    //!
+    // @category video
+    //
+    // Draw the 3D view in software.
+    //
+    if (M_ParmExists("-software"))
+    {
+        return false;
+    }
+    return vid_hardware && !gl_unavailable;
+}
 
 // Time to wait for the screen to settle on startup before starting the
 // game (ms)
@@ -794,7 +826,10 @@ void I_FinishUpdate (void)
                 AdjustWindowSize();
                 SDL_SetWindowSize(screen, window_width, window_height);
             }
-            CreateUpscaledTexture(false);
+            if (!I_GL_Active())
+            {
+                CreateUpscaledTexture(false);
+            }
             need_resize = false;
             palette_to_set = true;
         }
@@ -861,6 +896,17 @@ void I_FinishUpdate (void)
     // Draw disk icon before blit, if necessary.
     V_DrawDiskIcon();
 
+    // [Daniel DOOM] hardware renderer: the 8-bit layer is drawn over the
+    // 3D view by OpenGL.
+    if (I_GL_Active())
+    {
+        I_GL_Present(I_VideoBuffer, SCREENWIDTH, SCREENHEIGHT, actualheight,
+                     palette, palette_to_set);
+        palette_to_set = false;
+    }
+    else
+    {
+
 #ifndef CRISPY_TRUECOLOR
     if (palette_to_set)
     {
@@ -921,6 +967,7 @@ void I_FinishUpdate (void)
     // Draw!
 
     SDL_RenderPresent(renderer);
+    }
 
     if (crispy->uncapped && !singletics)
     {
@@ -1465,6 +1512,28 @@ void I_GetWindowPosition(int *x, int *y, int w, int h)
     }
 }
 
+// [Daniel DOOM] with the hardware renderer there is no SDL renderer: the
+// 8-bit buffer goes straight to OpenGL.
+static void SetGLBuffers(void)
+{
+#ifndef CRISPY_TRUECOLOR
+    if (screenbuffer != NULL)
+    {
+        SDL_FreeSurface(screenbuffer);
+    }
+    screenbuffer = SDL_CreateRGBSurface(0, SCREENWIDTH, SCREENHEIGHT, 8,
+                                        0, 0, 0, 0);
+    SDL_FillRect(screenbuffer, NULL, 0);
+#endif
+    if (argbbuffer != NULL)
+    {
+        SDL_FreeSurface(argbbuffer);
+    }
+    argbbuffer = SDL_CreateRGBSurfaceWithFormat(0, SCREENWIDTH, SCREENHEIGHT,
+                                                32, SDL_PIXELFORMAT_ARGB8888);
+    I_GL_SetBufferSize(SCREENWIDTH, SCREENHEIGHT, actualheight);
+}
+
 static void SetVideoMode(void)
 {
     int w, h;
@@ -1511,6 +1580,12 @@ static void SetVideoMode(void)
 
     I_GetWindowPosition(&x, &y, w, h);
 
+    // [Daniel DOOM] the hardware renderer needs an OpenGL window.
+    if (screen == NULL && WantHardware())
+    {
+        window_flags |= I_GL_WindowFlags();
+    }
+
     // Create window and renderer contexts. We set the window title
     // later anyway and leave the window position "undefined". If
     // "window_flags" contains the fullscreen flag (see above), then
@@ -1533,6 +1608,25 @@ static void SetVideoMode(void)
 
         I_InitWindowTitle();
         I_InitWindowIcon();
+
+        // [Daniel DOOM] hardware renderer, or software if OpenGL 3.3 is
+        // not there.
+        if (WantHardware())
+        {
+            I_GL_SetRenderScale(gl_render_scale);
+            if (!I_GL_Init(screen, crispy->vsync && !singletics))
+            {
+                printf("I_InitGraphics: hardware renderer unavailable, "
+                       "using software\n");
+                gl_unavailable = true;
+            }
+        }
+    }
+
+    if (I_GL_Active())
+    {
+        SetGLBuffers();
+        return;
     }
 
     // The SDL_RENDERER_TARGETTEXTURE flag is required to render the
@@ -1779,6 +1873,11 @@ void I_GetScreenDimensions (void)
 // [crispy] calls native SDL vsync toggle
 void I_ToggleVsync (void)
 {
+    if (I_GL_Active())
+    {
+        I_GL_SetVsync(crispy->vsync);
+        return;
+    }
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     SDL_RenderSetVSync(renderer, crispy->vsync);
 #else
@@ -1947,6 +2046,20 @@ void I_ReInitGraphics (int reinit)
 		SDL_DestroyTexture(texture);
 	}
 
+	// [Daniel DOOM] hardware renderer: no SDL renderer or textures
+	if (I_GL_Active())
+	{
+		if (reinit & REINIT_ASPECTRATIO)
+		{
+			actualheight = aspect_ratio_correct == 1 ? 6 * SCREENHEIGHT / 5
+			                                         : SCREENHEIGHT;
+		}
+		I_GL_SetBufferSize(SCREENWIDTH, SCREENHEIGHT, actualheight);
+		I_GL_SetRenderScale(gl_render_scale);
+		need_resize = true;
+		return;
+	}
+
 	// [crispy] re-create renderer
 	if (reinit & REINIT_RENDERER)
 	{
@@ -2029,6 +2142,14 @@ void I_RenderReadPixels(byte **data, int *w, int *h, int *p)
 	uint32_t png_format;
 	byte *pixels;
 
+	// [Daniel DOOM] hardware renderer: read the last frame back (RGB24)
+	if (I_GL_Active())
+	{
+		*data = I_GL_ReadPixels(w, h);
+		*p = *w * 3;
+		return;
+	}
+
 	// [crispy] adjust cropping rectangle if necessary
 	rect.x = rect.y = 0;
 	SDL_GetRendererOutputSize(renderer, &rect.w, &rect.h);
@@ -2107,6 +2228,8 @@ void I_BindVideoVariables(void)
     M_BindIntVariable("fullscreen_width",          &fullscreen_width);
     M_BindIntVariable("fullscreen_height",         &fullscreen_height);
     M_BindIntVariable("force_software_renderer",   &force_software_renderer);
+    M_BindIntVariable("vid_hardware",              &vid_hardware);
+    M_BindIntVariable("gl_render_scale",           &gl_render_scale);
     M_BindIntVariable("max_scaling_buffer_pixels", &max_scaling_buffer_pixels);
     M_BindIntVariable("window_width",              &window_width);
     M_BindIntVariable("window_height",             &window_height);

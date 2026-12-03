@@ -29,6 +29,14 @@ typedef struct
 } multiitem_t;
 
 extern multiitem_t multiitem_bobfactor[NUM_BOBFACTORS];
+
+// [Daniel DOOM] hardware renderer
+#define NUM_RENDERSCALES 5
+extern multiitem_t multiitem_renderer[2];
+extern multiitem_t multiitem_renderscale[NUM_RENDERSCALES];
+extern int vid_hardware;
+extern int gl_render_scale;
+int M_RenderScaleIndex(void);
 extern multiitem_t multiitem_brightmaps[NUM_BRIGHTMAPS];
 extern multiitem_t multiitem_coloredblood[NUM_COLOREDBLOOD];
 extern multiitem_t multiitem_centerweapon[NUM_CENTERWEAPON];
@@ -72,6 +80,8 @@ extern void M_CrispyToggleFullsounds(int choice);
 extern void M_CrispyToggleFpsLimit(int choice);
 extern void M_CrispyToggleHires(int choice);
 extern void M_CrispyToggleAlwaysRun(int choice);
+extern void M_CrispyToggleRenderer(int choice);
+extern void M_CrispyToggleRenderScale(int choice);
 extern void M_CrispyToggleJumping(int choice);
 extern void M_CrispyToggleLeveltime(int choice);
 extern void M_CrispyToggleMouseLook(int choice);

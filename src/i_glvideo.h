@@ -1,0 +1,167 @@
+//
+// Copyright(C) 2026 Daniel DOOM contributors
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// DESCRIPTION:
+//   Hardware (OpenGL 3.3) video output.  The game's 8-bit screen buffer
+//   (menus, status bar, HUD, weapon) is drawn through a palette shader on
+//   top of the 3D view that the hardware renderer draws at the window's
+//   own resolution.  Pixels of the 2D layer left at I_GL_HOLE show the 3D
+//   view through them.
+//
+
+#ifndef __I_GLVIDEO__
+#define __I_GLVIDEO__
+
+#include "SDL.h"
+#include "SDL_opengl.h"
+#include "doomtype.h"
+
+// Palette index that no 2D graphic uses at any light level (checked for
+// DOOM.WAD and DOOM2.WAD); marks "see through to the 3D view".
+#define I_GL_HOLE 251
+
+#ifndef APIENTRY
+#define APIENTRY
+#endif
+
+// OpenGL entry points, loaded at run time through SDL so the game does
+// not link against an OpenGL library.
+#define I_GL_FUNCS \
+    X(const GLubyte *, GetString, (GLenum name)) \
+    X(GLenum, GetError, (void)) \
+    X(void, Viewport, (GLint x, GLint y, GLsizei w, GLsizei h)) \
+    X(void, Scissor, (GLint x, GLint y, GLsizei w, GLsizei h)) \
+    X(void, Enable, (GLenum cap)) \
+    X(void, Disable, (GLenum cap)) \
+    X(void, Clear, (GLbitfield mask)) \
+    X(void, ClearColor, (GLfloat r, GLfloat g, GLfloat b, GLfloat a)) \
+    X(void, BlendFunc, (GLenum s, GLenum d)) \
+    X(void, DepthFunc, (GLenum func)) \
+    X(void, DepthMask, (GLboolean flag)) \
+    X(void, GenTextures, (GLsizei n, GLuint *t)) \
+    X(void, DeleteTextures, (GLsizei n, const GLuint *t)) \
+    X(void, BindTexture, (GLenum target, GLuint t)) \
+    X(void, ActiveTexture, (GLenum unit)) \
+    X(void, TexImage2D, (GLenum target, GLint level, GLint ifmt, GLsizei w, \
+                         GLsizei h, GLint border, GLenum fmt, GLenum type, \
+                         const void *data)) \
+    X(void, TexSubImage2D, (GLenum target, GLint level, GLint x, GLint y, \
+                            GLsizei w, GLsizei h, GLenum fmt, GLenum type, \
+                            const void *data)) \
+    X(void, TexParameteri, (GLenum target, GLenum pname, GLint param)) \
+    X(void, PixelStorei, (GLenum pname, GLint param)) \
+    X(GLuint, CreateShader, (GLenum type)) \
+    X(void, ShaderSource, (GLuint s, GLsizei n, const GLchar *const *src, \
+                           const GLint *len)) \
+    X(void, CompileShader, (GLuint s)) \
+    X(void, GetShaderiv, (GLuint s, GLenum pname, GLint *v)) \
+    X(void, GetShaderInfoLog, (GLuint s, GLsizei max, GLsizei *len, \
+                               GLchar *log)) \
+    X(void, DeleteShader, (GLuint s)) \
+    X(GLuint, CreateProgram, (void)) \
+    X(void, AttachShader, (GLuint p, GLuint s)) \
+    X(void, BindAttribLocation, (GLuint p, GLuint index, const GLchar *name)) \
+    X(void, LinkProgram, (GLuint p)) \
+    X(void, GetProgramiv, (GLuint p, GLenum pname, GLint *v)) \
+    X(void, GetProgramInfoLog, (GLuint p, GLsizei max, GLsizei *len, \
+                                GLchar *log)) \
+    X(void, UseProgram, (GLuint p)) \
+    X(GLint, GetUniformLocation, (GLuint p, const GLchar *name)) \
+    X(void, Uniform1i, (GLint loc, GLint v)) \
+    X(void, Uniform1f, (GLint loc, GLfloat v)) \
+    X(void, Uniform2f, (GLint loc, GLfloat a, GLfloat b)) \
+    X(void, Uniform3f, (GLint loc, GLfloat a, GLfloat b, GLfloat c)) \
+    X(void, Uniform4f, (GLint loc, GLfloat a, GLfloat b, GLfloat c, \
+                        GLfloat d)) \
+    X(void, GenVertexArrays, (GLsizei n, GLuint *a)) \
+    X(void, BindVertexArray, (GLuint a)) \
+    X(void, GenBuffers, (GLsizei n, GLuint *b)) \
+    X(void, BindBuffer, (GLenum target, GLuint b)) \
+    X(void, BufferData, (GLenum target, GLsizeiptr size, const void *data, \
+                         GLenum usage)) \
+    X(void, BufferSubData, (GLenum target, GLintptr offset, GLsizeiptr size, \
+                            const void *data)) \
+    X(void, VertexAttribPointer, (GLuint index, GLint size, GLenum type, \
+                                  GLboolean norm, GLsizei stride, \
+                                  const void *ptr)) \
+    X(void, EnableVertexAttribArray, (GLuint index)) \
+    X(void, DrawArrays, (GLenum mode, GLint first, GLsizei count)) \
+    X(void, GenFramebuffers, (GLsizei n, GLuint *f)) \
+    X(void, DeleteFramebuffers, (GLsizei n, const GLuint *f)) \
+    X(void, BindFramebuffer, (GLenum target, GLuint f)) \
+    X(void, FramebufferRenderbuffer, (GLenum target, GLenum attachment, \
+                                      GLenum rbtarget, GLuint rb)) \
+    X(GLenum, CheckFramebufferStatus, (GLenum target)) \
+    X(void, BlitFramebuffer, (GLint sx0, GLint sy0, GLint sx1, GLint sy1, \
+                              GLint dx0, GLint dy0, GLint dx1, GLint dy1, \
+                              GLbitfield mask, GLenum filter)) \
+    X(void, GenRenderbuffers, (GLsizei n, GLuint *r)) \
+    X(void, DeleteRenderbuffers, (GLsizei n, const GLuint *r)) \
+    X(void, BindRenderbuffer, (GLenum target, GLuint r)) \
+    X(void, RenderbufferStorage, (GLenum target, GLenum fmt, GLsizei w, \
+                                  GLsizei h)) \
+    X(void, ReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum fmt, \
+                         GLenum type, void *data))
+
+#define X(ret, name, args) typedef ret (APIENTRY *i_gl_##name##_t) args; \
+                           extern i_gl_##name##_t qgl##name;
+I_GL_FUNCS
+#undef X
+
+// Ask for an OpenGL window (call before SDL_CreateWindow); returns the
+// extra SDL window flags.
+int I_GL_WindowFlags(void);
+
+// Create the context for the window.  Returns false (and the game falls
+// back to software output) if OpenGL 3.3 is not available.
+boolean I_GL_Init(SDL_Window *window, boolean vsync);
+boolean I_GL_Active(void);
+void I_GL_SetVsync(boolean vsync);
+
+// Draw the 8-bit buffer (w x h, shown at w x display_h) over the frame,
+// show it, and clear for the next one.
+void I_GL_Present(const byte *buffer, int w, int h, int display_h,
+                  const SDL_Color *palette, boolean palette_changed);
+
+// Size of the 8-bit buffer and the height it is shown at (aspect ratio
+// correction); call whenever the resolution changes.
+void I_GL_SetBufferSize(int w, int h, int display_h);
+
+// Map a rectangle of the 8-bit buffer (top-left origin) to pixels of the
+// frame being drawn, for glViewport/glScissor (bottom-left origin).
+void I_GL_BufferRectToWindow(int x, int y, int w, int h, int *out);
+
+// Resolution of the 3D view as a percentage of the window's (100 = the
+// window's own pixels; 200 on a 1920x1080 window renders 3840x2160 and
+// scales it down).
+void I_GL_SetRenderScale(int percent);
+
+// Copy the last frame shown (the game's area, without pillarboxes) as
+// top-down RGB24.  Returns a malloc'ed buffer.
+byte *I_GL_ReadPixels(int *w, int *h);
+
+// Size of the frame being drawn.
+void I_GL_FrameSize(int *w, int *h);
+
+// The current 256x1 RGBA palette texture, for the 3D renderer.
+GLuint I_GL_PaletteTexture(void);
+
+// The 3D renderer drew this frame: treat I_GL_HOLE pixels as see-through.
+void I_GL_UseHoles(void);
+
+// Compile and link a shader program (GLSL 330 core, the version line is
+// added).  Attribute locations are bound in order from attribs[].
+GLuint I_GL_Program(const char *vs, const char *fs, const char **attribs,
+                    int numattribs);
+
+#endif
