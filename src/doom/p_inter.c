@@ -39,6 +39,7 @@
 #include "s_sound.h"
 
 #include "p_inter.h"
+#include "p_haptic.h" // [Daniel DOOM]
 
 
 #define BONUSADD	6
@@ -739,6 +740,7 @@ P_TouchSpecialThing
     player->bonuscount += BONUSADD;
     if (player == &players[displayplayer])
 	S_StartSoundOptional (NULL, sound, sfx_itemup); // [NS] Fallback to itemup.
+    P_HapticPickup(player, sound); // [Daniel DOOM]
 }
 
 // [crispy]
@@ -799,6 +801,7 @@ P_KillMobj
 			
 	target->flags &= ~MF_SOLID;
 	target->player->playerstate = PST_DEAD;
+	P_HapticDeath(target->player); // [Daniel DOOM]
 	P_DropWeapon (target->player);
 	// [crispy] center view when dying
 	target->player->centering = true;
@@ -989,6 +992,7 @@ P_DamageMobj
 	
 	player->attacker = source;
 	player->damagecount += damage;	// add damage after armor / invuln
+	P_HapticDamage(player, damage); // [Daniel DOOM]
 
 	if (player->damagecount > 100)
 	    player->damagecount = 100;	// teleport stomp does 10k points...

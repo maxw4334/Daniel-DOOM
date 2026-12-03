@@ -25,6 +25,7 @@
 
 #include "m_random.h"
 #include "p_local.h"
+#include "p_haptic.h" // [Daniel DOOM]
 #include "s_sound.h"
 
 // State.
@@ -524,6 +525,7 @@ A_Punch
     int		slope;
 	
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    P_HapticWeapon(player); // [Daniel DOOM]
     damage = (P_Random ()%10+1)<<1;
 
     if (player->powers[pw_strength])	
@@ -560,6 +562,7 @@ A_Saw
     int		slope;
 
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    P_HapticWeapon(player); // [Daniel DOOM]
     damage = 2*(P_Random ()%10+1);
     angle = player->mo->angle;
     angle += P_SubRandom() << 18;
@@ -631,6 +634,7 @@ A_FireMissile
   pspdef_t*	psp ) 
 {
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    P_HapticWeapon(player); // [Daniel DOOM]
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);
     P_SpawnPlayerMissile (player->mo, MT_ROCKET);
 }
@@ -646,6 +650,7 @@ A_FireBFG
   pspdef_t*	psp ) 
 {
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    P_HapticWeapon(player); // [Daniel DOOM]
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 
                  deh_bfg_cells_per_shot);
     P_SpawnPlayerMissile (player->mo, MT_BFG);
@@ -663,6 +668,7 @@ A_FirePlasma
   pspdef_t*	psp ) 
 {
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    P_HapticWeapon(player); // [Daniel DOOM]
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);
 
     P_SetPsprite (player,
@@ -745,6 +751,7 @@ A_FirePistol
   pspdef_t*	psp ) 
 {
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    P_HapticWeapon(player); // [Daniel DOOM]
     S_StartSound (player->so, sfx_pistol); // [crispy] weapon sound source
 
     P_SetMobjState (player->mo, S_PLAY_ATK2);
@@ -773,6 +780,7 @@ A_FireShotgun
     int		i;
 	
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    P_HapticWeapon(player); // [Daniel DOOM]
     S_StartSound (player->so, sfx_shotgn); // [crispy] weapon sound source
     P_SetMobjState (player->mo, S_PLAY_ATK2);
 
@@ -807,6 +815,7 @@ A_FireShotgun2
 		
 	
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    P_HapticWeapon(player); // [Daniel DOOM]
     S_StartSound (player->so, sfx_dshtgn); // [crispy] weapon sound source
     P_SetMobjState (player->mo, S_PLAY_ATK2);
 
@@ -847,6 +856,7 @@ A_FireCGun
 
     if (!player->ammo[weaponinfo[player->readyweapon].ammo])
 	return;
+    P_HapticWeapon(player); // [Daniel DOOM]
 		
     P_SetMobjState (player->mo, S_PLAY_ATK2);
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);

@@ -639,6 +639,7 @@ enum
     crispness_freeaim,
     crispness_jumping,
     crispness_overunder,
+    crispness_rumble,
     crispness_sep_physical_,
 
     crispness_sep_demos,
@@ -665,6 +666,7 @@ static menuitem_t Crispness4Menu[]=
     {3,"",	M_CrispyToggleFreeaim,'v'},
     {3,"",	M_CrispyToggleJumping,'a'},
     {3,"",	M_CrispyToggleOverunder,'w'},
+    {3,"",	M_CrispyToggleRumble,'c'},
     {-1,"",0,'\0'},
     {-1,"",0,'\0'},
     {3,"",	M_CrispyToggleDemoTimer,'v'},
@@ -1796,6 +1798,7 @@ static void M_DrawCrispness4(void)
     M_DrawCrispnessMultiItem(crispness_freeaim, "Vertical Aiming", multiitem_freeaim, crispy->freeaim, crispy->singleplayer);
     M_DrawCrispnessMultiItem(crispness_jumping, "Allow Jumping", multiitem_jump, crispy->jump, crispy->singleplayer);
     M_DrawCrispnessItem(crispness_overunder, "Walk over/under Monsters", crispy->overunder, crispy->singleplayer);
+    M_DrawCrispnessMultiItem(crispness_rumble, "Controller Rumble", multiitem_rumble, joystick_rumble, true);
 
     M_DrawCrispnessSeparator(crispness_sep_demos, "Demos");
 

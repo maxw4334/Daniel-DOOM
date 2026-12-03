@@ -89,6 +89,9 @@ int joystick_turn_sensitivity = 10;
 int joystick_move_sensitivity = 10;
 int joystick_look_sensitivity = 10;
 
+// Daniel DOOM: controller rumble strength, 0 (off) to 3 (full).
+int joystick_rumble = 3;
+
 // Virtual to physical button joystick button mapping. By default this
 // is a straight mapping.
 static int joystick_physical_buttons[NUM_VIRTUAL_BUTTONS] = {
@@ -922,6 +925,94 @@ void I_SetModernGamepadDefaults(void)
     }
 }
 
+// Daniel DOOM: haptic feedback.  Effects that overlap are merged: the
+// stronger motor speeds win and the longer effect keeps running.
+
+static const float rumble_scale[] = { 0.0f, 0.35f, 0.7f, 1.0f };
+static Uint32 rumble_end, trigger_end;
+static float rumble_low, rumble_high, trigger_left, trigger_right;
+
+static float RumbleScale(void)
+{
+    if (gamepad == NULL || joystick_rumble <= 0)
+    {
+        return 0.0f;
+    }
+    return rumble_scale[joystick_rumble > 3 ? 3 : joystick_rumble];
+}
+
+static void MergeEffect(float *a, float *b, Uint32 *end,
+                        float *cur_a, float *cur_b, int *ms)
+{
+    const Uint32 now = SDL_GetTicks();
+
+    if (now < *end)
+    {
+        if (*a < *cur_a)
+        {
+            *a = *cur_a;
+        }
+        if (*b < *cur_b)
+        {
+            *b = *cur_b;
+        }
+        if ((int) (*end - now) > *ms)
+        {
+            *ms = *end - now;
+        }
+    }
+    *cur_a = *a;
+    *cur_b = *b;
+    *end = now + *ms;
+}
+
+static Uint16 MotorSpeed(float v, float scale)
+{
+    v *= scale;
+    return v <= 0.0f ? 0 : v >= 1.0f ? 0xffff : (Uint16) (v * 65535.0f);
+}
+
+void I_Rumble(float low, float high, int ms)
+{
+    const float scale = RumbleScale();
+
+    if (scale <= 0.0f || ms <= 0)
+    {
+        return;
+    }
+    MergeEffect(&low, &high, &rumble_end, &rumble_low, &rumble_high, &ms);
+    SDL_GameControllerRumble(gamepad, MotorSpeed(low, scale),
+                             MotorSpeed(high, scale), ms);
+}
+
+void I_RumbleTriggers(float left, float right, int ms)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+    const float scale = RumbleScale();
+
+    if (scale <= 0.0f || ms <= 0)
+    {
+        return;
+    }
+    MergeEffect(&left, &right, &trigger_end, &trigger_left, &trigger_right,
+                &ms);
+    SDL_GameControllerRumbleTriggers(gamepad, MotorSpeed(left, scale),
+                                     MotorSpeed(right, scale), ms);
+#endif
+}
+
+void I_StopRumble(void)
+{
+    if (gamepad != NULL)
+    {
+        SDL_GameControllerRumble(gamepad, 0, 0, 0);
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+        SDL_GameControllerRumbleTriggers(gamepad, 0, 0, 0);
+#endif
+    }
+    rumble_end = trigger_end = 0;
+}
+
 // Daniel DOOM: right stick up and down looks (with mouse look on).
 
 void I_SetGamepadLookDefaults(void)
@@ -959,6 +1050,7 @@ void I_BindJoystickVariables(void)
     M_BindIntVariable("joystick_turn_sensitivity", &joystick_turn_sensitivity);
     M_BindIntVariable("joystick_move_sensitivity", &joystick_move_sensitivity);
     M_BindIntVariable("joystick_look_sensitivity", &joystick_look_sensitivity);
+    M_BindIntVariable("joystick_rumble",       &joystick_rumble);
 
     for (i = 0; i < NUM_VIRTUAL_BUTTONS; ++i)
     {

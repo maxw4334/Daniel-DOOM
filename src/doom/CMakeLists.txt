@@ -43,6 +43,7 @@ add_library(doom STATIC
             p_extnodes.c
             p_extsaveg.c    p_extsaveg.h
             p_floor.c
+    p_haptic.c              p_haptic.h
             p_inter.c       p_inter.h
             p_lights.c
                             p_local.h

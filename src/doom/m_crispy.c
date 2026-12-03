@@ -29,6 +29,7 @@
 #include "m_crispy.h"
 #include "m_controls.h" // [Daniel DOOM] alwaysrun
 #include "i_glvideo.h" // [Daniel DOOM] hardware renderer
+#include "i_joystick.h" // [Daniel DOOM] rumble
 
 multiitem_t multiitem_bobfactor[NUM_BOBFACTORS] =
 {
@@ -493,6 +494,28 @@ void M_CrispyToggleRenderScale(int choice)
     ChangeSettingEnum(&index, choice, NUM_RENDERSCALES);
     gl_render_scale = multiitem_renderscale[index].value;
     I_GL_SetRenderScale(gl_render_scale);
+}
+
+// [Daniel DOOM] gamepad haptic feedback strength
+multiitem_t multiitem_rumble[4] =
+{
+    {0, "Off"},
+    {1, "Low"},
+    {2, "Medium"},
+    {3, "Full"},
+};
+
+void M_CrispyToggleRumble(int choice)
+{
+    ChangeSettingEnum(&joystick_rumble, choice, 4);
+    if (joystick_rumble)
+    {
+        I_Rumble(0.6f, 0.6f, 200);  // let the player feel the new strength
+    }
+    else
+    {
+        I_StopRumble();
+    }
 }
 
 // [Daniel DOOM] random pitch variation of sound effects, as in Doom 1.1

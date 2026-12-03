@@ -1500,6 +1500,12 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(joystick_look_sensitivity),
 
     //!
+    // Gamepad rumble strength: 0 off, 1 low, 2 medium, 3 full.
+    //
+
+    CONFIG_VARIABLE_INT(joystick_rumble),
+
+    //!
     // The physical joystick button that corresponds to joystick
     // virtual button #0.
     //

@@ -34,6 +34,7 @@ extern multiitem_t multiitem_bobfactor[NUM_BOBFACTORS];
 #define NUM_RENDERSCALES 5
 extern multiitem_t multiitem_renderer[2];
 extern multiitem_t multiitem_renderscale[NUM_RENDERSCALES];
+extern multiitem_t multiitem_rumble[4];
 extern int vid_hardware;
 extern int gl_render_scale;
 int M_RenderScaleIndex(void);
@@ -82,6 +83,7 @@ extern void M_CrispyToggleHires(int choice);
 extern void M_CrispyToggleAlwaysRun(int choice);
 extern void M_CrispyToggleRenderer(int choice);
 extern void M_CrispyTogglePitchShift(int choice);
+extern void M_CrispyToggleRumble(int choice);
 extern void M_CrispyToggleRenderScale(int choice);
 extern void M_CrispyToggleJumping(int choice);
 extern void M_CrispyToggleLeveltime(int choice);

@@ -24,6 +24,7 @@
 
 #include "doomdef.h"
 #include "p_local.h"
+#include "p_haptic.h" // [Daniel DOOM]
 #include "sounds.h"
 
 #include "st_stuff.h"
@@ -403,6 +404,7 @@ void P_ZMovement (mobj_t* mo)
 		}
 		else
 		S_StartSound (mo, sfx_oof);
+		P_HapticLand(mo->player, mo->momz < -GRAVITY * 12); // [Daniel DOOM]
 		}
 	    }
 	    // [NS] Beta projectile bouncing.

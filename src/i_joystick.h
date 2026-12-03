@@ -118,5 +118,13 @@ void I_BindJoystickVariables(void);
 void I_SetModernGamepadDefaults(void);
 void I_SetGamepadLookDefaults(void);
 
+// Daniel DOOM: haptic feedback on the gamepad.  low/high are the speeds
+// (0..1) of the low- and high-frequency motors, left/right those of the
+// trigger motors (Xbox One and later); scaled by joystick_rumble.
+extern int joystick_rumble;
+void I_Rumble(float low, float high, int ms);
+void I_RumbleTriggers(float left, float right, int ms);
+void I_StopRumble(void);
+
 #endif /* #ifndef __I_JOYSTICK__ */
 
