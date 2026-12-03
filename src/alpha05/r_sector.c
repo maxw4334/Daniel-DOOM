@@ -136,6 +136,17 @@ int* MergeSort(int* source, int* spare, int count)
     return sorted;
 }
 
+static boolean R_SegIsActive(procline_t* proc)
+{
+    procline_t* scan;
+    int guard = 0;
+
+    for (scan = activehead.next; scan != &activehead && guard < MAXPROCLINES; scan = scan->next, guard++)
+        if (scan == proc)
+            return true;
+    return false;
+}
+
 void R_AddActiveSeg(int procnum)
 {
     procline_t* proc, * scan;
@@ -145,6 +156,11 @@ void R_AddActiveSeg(int procnum)
         IO_Error("R_AddActiveseg: bad procline number");
 
     proc = &proclines[procnum];
+
+    // Daniel DOOM: at widths the 1993 code never drew, a seg can be added
+    // twice (0.4's E1M8 at 960 pixels), which loops the list forever.
+    if (R_SegIsActive(proc))
+        return;
 
     pscale = proc->scale + proc->scalestep;
 
@@ -308,8 +324,11 @@ void R_ProcessXEvents(void)
         {
             procnum = event & XEVENTPROCNUMMASK;
             proc = &proclines[procnum];
-            proc->next->prev = proc->prev;
-            proc->prev->next = proc->next;
+            if (R_SegIsActive(proc))    // Daniel DOOM: see R_AddActiveSeg
+            {
+                proc->next->prev = proc->prev;
+                proc->prev->next = proc->next;
+            }
             event = *sortedxevents++;
         }
 

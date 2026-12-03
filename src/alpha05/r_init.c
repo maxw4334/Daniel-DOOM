@@ -53,6 +53,9 @@ int mr_colormap;
 fixed_t mr_xfrac, mr_yfrac, mr_xstep, mr_ystep;
 
 int centerx, centery;
+// Daniel DOOM: where the horizon is, as a share of the view's height (the
+// 0.5 alpha: 2/5; the 0.4 alpha's view, drawn by this renderer: 80/168).
+int centery_num = 2, centery_den = 5;
 fixed_t centerxfrac, centeryfrac;
 
 fixed_t xproject, yproject;
@@ -82,7 +85,7 @@ void R_ChangeWindow(int width, int height, fixed_t vertscale)
 	int i;
 
 	centerx = width / 2;
-	centery = (height * 2) / 5;
+	centery = (height * centery_num) / centery_den;
 	centerxfrac = centerx << FRACBITS;
 	centeryfrac = centery << FRACBITS;
 
@@ -116,7 +119,7 @@ void R_ChangeWindowEx(int width, int height, fixed_t projx, fixed_t projy)
 	int i;
 
 	centerx = width / 2;
-	centery = (height * 2) / 5;
+	centery = (height * centery_num) / centery_den;
 	centerxfrac = centerx << FRACBITS;
 	centeryfrac = centery << FRACBITS;
 
