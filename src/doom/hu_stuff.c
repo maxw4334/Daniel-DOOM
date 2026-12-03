@@ -411,6 +411,17 @@ void HU_Start(void)
         s = HU_TITLE_CHEX;
     }
 
+    // Daniel DOOM: the press release levels are early layouts that do not
+    // match the release maps' names, so show only the map slot.
+    if (gamebeta)
+    {
+        static char betatitle[8];
+
+        M_snprintf(betatitle, sizeof(betatitle), "E%dM%d",
+                   gameepisode, gamemap);
+        s = betatitle;
+    }
+
     // dehacked substitution to get modified level name
 
     s = DEH_String(s);

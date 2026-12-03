@@ -1146,6 +1146,22 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(novert),
 
     //!
+    // Daniel DOOM: second keys for moving forward/backward and strafing.
+    //
+
+    CONFIG_VARIABLE_KEY(key_alt_up),
+    CONFIG_VARIABLE_KEY(key_alt_down),
+    CONFIG_VARIABLE_KEY(key_alt_strafeleft),
+    CONFIG_VARIABLE_KEY(key_alt_straferight),
+
+    //!
+    // Daniel DOOM: version of the default control layout this config was
+    // last upgraded to.
+    //
+
+    CONFIG_VARIABLE_INT(daniel_controls_version),
+
+    //!
     // Mouse acceleration factor.  When the speed of mouse movement
     // exceeds the threshold value (mouse_threshold), the speed is
     // multiplied by this value.

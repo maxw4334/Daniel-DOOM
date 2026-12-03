@@ -24,6 +24,10 @@ extern int key_up;
 extern int key_down;
 extern int key_strafeleft;
 extern int key_straferight;
+extern int key_alt_up;
+extern int key_alt_down;
+extern int key_alt_strafeleft;
+extern int key_alt_straferight;
 extern int key_fire;
 extern int key_use;
 extern int key_strafe;
@@ -180,6 +184,7 @@ extern int joybflycenter;
 extern int dclick_use;
 
 void M_BindBaseControls(void);
+int M_UpgradeControls(void);
 void M_BindHereticControls(void);
 void M_BindHexenControls(void);
 void M_BindStrifeControls(void);

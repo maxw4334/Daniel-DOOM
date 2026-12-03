@@ -426,12 +426,12 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
         }
     } 
  
-    if (gamekeydown[key_up]) 
+    if (gamekeydown[key_up] || gamekeydown[key_alt_up])
     {
 	// fprintf(stderr, "up\n");
 	forward += forwardmove[speed]; 
     }
-    if (gamekeydown[key_down]) 
+    if (gamekeydown[key_down] || gamekeydown[key_alt_down])
     {
 	// fprintf(stderr, "down\n");
 	forward -= forwardmove[speed]; 
@@ -453,6 +453,7 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     }
 
     if (gamekeydown[key_strafeleft]
+     || gamekeydown[key_alt_strafeleft]
      || joybuttons[joybstrafeleft]
      || mousebuttons[mousebstrafeleft])
     {
@@ -460,6 +461,7 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     }
 
     if (gamekeydown[key_straferight]
+     || gamekeydown[key_alt_straferight]
      || joybuttons[joybstraferight]
      || mousebuttons[mousebstraferight])
     {
@@ -725,6 +727,12 @@ void G_DoLoadLevel (void)
     if (testcontrols)
     {
         players[consoleplayer].message = "Press escape to quit.";
+    }
+    else if (!demoplayback && I_SoundFailed())
+    {
+        // Daniel DOOM: say so instead of failing silently.
+        players[consoleplayer].message =
+            "NO SOUND DEVICE OPENED - SEE DANIEL-DOOM.LOG";
     }
 } 
 

@@ -29,6 +29,10 @@
 #include "m_argv.h"
 #include "m_misc.h"
 
+#if defined(_WIN32)
+#include <io.h>
+#endif
+
 
 //
 // D_DoomMain()
@@ -68,6 +72,24 @@ int main(int argc, char **argv)
     M_FindResponseFile();
     M_SetExeDir();
 
+#if defined(_WIN32)
+    // Daniel DOOM: a Windows GUI program has no console, so keep the
+    // startup messages (sound, video, WAD loading) in daniel-doom.log next
+    // to the executable, unless -console asks for them on screen.
+    if (!M_ParmExists("-console"))
+    {
+        char *log = M_StringJoin(exedir, PROGRAM_PREFIX "doom.log", NULL);
+
+        if (freopen(log, "w", stdout) != NULL)
+        {
+            setvbuf(stdout, NULL, _IONBF, 0);
+            dup2(fileno(stdout), fileno(stderr));
+            setvbuf(stderr, NULL, _IONBF, 0);
+        }
+        free(log);
+    }
+#endif
+
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
 
     // start doom
@@ -85,6 +107,8 @@ int main(int argc, char **argv)
 #include "d_event.h"
 #include "i_joystick.h"
 #include "m_fixed.h"
+#include "m_controls.h"
+#include "doomkeys.h"
 
 //
 // Daniel DOOM web build: the page calls this (ccall, async) once the WADs
@@ -158,5 +182,29 @@ EMSCRIPTEN_KEEPALIVE void daniel_web_key(int key, int down)
     ev.data2 = key;
     ev.data3 = down ? key : 0;
     D_PostEvent(&ev);
+}
+
+// Touch buttons name an action; the key sent is whatever the player has
+// bound to it, so rebinding on a keyboard never breaks the touch layout.
+EMSCRIPTEN_KEEPALIVE void daniel_web_action(int action, int down)
+{
+    int key;
+
+    switch (action)
+    {
+        case 0: key = key_fire; break;
+        case 1: key = key_use; break;
+        case 2: key = key_prevweapon; break;
+        case 3: key = key_nextweapon; break;
+        case 4: key = key_map_toggle; break;
+        case 5: key = KEY_ESCAPE; break;
+        case 6: key = key_speed; break;
+        default: return;
+    }
+
+    if (key > 0)
+    {
+        daniel_web_key(key, down);
+    }
 }
 #endif

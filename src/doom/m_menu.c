@@ -911,8 +911,120 @@ void M_NewGame(int choice)
 //
 int     epi;
 
+// Daniel DOOM: the press release beta has one level per episode and no
+// episode name graphics of its own, so list the levels by name instead
+// of showing the release's "Knee-Deep in the Dead" etc.
+static const char *beta_level_names[] =
+{
+    "E1M2",
+    "E2M5",
+    "E3M2",
+};
+
+// Darken a screen rectangle so text over the title picture stays legible.
+static void M_DimRect(int x, int y, int w, int h)
+{
+    int i, j;
+    pixel_t *row;
+
+    for (j = y; j < y + h && j < SCREENHEIGHT; ++j)
+    {
+        row = I_VideoBuffer + j * SCREENWIDTH;
+
+        for (i = x; i < x + w && i < SCREENWIDTH; ++i)
+        {
+            row[i] = colormaps[24 * 256 + row[i]];
+        }
+    }
+}
+
+// Draw a patch at twice its size.
+static void M_DrawPatch2x(int x, int y, patch_t *patch)
+{
+    int col, w, sx, sy;
+    column_t *column;
+    byte *source;
+
+    x -= SHORT(patch->leftoffset) * 2;
+    y -= SHORT(patch->topoffset) * 2;
+    w = SHORT(patch->width);
+
+    for (col = 0; col < w; ++col)
+    {
+        column = (column_t *) ((byte *) patch + LONG(patch->columnofs[col]));
+
+        while (column->topdelta != 0xff)
+        {
+            int k;
+
+            source = (byte *) column + 3;
+
+            for (k = 0; k < column->length; ++k)
+            {
+                for (sy = 0; sy < 2; ++sy)
+                {
+                    int py = y + (column->topdelta + k) * 2 + sy;
+
+                    for (sx = 0; sx < 2; ++sx)
+                    {
+                        int px = x + col * 2 + sx;
+
+                        if (px >= 0 && px < SCREENWIDTH
+                         && py >= 0 && py < SCREENHEIGHT)
+                        {
+                            I_VideoBuffer[py * SCREENWIDTH + px] = source[k];
+                        }
+                    }
+                }
+            }
+
+            column = (column_t *) ((byte *) column + column->length + 4);
+        }
+    }
+}
+
+static void M_WriteText2x(int x, int y, const char *string)
+{
+    int c;
+
+    for (; *string != '\0'; ++string)
+    {
+        c = toupper(*string) - HU_FONTSTART;
+
+        if (c < 0 || c >= HU_FONTSIZE)
+        {
+            x += 8;
+            continue;
+        }
+
+        M_DrawPatch2x(x, y, hu_font[c]);
+        x += SHORT(hu_font[c]->width) * 2;
+    }
+}
+
+static void M_DrawBetaLevels(void)
+{
+    const char *title = "PRESS RELEASE";
+    int i;
+
+    M_DimRect(16, 28, SCREENWIDTH - 32, EpiDef.y + 3 * LINEHEIGHT - 20);
+    M_WriteText2x(160 - M_StringWidth(title), 34, title);
+
+    for (i = 0; i < EpiDef.numitems && i < arrlen(beta_level_names); ++i)
+    {
+        M_WriteText2x(EpiDef.x, EpiDef.y + i * LINEHEIGHT + 1,
+                      beta_level_names[i]);
+    }
+}
+
 void M_DrawEpisode(void)
 {
+    if (gamebeta)
+    {
+        M_DrawBetaLevels();
+        return;
+    }
+
     V_DrawPatchDirect(54, 38, W_CacheLumpName(DEH_String("M_EPISOD"), PU_CACHE));
 }
 
@@ -1443,7 +1555,14 @@ boolean M_Responder (event_t* ev)
 #define JOY_BUTTON_MAPPED(x) ((x) >= 0)
 #define JOY_BUTTON_PRESSED(x) (JOY_BUTTON_MAPPED(x) && (ev->data1 & (1 << (x))) != 0)
 
-            if (JOY_BUTTON_PRESSED(joybfire))
+            // Daniel DOOM: gamepad A/B select and go back regardless of
+            // what they do in game.
+            boolean joy_select = JOY_BUTTON_PRESSED(joybfire)
+                              || (ev->data1 & JOY_MENU_SELECT_BIT) != 0;
+            boolean joy_back = (ev->data1 & JOY_MENU_BACK_BIT) != 0
+                            || (!joy_select && JOY_BUTTON_PRESSED(joybuse));
+
+            if (joy_select)
             {
                 // Simulate a 'Y' keypress when Doom show a Y/N dialog with Fire button.
                 if (messageToPrint && messageNeedsInput)
@@ -1466,7 +1585,7 @@ boolean M_Responder (event_t* ev)
                 }
                 joywait = I_GetTime() + 5;
             }
-            if (JOY_BUTTON_PRESSED(joybuse))
+            if (joy_back)
             {
                 // Simulate a 'N' keypress when Doom show a Y/N dialog with Use button.
                 if (messageToPrint && messageNeedsInput)
@@ -2120,6 +2239,18 @@ void M_Init (void)
     if (gameversion < exe_ultimate)
     {
         EpiDef.numitems--;
+    }
+
+    // Daniel DOOM: beta level list is drawn as text (M_DrawBetaLevels).
+    if (gamebeta)
+    {
+        int i;
+
+        for (i = 0; i < EpiDef.numitems; ++i)
+        {
+            EpisodeMenu[i].name[0] = '\0';
+            EpisodeMenu[i].alphaKey = '1' + i;
+        }
     }
     // chex.exe shows only one episode.
     else if (gameversion == exe_chex)

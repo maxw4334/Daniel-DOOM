@@ -929,8 +929,11 @@ void D_IdentifyVersion(void)
 
             gamemode = retail;
         } 
-        else if (W_CheckNumForName("E3M1") > 0)
+        else if (W_CheckNumForName("E3M1") > 0
+              || gamemission == pack_prbeta)
         {
+            // Daniel DOOM: the press release beta has levels in all three
+            // episodes (but no E3M1), so it is not shareware.
             gamemode = registered;
         }
         else
@@ -1759,6 +1762,17 @@ void D_DoomMain (void)
     M_SetConfigFilenames("default.cfg", PROGRAM_PREFIX "doom.cfg");
     D_BindVariables();
     M_LoadDefaults();
+
+    // Daniel DOOM: move old configs (and fresh installs) to WASD, mouse
+    // turning only, and the twin-stick gamepad layout.  Runs once.
+    if (M_UpgradeControls())
+    {
+        extern int novert;
+
+        I_SetModernGamepadDefaults();
+        novert = 1;
+        printf("Controls set to the Daniel DOOM layout (WASD, mouse, gamepad).\n");
+    }
 
     // Save configuration at exit.
     I_AtExit(M_SaveDefaults, false);

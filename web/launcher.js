@@ -196,6 +196,20 @@ var Module = {
   setStatus: (t) => { if (!running) status(t); },
 };
 
+// Browsers keep audio suspended until a user gesture, and iOS only counts
+// touchend/click (SDL's own unlock listens for touchstart).  iOS also mutes
+// Web Audio when the ring/silent switch is on silent unless the page asks
+// for a "playback" audio session.
+function unlockAudio() {
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+  } catch (e) {}
+  const ctx = Module.SDL2 && Module.SDL2.audioContext;
+  if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+}
+for (const ev of ['touchend', 'click', 'keydown', 'pointerup'])
+  window.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+
 window.addEventListener('error', (e) => status('Error: ' + e.message));
 $('wadfile').addEventListener('change', (e) => addFiles(e.target.files));
 status('Loading engine…');

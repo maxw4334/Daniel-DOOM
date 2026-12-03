@@ -62,6 +62,14 @@ int snd_sfxdevice = SNDDEVICE_SB;
 
 // Low-level sound and music modules we are using
 static const sound_module_t *sound_module;
+
+// Daniel DOOM: true when sound effects were wanted but no device opened.
+static boolean sfx_init_failed = false;
+
+boolean I_SoundFailed(void)
+{
+    return sfx_init_failed;
+}
 static const music_module_t *music_module;
 
 // If true, the music pack module was successfully initialized.
@@ -256,6 +264,13 @@ void I_InitSound(GameMission_t mission)
         if (!nosfx)
         {
             InitSfxModule(mission);
+
+            if (sound_module == NULL && snd_sfxdevice != SNDDEVICE_NONE)
+            {
+                sfx_init_failed = true;
+                printf("I_InitSound: no sound effects device could be "
+                       "opened (snd_sfxdevice %d)\n", snd_sfxdevice);
+            }
         }
 
         if (!nomusic)
