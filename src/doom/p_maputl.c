@@ -679,6 +679,7 @@ PIT_CompatAddLineIntercepts(line_t *ld)
         return false; // stop checking
     }
 
+    check_intercept(); // [Daniel DOOM] missing in Crispy's 1.2 path
     intercept_p->frac = frac;
     intercept_p->isaline = true;
     intercept_p->d.line = ld;

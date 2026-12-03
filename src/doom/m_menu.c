@@ -1348,32 +1348,42 @@ static const char *beta_level_names[] =
     "E3M2",
 };
 
-// Darken a screen rectangle so text over the title picture stays legible.
+// Darken a rectangle (320x200 coordinates) so text over the title picture
+// stays legible.
 static void M_DimRect(int x, int y, int w, int h)
 {
     int i, j;
     pixel_t *row;
+    const int x0 = (x + WIDESCREENDELTA) << crispy->hires;
+    const int y0 = y << crispy->hires;
+    const int x1 = (x + w + WIDESCREENDELTA) << crispy->hires;
+    const int y1 = (y + h) << crispy->hires;
 
-    for (j = y; j < y + h && j < SCREENHEIGHT; ++j)
+    for (j = y0; j < y1 && j < SCREENHEIGHT; ++j)
     {
         row = I_VideoBuffer + j * SCREENWIDTH;
 
-        for (i = x; i < x + w && i < SCREENWIDTH; ++i)
+        for (i = x0; i < x1 && i < SCREENWIDTH; ++i)
         {
+#ifndef CRISPY_TRUECOLOR
             row[i] = colormaps[24 * 256 + row[i]];
+#else
+            row[i] = I_BlendDark(row[i], 0x60);
+#endif
         }
     }
 }
 
-// Draw a patch at twice its size.
+// Draw a patch at twice its size (x, y in 320x200 coordinates).
 static void M_DrawPatch2x(int x, int y, patch_t *patch)
 {
     int col, w, sx, sy;
     column_t *column;
     byte *source;
+    const int scale = 2 << crispy->hires;
 
-    x -= SHORT(patch->leftoffset) * 2;
-    y -= SHORT(patch->topoffset) * 2;
+    x = (x + WIDESCREENDELTA - SHORT(patch->leftoffset) * 2) << crispy->hires;
+    y = (y - SHORT(patch->topoffset) * 2) << crispy->hires;
     w = SHORT(patch->width);
 
     for (col = 0; col < w; ++col)
@@ -1388,18 +1398,22 @@ static void M_DrawPatch2x(int x, int y, patch_t *patch)
 
             for (k = 0; k < column->length; ++k)
             {
-                for (sy = 0; sy < 2; ++sy)
+                for (sy = 0; sy < scale; ++sy)
                 {
-                    int py = y + (column->topdelta + k) * 2 + sy;
+                    int py = y + (column->topdelta + k) * scale + sy;
 
-                    for (sx = 0; sx < 2; ++sx)
+                    for (sx = 0; sx < scale; ++sx)
                     {
-                        int px = x + col * 2 + sx;
+                        int px = x + col * scale + sx;
 
                         if (px >= 0 && px < SCREENWIDTH
                          && py >= 0 && py < SCREENHEIGHT)
                         {
+#ifndef CRISPY_TRUECOLOR
                             I_VideoBuffer[py * SCREENWIDTH + px] = source[k];
+#else
+                            I_VideoBuffer[py * SCREENWIDTH + px] = pal_color[source[k]];
+#endif
                         }
                     }
                 }
@@ -1434,7 +1448,7 @@ static void M_DrawBetaLevels(void)
     const char *title = "PRESS RELEASE";
     int i;
 
-    M_DimRect(16, 28, SCREENWIDTH - 32, EpiDef.y + 3 * LINEHEIGHT - 20);
+    M_DimRect(16, 28, ORIGWIDTH - 32, EpiDef.y + 3 * LINEHEIGHT - 20);
     M_WriteText2x(160 - M_StringWidth(title), 34, title);
 
     for (i = 0; i < EpiDef.numitems && i < arrlen(beta_level_names); ++i)
