@@ -52,6 +52,7 @@ p_pspr.c           p_pspr.h     \
 p_saveg.c          p_saveg.h    \
 p_setup.c          p_setup.h    \
 p_sight.c                       \
+p_beta.c           p_beta.h     \
 p_spec.c           p_spec.h     \
 p_switch.c                      \
 p_telept.c                      \

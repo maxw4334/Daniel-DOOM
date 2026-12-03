@@ -36,6 +36,7 @@
 
 #include "r_local.h"
 #include "p_local.h"
+#include "p_beta.h"
 
 #include "g_game.h"
 
@@ -149,6 +150,11 @@ void P_InitPicAnims (void)
     
     //	Init animation
     lastanim = anims;
+    if (gamebeta)
+    {
+        P_BetaInitPicAnims();
+        return;
+    }
     for (i=0 ; animdefs[i].istexture != -1 ; i++)
     {
         const char *startname, *endname;
@@ -1134,6 +1140,11 @@ void P_UpdateSpecials (void)
 	    G_ExitLevel();
     }
     
+    if (gamebeta)
+    {
+        P_BetaUpdateAnims();
+    }
+
     //	ANIMATE FLATS AND TEXTURES GLOBALLY
     for (anim = anims ; anim < lastanim ; anim++)
     {
@@ -1530,4 +1541,9 @@ void P_SpawnSpecials (void)
 
     // UNUSED: no horizonal sliders.
     //	P_InitSlidingDoorFrames();
+
+    if (gamebeta)
+    {
+        P_BetaSpawnTextureAnims();
+    }
 }

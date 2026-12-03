@@ -23,6 +23,7 @@
 #include "deh_main.h"
 #include "doomdef.h"
 #include "p_local.h"
+#include "p_beta.h"
 
 #include "g_game.h"
 
@@ -99,6 +100,12 @@ button_t        buttonlist[MAXBUTTONS];
 void P_InitSwitchList(void)
 {
     int i, slindex, episode;
+
+    if (gamebeta)
+    {
+        P_BetaInitSwitchList(switchlist, &numswitches);
+        return;
+    }
 
     // Note that this is called "episode" here but it's actually something
     // quite different. As we progress from Shareware->Registered->Doom II

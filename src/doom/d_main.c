@@ -1547,6 +1547,29 @@ void D_DoomMain (void)
 
     W_CheckCorrectIWAD(doom);
 
+    // The press release beta loads developer lump overrides from disk next
+    // to its WAD (wadfiles[] at 0x5216c: doompres.wad, texture1.lmp,
+    // texture2.lmp, pnames.lmp).  TEXTURE2.LMP ships with the beta.
+    if (gamemission == pack_prbeta)
+    {
+        static const char *beta_lumps[] = {"texture1.lmp", "texture2.lmp", "pnames.lmp"};
+        char *dir = M_DirName(iwadfile);
+        int k;
+
+        for (k = 0; k < arrlen(beta_lumps); k++)
+        {
+            char *path = M_StringJoin(dir, DIR_SEPARATOR_S, beta_lumps[k], NULL);
+            char *found = M_FileCaseExists(path);
+
+            if (found != NULL)
+            {
+                D_AddFile(found);
+            }
+            free(path);
+        }
+        free(dir);
+    }
+
     // Now that we've loaded the IWAD, we can figure out what gamemission
     // we're playing and which version of Vanilla Doom we need to emulate.
     D_IdentifyVersion();
