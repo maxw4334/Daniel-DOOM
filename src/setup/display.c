@@ -39,19 +39,22 @@ typedef struct
 // List of aspect ratio-uncorrected window sizes:
 static window_size_t window_sizes_unscaled[] =
 {
-    { 320,  200 },
+//  { 320,  200 }, // hires
     { 640,  400 },
     { 960,  600 },
     { 1280, 800 },
     { 1600, 1000 },
+    { 1920, 1200 }, // hires * 3
+    { 2560, 1600 }, // hires * 4
+    { 3200, 2000 }, // hires * 5
     { 0, 0},
 };
 
 // List of aspect ratio-corrected window sizes:
 static window_size_t window_sizes_scaled[] =
 {
-    { 320,  240 },
-    { 512,  400 },
+//  { 320,  240 }, // hires
+//  { 512,  400 }, // hires
     { 640,  480 },
     { 800,  600 },
     { 960,  720 },
@@ -59,6 +62,8 @@ static window_size_t window_sizes_scaled[] =
     { 1280, 960 },
     { 1600, 1200 },
     { 1920, 1440 },
+    { 2560, 1920 }, // hires * 4
+    { 3200, 2400 }, // hires * 5
     { 0, 0},
 };
 
@@ -77,10 +82,10 @@ static int startup_delay = 1000;
 static int max_scaling_buffer_pixels = 16000000;
 static int usegamma = 0;
 
-int graphical_startup = 1;
-int show_endoom = 1;
+int graphical_startup = 0; // [crispy]
+int show_endoom = 0; // [crispy]
 int show_diskicon = 1;
-int png_screenshots = 0;
+int png_screenshots = 1; // [crispy]
 
 static int system_video_env_set;
 

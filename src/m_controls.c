@@ -28,15 +28,23 @@
 
 int key_right = KEY_RIGHTARROW;
 int key_left = KEY_LEFTARROW;
+int key_reverse = 0; // [crispy]
 
 int key_up = KEY_UPARROW;
+int key_alt_up = 'w'; // [crispy]
 int key_down = KEY_DOWNARROW; 
+int key_alt_down = 's'; // [crispy]
 int key_strafeleft = ',';
+int key_alt_strafeleft = 'a'; // [crispy]
 int key_straferight = '.';
+int key_alt_straferight = 'd'; // [crispy]
 int key_fire = KEY_RCTRL;
 int key_use = ' ';
 int key_strafe = KEY_RALT;
 int key_speed = KEY_RSHIFT; 
+int key_demospeed = KEYP_PLUS; // [crispy]
+int key_toggleautorun = KEY_CAPSLOCK; // [crispy]
+int key_togglenovert = 0; // [crispy]
 
 // 
 // Heretic keyboard controls
@@ -117,12 +125,19 @@ int mousebturnleft = -1;
 int mousebturnright = -1;
 int mousebbackward = -1;
 int mousebuse = -1;
+int mousebmouselook = -1; // [crispy]
+int mousebreverse = -1; // [crispy]
 
-int mousebprevweapon = -1;
-int mousebnextweapon = -1;
+int mousebmapzoomin = 3; // [crispy]
+int mousebmapzoomout = 4; // [crispy]
+int mousebmapmaxzoom = -1; // [crispy]
+int mousebmapfollow = -1; // [crispy]
+int mousebprevweapon = 4; // [crispy]
+int mousebnextweapon = 3; // [crispy]
 int mousebinvleft = -1;
 int mousebinvright = -1;
 int mousebuseartifact = -1;
+int mousebinvuse = -1; // [crispy]
 
 int key_message_refresh = KEY_ENTER;
 int key_pause = KEY_PAUSE;
@@ -161,6 +176,8 @@ int key_map_follow    = 'f';
 int key_map_grid      = 'g';
 int key_map_mark      = 'm';
 int key_map_clearmark = 'c';
+int key_map_overlay   = 'o'; // [crispy]
+int key_map_rotate    = 'r'; // [crispy]
 
 // menu keys:
 
@@ -189,6 +206,11 @@ int key_menu_gamma     = KEY_F11;
 int key_menu_incscreen = KEY_EQUALS;
 int key_menu_decscreen = KEY_MINUS;
 int key_menu_screenshot = 0;
+int key_menu_cleanscreenshot = 0; // [crispy]
+int key_menu_del = KEY_DEL; // [crispy]
+int key_menu_nextlevel = 0; // [crispy]
+int key_menu_reloadlevel = 0; // [crispy]
+
 
 //
 // Joystick controls
@@ -232,13 +254,18 @@ void M_BindBaseControls(void)
     M_BindIntVariable("key_right",          &key_right);
     M_BindIntVariable("key_left",           &key_left);
     M_BindIntVariable("key_up",             &key_up);
+    M_BindIntVariable("key_alt_up",         &key_alt_up); // [crispy]
     M_BindIntVariable("key_down",           &key_down);
+    M_BindIntVariable("key_alt_down",       &key_alt_down); // [crispy]
     M_BindIntVariable("key_strafeleft",     &key_strafeleft);
+    M_BindIntVariable("key_alt_strafeleft",  &key_alt_strafeleft); // [crispy]
     M_BindIntVariable("key_straferight",    &key_straferight);
+    M_BindIntVariable("key_alt_straferight", &key_alt_straferight); // [crispy]
     M_BindIntVariable("key_fire",           &key_fire);
     M_BindIntVariable("key_use",            &key_use);
     M_BindIntVariable("key_strafe",         &key_strafe);
     M_BindIntVariable("key_speed",          &key_speed);
+    M_BindIntVariable("key_demospeed",      &key_demospeed); // [crispy]
 
     M_BindIntVariable("mouseb_fire",        &mousebfire);
     M_BindIntVariable("mouseb_strafe",      &mousebstrafe);
@@ -266,6 +293,20 @@ void M_BindBaseControls(void)
     M_BindIntVariable("dclick_use",          &dclick_use);
     M_BindIntVariable("key_pause",           &key_pause);
     M_BindIntVariable("key_message_refresh", &key_message_refresh);
+
+    M_BindIntVariable("key_lookup",         &key_lookup); // [crispy]
+    M_BindIntVariable("key_lookdown",       &key_lookdown); // [crispy]
+    M_BindIntVariable("key_lookcenter",     &key_lookcenter); // [crispy]
+
+    M_BindIntVariable("key_jump",           &key_jump); // [crispy]
+    M_BindIntVariable("mouseb_jump",        &mousebjump); // [crispy]
+    M_BindIntVariable("joyb_jump",          &joybjump); // [crispy]
+
+    M_BindIntVariable("mouseb_mouselook",   &mousebmouselook); // [crispy]
+    M_BindIntVariable("mouseb_reverse",     &mousebreverse); // [crispy]
+    M_BindIntVariable("key_reverse",        &key_reverse); // [crispy]
+    M_BindIntVariable("key_toggleautorun",  &key_toggleautorun); // [crispy]
+    M_BindIntVariable("key_togglenovert",   &key_togglenovert); // [crispy]
 }
 
 void M_BindHereticControls(void)
@@ -274,9 +315,7 @@ void M_BindHereticControls(void)
     M_BindIntVariable("key_flydown",        &key_flydown);
     M_BindIntVariable("key_flycenter",      &key_flycenter);
 
-    M_BindIntVariable("key_lookup",         &key_lookup);
-    M_BindIntVariable("key_lookdown",       &key_lookdown);
-    M_BindIntVariable("key_lookcenter",     &key_lookcenter);
+    // [crispy] key_look* moved to M_BindBaseControls()
 
     M_BindIntVariable("key_invleft",        &key_invleft);
     M_BindIntVariable("key_invright",       &key_invright);
@@ -308,9 +347,7 @@ void M_BindHereticControls(void)
 
 void M_BindHexenControls(void)
 {
-    M_BindIntVariable("key_jump",           &key_jump);
-    M_BindIntVariable("mouseb_jump",        &mousebjump);
-    M_BindIntVariable("joyb_jump",          &joybjump);
+    // [crispy] *_jump moved to M_BindBaseControls()
 
     M_BindIntVariable("key_arti_all",             &key_arti_all);
     M_BindIntVariable("key_arti_health",          &key_arti_health);
@@ -324,6 +361,13 @@ void M_BindHexenControls(void)
 
 void M_BindStrifeControls(void)
 {
+    // [crispy] don't override default controls for Strife
+    key_lookcenter = 0;
+    key_alt_up = 0;
+    key_alt_down = 0;
+    key_alt_strafeleft = 0;
+    key_alt_straferight = 0;
+
     // These are shared with all games, but have different defaults:
     key_message_refresh = '/';
 
@@ -355,6 +399,11 @@ void M_BindStrifeControls(void)
     // manner as Hexen!
     M_BindIntVariable("mouseb_jump",        &mousebjump);
     M_BindIntVariable("joyb_jump",          &joybjump);
+
+    // [crispy]
+    M_BindIntVariable("mouseb_invleft",     &mousebinvleft);
+    M_BindIntVariable("mouseb_invright",    &mousebinvright);
+    M_BindIntVariable("mouseb_invuse",      &mousebinvuse);
 
     // Subset of inventory actions common to Heretic/Hexen and Strife.
     M_BindIntVariable("joyb_invleft",       &joybinvleft);
@@ -398,6 +447,12 @@ void M_BindMapControls(void)
     M_BindIntVariable("key_map_grid",       &key_map_grid);
     M_BindIntVariable("key_map_mark",       &key_map_mark);
     M_BindIntVariable("key_map_clearmark",  &key_map_clearmark);
+    M_BindIntVariable("key_map_overlay",    &key_map_overlay); // [crispy]
+    M_BindIntVariable("key_map_rotate",     &key_map_rotate); // [crispy]
+    M_BindIntVariable("mouseb_mapzoomin",   &mousebmapzoomin); // [crispy]
+    M_BindIntVariable("mouseb_mapzoomout",  &mousebmapzoomout); // [crispy]
+    M_BindIntVariable("mouseb_mapmaxzoom",  &mousebmapmaxzoom); // [crispy]
+    M_BindIntVariable("mouseb_mapfollow",   &mousebmapfollow); // [crispy]
 }
 
 void M_BindMenuControls(void)
@@ -427,8 +482,12 @@ void M_BindMenuControls(void)
     M_BindIntVariable("key_menu_incscreen", &key_menu_incscreen);
     M_BindIntVariable("key_menu_decscreen", &key_menu_decscreen);
     M_BindIntVariable("key_menu_screenshot",&key_menu_screenshot);
+    M_BindIntVariable("key_menu_cleanscreenshot",&key_menu_cleanscreenshot); // [crispy]
+    M_BindIntVariable("key_menu_del",       &key_menu_del); // [crispy]
     M_BindIntVariable("key_demo_quit",      &key_demo_quit);
     M_BindIntVariable("key_spy",            &key_spy);
+    M_BindIntVariable("key_menu_nextlevel", &key_menu_nextlevel); // [crispy]
+    M_BindIntVariable("key_menu_reloadlevel", &key_menu_reloadlevel); // [crispy]
 }
 
 void M_BindChatControls(unsigned int num_players)

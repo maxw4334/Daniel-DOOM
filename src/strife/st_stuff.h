@@ -28,8 +28,8 @@
 // Size of statusbar.
 // Now sensitive for scaling.
 #define ST_HEIGHT	32
-#define ST_WIDTH	SCREENWIDTH
-#define ST_Y		(SCREENHEIGHT - ST_HEIGHT)
+#define ST_WIDTH	ORIGWIDTH
+#define ST_Y		(ORIGHEIGHT - ST_HEIGHT)
 
 
 //
@@ -58,7 +58,20 @@ void ST_Init (void);
 
 
 
-extern byte *st_backing_screen;
+// States for status bar code.
+typedef enum
+{
+    AutomapState,
+    FirstPersonState
+    
+} st_stateenum_t;
+
+
+// [crispy] For status bar background in widescreen mode and widgets.
+extern pixel_t *st_backing_screen;
+
+// [crispy] Crispy HUD
+extern int st_invtics;
 
 extern cheatseq_t cheat_mus;     // [STRIFE]: idmus -> spin
 extern cheatseq_t cheat_god;     // [STRIFE]: iddqd -> omnipotent

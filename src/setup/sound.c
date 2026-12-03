@@ -69,15 +69,18 @@ int snd_cachesize = 64 * 1024 * 1024;
 int snd_maxslicetime_ms = 28;
 char *snd_musiccmd = "";
 int snd_pitchshift = 0;
-char *snd_dmxoption = "";
+char *snd_dmxoption = "-opl3"; // [crispy] default to OPL3 emulation
 
 static int numChannels = 8;
 static int sfxVolume = 8;
 static int musicVolume = 8;
 static int voiceVolume = 15;
-static int show_talk = 0;
-int use_libsamplerate = 0;
-float libsamplerate_scale = 0.65;
+static int show_talk = 1; // [crispy] show subtitles by default
+// [crispy] values 3 and higher might reproduce DOOM.EXE more accurately,
+// but 1 is closer to "use_libsamplerate = 0" which is the default in Choco
+// and causes only a short delay at startup
+int use_libsamplerate = 1;
+float libsamplerate_scale = 1.0f; // [crispy]
 
 char *music_pack_path = NULL;
 char *timidity_cfg_path = NULL;
@@ -88,7 +91,7 @@ static int gus_ram_kb = 1024;
 static char *midi_names[MAX_MIDI_DEVICES];
 static int midi_index;
 char *winmm_midi_device = NULL;
-int winmm_complevel = 0;
+int winmm_complevel = 1;
 int winmm_reset_type = 1;
 int winmm_reset_delay = 0;
 #endif

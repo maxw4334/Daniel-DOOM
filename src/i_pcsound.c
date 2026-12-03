@@ -18,6 +18,7 @@
 #include "SDL.h"
 #include <string.h>
 
+#include "crispy.h"
 #include "doomtype.h"
 
 #include "deh_str.h"
@@ -161,6 +162,12 @@ static boolean IsDisabledSound(sfxinfo_t *sfxinfo)
         "rifle",
     };
 
+    // [crispy] Restore missing assault rifle PC speaker sound.
+    if (gamemission == strife && crispy->soundfix)
+    {
+        return false;
+    }
+
     for (i=0; i<arrlen(disabled_sounds); ++i)
     {
         if (!strcmp(sfxinfo->name, disabled_sounds[i]))
@@ -260,7 +267,8 @@ static int I_PCS_GetSfxLumpNum(sfxinfo_t* sfx)
         M_StringCopy(namebuf, DEH_String(sfx->name), sizeof(namebuf));
     }
 
-    return W_GetNumForName(namebuf);
+     // [crispy] make missing sounds non-fatal
+    return W_CheckNumForName(namebuf);
 }
 
 

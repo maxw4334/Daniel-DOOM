@@ -22,6 +22,7 @@
 #include "i_system.h"
 #include "p_local.h"
 #include "s_sound.h"
+#include "a11y.h" // [crispy] A11Y
 
 // MACROS ------------------------------------------------------------------
 
@@ -39,6 +40,8 @@
 #define LIGHTNING_SPECIAL 	198
 #define LIGHTNING_SPECIAL2 	199
 #define SKYCHANGE_SPECIAL 	200
+
+#define TEXTURE_SCROLL_SHIFT    10 // [crispy]
 
 // TYPES -------------------------------------------------------------------
 
@@ -139,16 +142,28 @@ void P_AnimateSurfaces(void)
         switch (line->special)
         {
             case 100:          // Scroll_Texture_Left
-                sides[line->sidenum[0]].textureoffset += line->arg1 << 10;
+                sides[line->sidenum[0]].basetextureoffset +=
+                    line->arg1 << TEXTURE_SCROLL_SHIFT;
+                sides[line->sidenum[0]].textureoffset =
+                    sides[line->sidenum[0]].basetextureoffset;
                 break;
             case 101:          // Scroll_Texture_Right
-                sides[line->sidenum[0]].textureoffset -= line->arg1 << 10;
+                sides[line->sidenum[0]].basetextureoffset -=
+                    line->arg1 << TEXTURE_SCROLL_SHIFT;
+                sides[line->sidenum[0]].textureoffset =
+                    sides[line->sidenum[0]].basetextureoffset;
                 break;
             case 102:          // Scroll_Texture_Up
-                sides[line->sidenum[0]].rowoffset += line->arg1 << 10;
+                sides[line->sidenum[0]].baserowoffset +=
+                    line->arg1 << TEXTURE_SCROLL_SHIFT;
+                sides[line->sidenum[0]].rowoffset =
+                    sides[line->sidenum[0]].baserowoffset;
                 break;
             case 103:          // Scroll_Texture_Down
-                sides[line->sidenum[0]].rowoffset -= line->arg1 << 10;
+                sides[line->sidenum[0]].baserowoffset -=
+                    line->arg1 << TEXTURE_SCROLL_SHIFT;
+                sides[line->sidenum[0]].rowoffset =
+                    sides[line->sidenum[0]].baserowoffset;
                 break;
         }
     }
@@ -170,6 +185,44 @@ void P_AnimateSurfaces(void)
     }
 }
 
+// [crispy] smooth texture scrolling
+void R_InterpolateTextureOffsets(void)
+{
+    const line_t* line;
+    side_t* side;
+    int i;
+
+    if (!(crispy->uncapped && leveltime > oldleveltime))
+    {
+        return;
+    }
+
+    for (i = 0; i < numlinespecials; i++)
+    {
+        line = linespeciallist[i];
+        side = &sides[line->sidenum[0]];
+
+        switch (line->special)
+        {
+            case 100:       // Scroll_Texture_Right
+                side->textureoffset = side->basetextureoffset +
+                    (FixedMul(fractionaltic, line->arg1) << TEXTURE_SCROLL_SHIFT);
+                break;
+            case 101:       // Scroll_Texture_Left
+                side->textureoffset = side->basetextureoffset -
+                    (FixedMul(fractionaltic, line->arg1) << TEXTURE_SCROLL_SHIFT);
+                break;
+            case 102:       // Scroll_Texture_Up
+                side->rowoffset = side->baserowoffset +
+                    (FixedMul(fractionaltic, line->arg1) << TEXTURE_SCROLL_SHIFT);
+                break;
+            case 103:       // Scroll_Texture_Down
+                side->rowoffset = side->baserowoffset -
+                    (FixedMul(fractionaltic, line->arg1) << TEXTURE_SCROLL_SHIFT);
+                break;
+        }
+    }
+}
 //==========================================================================
 //
 // P_LightningFlash
@@ -203,6 +256,8 @@ static void P_LightningFlash(void)
                     }
                     tempLight++;
                 }
+                if (a11y_sector_lighting)
+                    tempSec->rlightlevel = tempSec->lightlevel; // [crispy] A11Y
             }
         }
         else
@@ -218,6 +273,8 @@ static void P_LightningFlash(void)
                     tempSec->lightlevel = *tempLight;
                     tempLight++;
                 }
+                if (a11y_sector_lighting)
+                    tempSec->rlightlevel = tempSec->lightlevel; // [crispy] A11Y
             }
             Sky1Texture = P_GetMapSky1Texture(gamemap);
         }
@@ -262,6 +319,8 @@ static void P_LightningFlash(void)
             tempLight++;
             foundSec = true;
         }
+        if (a11y_sector_lighting)
+            tempSec->rlightlevel = tempSec->lightlevel; // [crispy] A11Y
     }
     if (foundSec)
     {

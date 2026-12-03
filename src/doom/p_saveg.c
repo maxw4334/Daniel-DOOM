@@ -23,9 +23,11 @@
 #include "dstrings.h"
 #include "deh_main.h"
 #include "i_system.h"
+#include "p_mapformat.h"
 #include "z_zone.h"
 #include "p_local.h"
 #include "p_saveg.h"
+#include "a11y.h"
 
 // State.
 #include "doomstat.h"
@@ -36,6 +38,7 @@
 FILE *save_stream;
 int savegamelength;
 boolean savegame_error;
+static int restoretargets_fail;
 
 // Get the filename of a temporary file to write the savegame to.  After
 // the file has been successfully saved, it will be renamed to the 
@@ -55,6 +58,9 @@ char *P_TempSaveGameFile(void)
 
 // Get the filename of the save game file to use for the specified slot.
 
+// [FG] support up to 8 pages of savegames
+extern int savepage;
+
 char *P_SaveGameFile(int slot)
 {
     static char *filename = NULL;
@@ -67,7 +73,7 @@ char *P_SaveGameFile(int slot)
         filename = malloc(filename_size);
     }
 
-    DEH_snprintf(basename, 32, SAVEGAMENAME "%d.dsg", slot);
+    DEH_snprintf(basename, 32, SAVEGAMENAME "%d.dsg", 10*savepage+slot);
     M_snprintf(filename, filename_size, "%s%s", savegamedir, basename);
 
     return filename;
@@ -399,6 +405,7 @@ static void saveg_read_mobj_t(mobj_t *str)
     {
         str->player = &players[pl - 1];
         str->player->mo = str;
+        str->player->so = Crispy_PlayerSO(pl - 1); // [crispy] weapon sound sources
     }
     else
     {
@@ -413,6 +420,59 @@ static void saveg_read_mobj_t(mobj_t *str)
 
     // struct mobj_s* tracer;
     str->tracer = saveg_readp();
+
+    // [crispy] new mobj_t fields used for interpolation
+    str->interp = 0;
+    str->oldx = 0;
+    str->oldy = 0;
+    str->oldz = 0;
+    str->oldangle = 0;
+}
+
+// [crispy] enumerate all thinker pointers
+uint32_t P_ThinkerToIndex (thinker_t* thinker)
+{
+    thinker_t*	th;
+    uint32_t	i;
+
+    if (!thinker)
+	return 0;
+
+    for (th = thinkercap.next, i = 0; th != &thinkercap; th = th->next)
+    {
+	if (th->function.acp1 == (actionf_p1) P_MobjThinker)
+	{
+	    i++;
+	    if (th == thinker)
+		return i;
+	}
+    }
+
+    return 0;
+}
+
+// [crispy] replace indizes with corresponding pointers
+thinker_t* P_IndexToThinker (uint32_t index)
+{
+    thinker_t*	th;
+    uint32_t	i;
+
+    if (!index)
+	return NULL;
+
+    for (th = thinkercap.next, i = 0; th != &thinkercap; th = th->next)
+    {
+	if (th->function.acp1 == (actionf_p1) P_MobjThinker)
+	{
+	    i++;
+	    if (i == index)
+		return th;
+	}
+    }
+
+    restoretargets_fail++;
+
+    return NULL;
 }
 
 static void saveg_write_mobj_t(mobj_t *str)
@@ -502,7 +562,9 @@ static void saveg_write_mobj_t(mobj_t *str)
     saveg_write32(str->movecount);
 
     // struct mobj_s* target;
-    saveg_writep(str->target);
+    // [crispy] instead of the actual pointer, store the
+    // corresponding index in the mobj->target field
+    saveg_writep((void *)(uintptr_t) P_ThinkerToIndex((thinker_t *) str->target));
 
     // int reactiontime;
     saveg_write32(str->reactiontime);
@@ -527,7 +589,9 @@ static void saveg_write_mobj_t(mobj_t *str)
     saveg_write_mapthing_t(&str->spawnpoint);
 
     // struct mobj_s* tracer;
-    saveg_writep(str->tracer);
+    // [crispy] instead of the actual pointer, store the
+    // corresponding index in the mobj->tracers field
+    saveg_writep((void *)(uintptr_t) P_ThinkerToIndex((thinker_t *) str->tracer));
 }
 
 
@@ -607,6 +671,10 @@ static void saveg_read_pspdef_t(pspdef_t *str)
 
     // fixed_t sy;
     str->sy = saveg_read32();
+
+    // [crispy] variable weapon sprite bob
+    str->sx2 = str->sx;
+    str->sy2 = str->sy;
 }
 
 static void saveg_write_pspdef_t(pspdef_t *str)
@@ -659,9 +727,13 @@ static void saveg_read_player_t(player_t *str)
 
     // fixed_t bob;
     str->bob = saveg_read32();
+    // [crispy] variable player view bob
+    str->bob2 = str->bob;
 
     // int health;
     str->health = saveg_read32();
+    // [crispy] negative player health
+    str->neghealth = str->health;
 
     // int armorpoints;
     str->armorpoints = saveg_read32();
@@ -1213,6 +1285,9 @@ static void saveg_read_lightflash_t(lightflash_t *str)
 
     // int mintime;
     str->mintime = saveg_read32();
+
+    if (!a11y_sector_lighting)
+        str->sector->rlightlevel = str->maxlight;
 }
 
 static void saveg_write_lightflash_t(lightflash_t *str)
@@ -1268,6 +1343,10 @@ static void saveg_read_strobe_t(strobe_t *str)
 
     // int brighttime;
     str->brighttime = saveg_read32();
+
+    if (!a11y_sector_lighting && 
+            str->sector->rlightlevel < str->maxlight) // [crispy] Ensure maxlight among competing thinkers. 
+        str->sector->rlightlevel = str->maxlight;
 }
 
 static void saveg_write_strobe_t(strobe_t *str)
@@ -1317,6 +1396,9 @@ static void saveg_read_glow_t(glow_t *str)
 
     // int direction;
     str->direction = saveg_read32();
+
+    if (!a11y_sector_lighting)
+        str->sector->rlightlevel = str->maxlight;
 }
 
 static void saveg_write_glow_t(glow_t *str)
@@ -1507,7 +1589,7 @@ void P_ArchiveWorld (void)
 	saveg_write16(li->tag);
 	for (j=0 ; j<2 ; j++)
 	{
-	    if (li->sidenum[j] == -1)
+	    if (li->sidenum[j] == NO_INDEX) // [crispy] extended nodes
 		continue;
 	    
 	    si = &sides[li->sidenum[j]];
@@ -1537,15 +1619,27 @@ void P_UnArchiveWorld (void)
     // do sectors
     for (i=0, sec = sectors ; i<numsectors ; i++,sec++)
     {
+	// [crispy] add overflow guard for the flattranslation[] array
+	short floorpic, ceilingpic;
 	sec->floorheight = saveg_read16() << FRACBITS;
 	sec->ceilingheight = saveg_read16() << FRACBITS;
-	sec->floorpic = saveg_read16();
-	sec->ceilingpic = saveg_read16();
+	floorpic = saveg_read16();
+	ceilingpic = saveg_read16();
 	sec->lightlevel = saveg_read16();
+	sec->rlightlevel = sec->lightlevel; // [crispy] A11Y
 	sec->special = saveg_read16();		// needed?
 	sec->tag = saveg_read16();		// needed?
 	sec->specialdata = 0;
 	sec->soundtarget = 0;
+	// [crispy] add overflow guard for the flattranslation[] array
+	if (floorpic >= 0 && floorpic < numflats)
+	{
+	    sec->floorpic = floorpic;
+	}
+	if (ceilingpic >= 0 && ceilingpic < numflats)
+	{
+	    sec->ceilingpic = ceilingpic;
+	}
     }
     
     // do lines
@@ -1556,7 +1650,7 @@ void P_UnArchiveWorld (void)
 	li->tag = saveg_read16();
 	for (j=0 ; j<2 ; j++)
 	{
-	    if (li->sidenum[j] == -1)
+	    if (li->sidenum[j] == NO_INDEX) // [crispy] extended nodes
 		continue;
 	    si = &sides[li->sidenum[j]];
 	    si->textureoffset = saveg_read16() << FRACBITS;
@@ -1650,12 +1744,14 @@ void P_UnArchiveThinkers (void)
 	    mobj = Z_Malloc (sizeof(*mobj), PU_LEVEL, NULL);
             saveg_read_mobj_t(mobj);
 
-	    mobj->target = NULL;
-            mobj->tracer = NULL;
+	    // [crispy] restore mobj->target and mobj->tracer fields
+	    //mobj->target = NULL;
+            //mobj->tracer = NULL;
 	    P_SetThingPosition (mobj);
 	    mobj->info = &mobjinfo[mobj->type];
-	    mobj->floorz = mobj->subsector->sector->floorheight;
-	    mobj->ceilingz = mobj->subsector->sector->ceilingheight;
+	    // [crispy] killough 2/28/98: Fix for falling down into a wall after savegame loaded
+//	    mobj->floorz = mobj->subsector->sector->floorheight;
+//	    mobj->ceilingz = mobj->subsector->sector->ceilingheight;
 	    mobj->thinker.function.acp1 = (actionf_p1)P_MobjThinker;
 	    P_AddThinker (&mobj->thinker);
 	    break;
@@ -1668,6 +1764,29 @@ void P_UnArchiveThinkers (void)
 
 }
 
+// [crispy] after all the thinkers have been restored, replace all indices in
+// the mobj->target and mobj->tracers fields by the corresponding current pointers again
+void P_RestoreTargets (void)
+{
+    mobj_t*	mo;
+    thinker_t*	th;
+
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    {
+	if (th->function.acp1 == (actionf_p1) P_MobjThinker)
+	{
+	    mo = (mobj_t*) th;
+	    mo->target = (mobj_t*) P_IndexToThinker((uintptr_t) mo->target);
+	    mo->tracer = (mobj_t*) P_IndexToThinker((uintptr_t) mo->tracer);
+	}
+    }
+
+    if (restoretargets_fail)
+    {
+	fprintf (stderr, "P_RestoreTargets: Failed to restore %d target pointers.\n", restoretargets_fail);
+	restoretargets_fail = 0;
+    }
+}
 
 //
 // P_ArchiveSpecials
@@ -1717,6 +1836,17 @@ void P_ArchiveSpecials (void)
                 saveg_write8(tc_ceiling);
 		saveg_write_pad();
                 saveg_write_ceiling_t((ceiling_t *) th);
+	    }
+	    // [crispy] save plats in statis
+	    for (i = 0; i < MAXPLATS; i++)
+		if (activeplats[i] == (plat_t *)th)
+		    break;
+
+	    if (i < MAXPLATS)
+	    {
+		saveg_write8(tc_plat);
+		saveg_write_pad();
+		saveg_write_plat_t((plat_t *)th);
 	    }
 	    continue;
 	}

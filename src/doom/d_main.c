@@ -24,6 +24,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h> // [crispy] time_t, time(), struct tm, localtime()
 
 #include "config.h"
 #include "deh_main.h"
@@ -34,6 +35,7 @@
 #include "sounds.h"
 
 #include "d_iwad.h"
+#include "d_pwad.h" // [crispy] D_Load{Sigil,Nerve,Masterlevels}Wad()
 
 #include "z_zone.h"
 #include "w_main.h"
@@ -60,8 +62,10 @@
 #include "i_video.h"
 
 #include "g_game.h"
+#include "a11y.h" // [crispy] A11Y
 
 #include "hu_stuff.h"
+#include "v_snow.h"
 #include "wi_stuff.h"
 #include "st_stuff.h"
 #include "am_map.h"
@@ -103,6 +107,7 @@ boolean		devparm;	// started game with -devparm
 boolean         nomonsters;	// checkparm of -nomonsters
 boolean         respawnparm;	// checkparm of -respawn
 boolean         fastparm;	// checkparm of -fast
+boolean         coop_spawns = false;	// [crispy] checkparm of -coop_spawns
 
 
 
@@ -120,7 +125,7 @@ boolean         storedemo;
 // If true, the main game loop has started.
 boolean         main_loop_started = false;
 
-int             show_endoom = 1;
+int             show_endoom = 0; // [crispy] disable
 int             show_diskicon = 1;
 
 
@@ -173,6 +178,20 @@ boolean D_Display (void)
 		
     redrawsbar = false;
     
+    if (crispy->uncapped)
+    {
+        I_UpdateFracTic();
+
+        // [crispy] When appropriate, let automap responder have mouse movement
+        // events for mouse panning.
+        if (!(automapactive && !crispy->automapoverlay && !followplayer))
+        {
+            I_StartDisplay();
+            G_FastResponder();
+            G_PrepTiccmd();
+        }
+    }
+
     // change the view size if needed
     if (setsizeneeded)
     {
@@ -199,8 +218,12 @@ boolean D_Display (void)
       case GS_LEVEL:
 	if (!gametic)
 	    break;
-	if (automapactive)
+	if (automapactive && !crispy->automapoverlay)
+	{
+	    // [crispy] update automap while playing
+	    R_RenderPlayerView (&players[displayplayer]);
 	    AM_Drawer ();
+	}
 	if (wipe || (viewheight != SCREENHEIGHT && fullscreen))
 	    redrawsbar = true;
 	if (inhelpscreensstate && !inhelpscreens)
@@ -226,15 +249,27 @@ boolean D_Display (void)
     I_UpdateNoBlit ();
     
     // draw the view directly
-    if (gamestate == GS_LEVEL && !automapactive && gametic)
+    if (gamestate == GS_LEVEL && (!automapactive || crispy->automapoverlay) && gametic)
+    {
 	R_RenderPlayerView (&players[displayplayer]);
 
-    if (gamestate == GS_LEVEL && gametic)
+        // [crispy] Crispy HUD
+        if (screenblocks >= CRISPY_HUD)
+            ST_Drawer(false, true);
+    }
+
+    // [crispy] in automap overlay mode,
+    // the HUD is drawn on top of everything else
+    if (gamestate == GS_LEVEL && gametic && !(automapactive && crispy->automapoverlay))
 	HU_Drawer ();
     
     // clean up border stuff
     if (gamestate != oldgamestate && gamestate != GS_LEVEL)
+#ifndef CRISPY_TRUECOLOR
 	I_SetPalette (W_CacheLumpName (DEH_String("PLAYPAL"),PU_CACHE));
+#else
+	I_SetPalette (0);
+#endif
 
     // see if the border needs to be initially drawn
     if (gamestate == GS_LEVEL && oldgamestate != GS_LEVEL)
@@ -244,7 +279,7 @@ boolean D_Display (void)
     }
 
     // see if the border needs to be updated to the screen
-    if (gamestate == GS_LEVEL && !automapactive && scaledviewwidth != SCREENWIDTH)
+    if (gamestate == GS_LEVEL && (!automapactive || crispy->automapoverlay) && scaledviewwidth != SCREENWIDTH)
     {
 	if (menuactive || menuactivestate || !viewactivestate)
 	    borderdrawcount = 3;
@@ -268,14 +303,42 @@ boolean D_Display (void)
     inhelpscreensstate = inhelpscreens;
     oldgamestate = wipegamestate = gamestate;
     
+    // [crispy] in automap overlay mode,
+    // draw the automap and HUD on top of everything else
+    if (automapactive && crispy->automapoverlay)
+    {
+	AM_Drawer ();
+	HU_Drawer ();
+
+	// [crispy] force redraw of status bar and border
+	viewactivestate = false;
+	inhelpscreensstate = true;
+    }
+
+    // [crispy] Snow
+    if (crispy->snowflakes)
+    {
+	V_SnowDraw();
+
+	// [crispy] force redraw of status bar and border
+	viewactivestate = false;
+	inhelpscreensstate = true;
+    }
+
+    // [crispy] draw neither pause pic nor menu when taking a clean screenshot
+    if (gamestate == GS_LEVEL && crispy->screenshot == 2)
+    {
+	return false;
+    }
+
     // draw pause pic
     if (paused)
     {
-	if (automapactive)
+	if (automapactive && !crispy->automapoverlay)
 	    y = 4;
 	else
-	    y = viewwindowy+4;
-	V_DrawPatchDirect(viewwindowx + (scaledviewwidth - 68) / 2, y,
+	    y = (viewwindowy >> crispy->hires)+4;
+	V_DrawPatchDirect((viewwindowx >> crispy->hires) + ((scaledviewwidth >> crispy->hires) - 68) / 2 - WIDESCREENDELTA, y,
                           W_CacheLumpName (DEH_String("M_PAUSE"), PU_CACHE));
     }
 
@@ -287,7 +350,7 @@ boolean D_Display (void)
     return wipe;
 }
 
-static void EnableLoadingDisk(void)
+void EnableLoadingDisk(void) // [crispy] un-static
 {
     const char *disk_lump_name;
 
@@ -353,14 +416,23 @@ void D_BindVariables(void)
     NET_BindVariables();
 
     M_BindIntVariable("mouse_sensitivity",      &mouseSensitivity);
+    M_BindIntVariable("mouse_sensitivity_x2",   &mouseSensitivity_x2); // [crispy]
+    M_BindIntVariable("mouse_sensitivity_y",    &mouseSensitivity_y); // [crispy]
     M_BindIntVariable("sfx_volume",             &sfxVolume);
     M_BindIntVariable("music_volume",           &musicVolume);
     M_BindIntVariable("show_messages",          &showMessages);
     M_BindIntVariable("screenblocks",           &screenblocks);
     M_BindIntVariable("detaillevel",            &detailLevel);
     M_BindIntVariable("snd_channels",           &snd_channels);
-    M_BindIntVariable("vanilla_savegame_limit", &vanilla_savegame_limit);
-    M_BindIntVariable("vanilla_demo_limit",     &vanilla_demo_limit);
+    // [crispy] unconditionally disable savegame and demo limits
+//  M_BindIntVariable("vanilla_savegame_limit", &vanilla_savegame_limit);
+//  M_BindIntVariable("vanilla_demo_limit",     &vanilla_demo_limit);
+    M_BindIntVariable("a11y_sector_lighting",   &a11y_sector_lighting);
+    M_BindIntVariable("a11y_extra_lighting",    &a11y_extra_lighting);
+    M_BindIntVariable("a11y_weapon_flash",      &a11y_weapon_flash);
+    M_BindIntVariable("a11y_weapon_pspr",       &a11y_weapon_pspr);
+    M_BindIntVariable("a11y_palette_changes",   &a11y_palette_changes);
+    M_BindIntVariable("a11y_invul_colormap",    &a11y_invul_colormap);
     M_BindIntVariable("show_endoom",            &show_endoom);
     M_BindIntVariable("show_diskicon",          &show_diskicon);
 
@@ -374,6 +446,54 @@ void D_BindVariables(void)
         M_snprintf(buf, sizeof(buf), "chatmacro%i", i);
         M_BindStringVariable(buf, &chat_macros[i]);
     }
+
+    // [crispy] bind "crispness" config variables
+    M_BindIntVariable("crispy_automapoverlay",  &crispy->automapoverlay);
+    M_BindIntVariable("crispy_automaprotate",   &crispy->automaprotate);
+    M_BindIntVariable("crispy_automapstats",    &crispy->automapstats);
+    M_BindIntVariable("crispy_bobfactor",       &crispy->bobfactor);
+    M_BindIntVariable("crispy_btusetimer",      &crispy->btusetimer);
+    M_BindIntVariable("crispy_brightmaps",      &crispy->brightmaps);
+    M_BindIntVariable("crispy_centerweapon",    &crispy->centerweapon);
+    M_BindIntVariable("crispy_coloredblood",    &crispy->coloredblood);
+    M_BindIntVariable("crispy_coloredhud",      &crispy->coloredhud);
+    M_BindIntVariable("crispy_crosshair",       &crispy->crosshair);
+    M_BindIntVariable("crispy_crosshairhealth", &crispy->crosshairhealth);
+    M_BindIntVariable("crispy_crosshairtarget", &crispy->crosshairtarget);
+    M_BindIntVariable("crispy_crosshairtype",   &crispy->crosshairtype);
+    M_BindIntVariable("crispy_defaultskill",    &crispy->defaultskill);
+    M_BindIntVariable("crispy_demobar",         &crispy->demobar);
+    M_BindIntVariable("crispy_demotimer",       &crispy->demotimer);
+    M_BindIntVariable("crispy_demotimerdir",    &crispy->demotimerdir);
+    M_BindIntVariable("crispy_extautomap",      &crispy->extautomap);
+    M_BindIntVariable("crispy_flipcorpses",     &crispy->flipcorpses);
+    M_BindIntVariable("crispy_fpslimit",        &crispy->fpslimit);
+    M_BindIntVariable("crispy_freeaim",         &crispy->freeaim);
+    M_BindIntVariable("crispy_freelook",        &crispy->freelook);
+    M_BindIntVariable("crispy_gamma",           &crispy->gamma);
+    M_BindIntVariable("crispy_hires",           &crispy->hires);
+    M_BindIntVariable("crispy_jump",            &crispy->jump);
+    M_BindIntVariable("crispy_leveltime",       &crispy->leveltime);
+    M_BindIntVariable("crispy_mouselook",       &crispy->mouselook);
+    M_BindIntVariable("crispy_neghealth",       &crispy->neghealth);
+    M_BindIntVariable("crispy_overunder",       &crispy->overunder);
+    M_BindIntVariable("crispy_pitch",           &crispy->pitch);
+    M_BindIntVariable("crispy_playercoords",    &crispy->playercoords);
+    M_BindIntVariable("crispy_secretmessage",   &crispy->secretmessage);
+    M_BindIntVariable("crispy_smoothlight",     &crispy->smoothlight);
+    M_BindIntVariable("crispy_smoothmap",       &crispy->smoothmap);
+    M_BindIntVariable("crispy_smoothscaling",   &smooth_pixel_scaling);
+    M_BindIntVariable("crispy_soundfix",        &crispy->soundfix);
+    M_BindIntVariable("crispy_soundfull",       &crispy->soundfull);
+    M_BindIntVariable("crispy_soundmono",       &crispy->soundmono);
+    M_BindIntVariable("crispy_statsformat",     &crispy->statsformat);
+    M_BindIntVariable("crispy_translucency",    &crispy->translucency);
+#ifdef CRISPY_TRUECOLOR
+    M_BindIntVariable("crispy_truecolor",       &crispy->truecolor);
+#endif
+    M_BindIntVariable("crispy_uncapped",        &crispy->uncapped);
+    M_BindIntVariable("crispy_vsync",           &crispy->vsync);
+    M_BindIntVariable("crispy_widescreen",      &crispy->widescreen);
 }
 
 //
@@ -408,6 +528,7 @@ void D_RunFrame()
     int tics;
     static int wipestart;
     static boolean wipe;
+    static int oldgametic;
 
     if (wipe)
     {
@@ -432,7 +553,11 @@ void D_RunFrame()
 
     TryRunTics (); // will run at least one tic
 
-    S_UpdateSounds (players[consoleplayer].mo);// move positional sounds
+    if (oldgametic < gametic)
+    {
+        S_UpdateSounds (players[displayplayer].mo);// move positional sounds
+        oldgametic = gametic;
+    }
 
     // Update display, next frame, with current state if no profiling is on
     if (screenvisible && !nodrawers)
@@ -448,6 +573,15 @@ void D_RunFrame()
             I_FinishUpdate ();              // page flip or blit buffer
         }
     }
+
+	// [crispy] post-rendering function pointer to apply config changes
+	// that affect rendering and that are better applied after the current
+	// frame has finished rendering
+	if (crispy->post_rendering_hook && !wipe)
+	{
+		crispy->post_rendering_hook();
+		crispy->post_rendering_hook = NULL;
+	}
 }
 
 //
@@ -464,7 +598,8 @@ void D_DoomLoop (void)
                " may cause demos and network games to get out of sync.\n");
     }
 
-    if (demorecording)
+    // [crispy] no need to write a demo header in demo continue mode
+    if (demorecording && gameaction != ga_playdemo)
 	G_BeginRecording ();
 
     main_loop_started = true;
@@ -521,7 +656,7 @@ void D_PageTicker (void)
 //
 void D_PageDrawer (void)
 {
-    V_DrawPatch (0, 0, W_CacheLumpName(pagename, PU_CACHE));
+    V_DrawPatchFullScreen (W_CacheLumpName(pagename, PU_CACHE), crispy->fliplevels);
 }
 
 
@@ -546,6 +681,9 @@ void D_DoAdvanceDemo (void)
     usergame = false;               // no save / end game here
     paused = false;
     gameaction = ga_nothing;
+    // [crispy] update the "singleplayer" variable
+    CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
+
 
     // The Ultimate Doom executable changed the demo sequence to add
     // a DEMO4 demo.  Final Doom was based on Ultimate, so also
@@ -556,7 +694,11 @@ void D_DoAdvanceDemo (void)
     // However! There is an alternate version of Final Doom that
     // includes a fixed executable.
 
+    // [crispy] get rid of this demo sequence breaking bug
+    /*
     if (gameversion == exe_ultimate || gameversion == exe_final)
+    */
+    if (W_CheckNumForName(DEH_String("demo4")) >= 0)
       demosequence = (demosequence+1)%7;
     else
       demosequence = (demosequence+1)%6;
@@ -618,7 +760,8 @@ void D_DoAdvanceDemo (void)
     if (gamevariant == bfgedition && !strcasecmp(pagename, "TITLEPIC")
         && W_CheckNumForName("titlepic") < 0)
     {
-        pagename = DEH_String("INTERPIC");
+        // [crispy] use DMENUPIC instead of TITLEPIC, it's awesome
+        pagename = DEH_String("DMENUPIC");
     }
 }
 
@@ -630,6 +773,7 @@ void D_DoAdvanceDemo (void)
 void D_StartTitle (void)
 {
     gameaction = ga_nothing;
+    automapactive = false; // [crispy] clear overlaid automap remainings
     demosequence = -1;
     D_AdvanceDemo ();
 }
@@ -900,6 +1044,14 @@ static void D_SetGameDescription(void)
         else if (logical_gamemission == pack_tnt)
         {
             gamedescription = GetGameName("DOOM 2: TNT - Evilution");
+        }
+        else if (logical_gamemission == pack_nerve)
+        {
+            gamedescription = GetGameName("DOOM 2: No Rest For The Living");
+        }
+        else if (logical_gamemission == pack_master)
+        {
+            gamedescription = GetGameName("Master Levels for DOOM 2");
         }
     }
 
@@ -1196,6 +1348,7 @@ static void LoadIwadDeh(void)
         DEH_LoadLumpByName("DEHACKED", false, true);
     }
 
+    else // [crispy]
     // If this is the HACX IWAD, we need to load the DEHACKED lump.
     if (gameversion == exe_hacx)
     {
@@ -1206,6 +1359,7 @@ static void LoadIwadDeh(void)
         }
     }
 
+    else // [crispy]
     // Chex Quest needs a separate Dehacked patch which must be downloaded
     // and installed next to the IWAD.
     if (gameversion == exe_chex)
@@ -1240,6 +1394,11 @@ static void LoadIwadDeh(void)
         {
             I_Error("Failed to load chex.deh needed for emulating chex.exe.");
         }
+    }
+    // [crispy] try anyway...
+    else if (W_CheckNumForName("DEHACKED") != -1)
+    {
+        DEH_LoadLumpByName("DEHACKED", true, true);
     }
 
     if (IsFrenchIWAD())
@@ -1320,6 +1479,8 @@ static void G_CheckDemoStatusAtExit (void)
     G_CheckDemoStatus();
 }
 
+static const char *const loadparms[] = {"-file", "-merge", NULL};
+
 //
 // D_DoomMain
 //
@@ -1327,7 +1488,10 @@ void D_DoomMain (void)
 {
     int p;
     char file[256];
-    char demolumpname[9];
+    char demolumpname[9] = {0};
+
+    // [crispy] unconditionally initialize DEH tables
+    DEH_Init();
 
     I_AtExit(D_Endoom, false);
 
@@ -1453,6 +1617,17 @@ void D_DoomMain (void)
     if (M_CheckParm ("-altdeath"))
 	deathmatch = 2;
 
+    //!
+    // @category net
+    // @vanilla
+    //
+    // Start a deathmatch 3.0 game.  Weapons stay in place and
+    // all items respawn after 30 seconds.
+    //
+
+    if (M_CheckParm ("-dm3"))
+	deathmatch = 3;
+
     if (devparm)
 	DEH_printf(D_DEVSTR);
     
@@ -1520,7 +1695,7 @@ void D_DoomMain (void)
     M_LoadDefaults();
 
     // Save configuration at exit.
-    I_AtExit(M_SaveDefaults, false);
+    I_AtExit(M_SaveDefaults, true); // [crispy] always save configuration at exit
 
     // Find main IWAD file and load it.
     iwadfile = D_FindIWAD(IWAD_MASK_DOOM, &gamemission);
@@ -1617,6 +1792,29 @@ void D_DoomMain (void)
     }
 
     //!
+    // @category game
+    //
+    // Automatic pistol start when advancing from one level to the next.
+    // At the beginning of each level, the player's health is reset to
+    // 100, their armor to 0 and their inventory is reduced to the
+    // following: pistol, fists and 50 bullets.  This option is not
+    // allowed when recording a demo, playing back a demo or when
+    // starting a network game.
+    //
+
+    crispy->pistolstart = M_ParmExists("-pistolstart");
+
+    //!
+    // @category game
+    //
+    // Double ammo pickup rate.  This option is not allowed when
+    // recording a demo, playing back a demo or when starting a network
+    // game.
+    //
+
+    crispy->moreammo = M_ParmExists("-doubleammo");
+
+    //!
     // @category mod
     //
     // Disable auto-loading of .wad and .deh files.
@@ -1627,9 +1825,9 @@ void D_DoomMain (void)
 
         // common auto-loaded files for all Doom flavors
 
-        if (gamemission < pack_chex)
+        if (gamemission < pack_chex && gamevariant != freedoom)
         {
-            autoload_dir = M_GetAutoloadDir("doom-all");
+            autoload_dir = M_GetAutoloadDir("doom-all", true);
             if (autoload_dir != NULL)
             {
                 DEH_AutoLoadPatches(autoload_dir);
@@ -1639,7 +1837,7 @@ void D_DoomMain (void)
         }
 
         // auto-loaded files per IWAD
-        autoload_dir = M_GetAutoloadDir(D_SaveGameIWADName(gamemission, gamevariant));
+        autoload_dir = M_GetAutoloadDir(D_SaveGameIWADName(gamemission, gamevariant), true);
         if (autoload_dir != NULL)
         {
             DEH_AutoLoadPatches(autoload_dir);
@@ -1659,8 +1857,105 @@ void D_DoomMain (void)
     // Load PWAD files.
     modifiedgame = W_ParseCommandLine();
 
+    //!
+    // @arg <file>
+    // @category mod
+    //
+    // [crispy] experimental feature: in conjunction with -merge <files>
+    // merges PWADs into the main IWAD and writes the merged data into <file>
+    //
+
+    p = M_CheckParm("-mergedump");
+
+    if (p)
+    {
+	p = M_CheckParmWithArgs("-mergedump", 1);
+
+	if (p)
+	{
+	    int merged;
+
+	    if (M_StringEndsWith(myargv[p+1], ".wad"))
+	    {
+		M_StringCopy(file, myargv[p+1], sizeof(file));
+	    }
+	    else
+	    {
+		DEH_snprintf(file, sizeof(file), "%s.wad", myargv[p+1]);
+	    }
+
+	    merged = W_MergeDump(file);
+	    I_Error("W_MergeDump: Merged %d lumps into file '%s'.", merged, file);
+	}
+	else
+	{
+	    I_Error("W_MergeDump: The '-mergedump' parameter requires an argument.");
+	}
+    }
+
+    //!
+    // @arg <file>
+    // @category mod
+    //
+    // [crispy] experimental feature: dump lump data into a new LMP file <file>
+    //
+
+    p = M_CheckParm("-lumpdump");
+
+    if (p)
+    {
+	p = M_CheckParmWithArgs("-lumpdump", 1);
+
+	if (p)
+	{
+	    int dumped;
+
+	    M_StringCopy(file, myargv[p+1], sizeof(file));
+
+	    dumped = W_LumpDump(file);
+
+	    if (dumped < 0)
+	    {
+		I_Error("W_LumpDump: Failed to write lump '%s'.", file);
+	    }
+	    else
+	    {
+		I_Error("W_LumpDump: Dumped lump into file '%s.lmp'.", file);
+	    }
+	}
+	else
+	{
+	    I_Error("W_LumpDump: The '-lumpdump' parameter requires an argument.");
+	}
+    }
+
     // Debug:
 //    W_PrintDirectory();
+
+    // [crispy] add wad files from autoload PWAD directories
+
+    if (!M_ParmExists("-noautoload") && gamemode != shareware)
+    {
+        int i;
+
+        for (i = 0; loadparms[i]; i++)
+        {
+            int p;
+            p = M_CheckParmWithArgs(loadparms[i], 1);
+            if (p)
+            {
+                while (++p != myargc && myargv[p][0] != '-')
+                {
+                    char *autoload_dir;
+                    if ((autoload_dir = M_GetAutoloadDir(M_BaseName(myargv[p]), false)))
+                    {
+                        W_AutoLoadWADs(autoload_dir);
+                        free(autoload_dir);
+                    }
+                }
+            }
+        }
+    }
 
     //!
     // @arg <demo>
@@ -1706,6 +2001,16 @@ void D_DoomMain (void)
 
         if (D_AddFile(file))
         {
+	    int i;
+	    // [crispy] check if the demo file name gets truncated to a lump name that is already present
+	    if ((i = W_CheckNumForNameFromTo(lumpinfo[numlumps - 1]->name, numlumps - 2, 0)) != -1)
+	    {
+		printf("Demo lump name collision detected with lump \'%.8s\' from %s.\n",
+		        lumpinfo[i]->name, W_WadNameForLump(lumpinfo[i]));
+		// [FG] the DEMO1 lump is almost certainly always a demo lump
+		M_StringCopy(lumpinfo[numlumps - 1]->name, "DEMO1", 6);
+	    }
+
             M_StringCopy(demolumpname, lumpinfo[numlumps - 1]->name,
                          sizeof(demolumpname));
         }
@@ -1726,16 +2031,43 @@ void D_DoomMain (void)
     // Generate the WAD hash table.  Speed things up a bit.
     W_GenerateHashTable();
 
-    // Load DEHACKED lumps from WAD files - but only if we give the right
-    // command line parameter.
+    // [crispy] allow overriding of special-casing
 
     //!
     // @category mod
     //
-    // Load Dehacked patches from DEHACKED lumps contained in one of the
-    // loaded PWAD files.
+    // Disable automatic loading of Master Levels, No Rest for the Living and
+    // Sigil.
     //
-    if (M_ParmExists("-dehlump"))
+    if (!M_ParmExists("-nosideload") && gamemode != shareware &&
+        !demolumpname[0] && !M_CheckParmWithArgs("-record", 1))
+    {
+	if (gamemode == retail &&
+	    gameversion == exe_ultimate &&
+	    gamevariant != freedoom &&
+	    strncasecmp(M_BaseName(iwadfile), "rekkr", 5))
+	{
+		D_LoadSigilWads();
+	}
+
+	if (gamemission == doom2)
+	{
+		D_LoadNerveWad();
+		D_LoadMasterlevelsWad();
+	}
+    }
+
+    // Load DEHACKED lumps from WAD files - but only if we give the right
+    // command line parameter.
+
+    // [crispy] load DEHACKED lumps by default, but allow overriding
+
+    //!
+    // @category mod
+    //
+    // Disable automatic loading of embedded DEHACKED lumps in wad files.
+    //
+    if (!M_ParmExists("-nodehlump") && !M_ParmExists("-nodeh"))
     {
         int i, loaded = 0;
         int numiwadlumps = numlumps;
@@ -1749,12 +2081,37 @@ void D_DoomMain (void)
         {
             if (!strncmp(lumpinfo[i]->name, "DEHACKED", 8))
             {
-                DEH_LoadLump(i, false, false);
+                DEH_LoadLump(i, true, true); // [crispy] allow long, allow error
                 loaded++;
             }
         }
 
         printf("  loaded %i DEHACKED lumps from PWAD files.\n", loaded);
+    }
+
+    // [crispy] process .deh files from PWADs autoload directories
+
+    if (!M_ParmExists("-noautoload") && gamemode != shareware)
+    {
+        int i;
+
+        for (i = 0; loadparms[i]; i++)
+        {
+            int p;
+            p = M_CheckParmWithArgs(loadparms[i], 1);
+            if (p)
+            {
+                while (++p != myargc && myargv[p][0] != '-')
+                {
+                    char *autoload_dir;
+                    if ((autoload_dir = M_GetAutoloadDir(M_BaseName(myargv[p]), false)))
+                    {
+                        DEH_AutoLoadPatches(autoload_dir);
+                        free(autoload_dir);
+                    }
+                }
+            }
+        }
     }
 
     // Set the gamedescription string. This is only possible now that
@@ -1788,6 +2145,8 @@ void D_DoomMain (void)
 		    I_Error(DEH_String("\nThis is not the registered version."));
     }
 
+// [crispy] disable meaningless warning, we always use "-merge" anyway
+#if 0
     if (W_CheckNumForName("SS_START") >= 0
      || W_CheckNumForName("FF_END") >= 0)
     {
@@ -1796,6 +2155,7 @@ void D_DoomMain (void)
                " floor textures.  You may want to use the '-merge' command\n"
                " line option instead of '-file'.\n");
     }
+#endif
 
     I_PrintStartupBanner(gamedescription);
     PrintDehackedBanners();
@@ -1807,6 +2167,47 @@ void D_DoomMain (void)
     I_InitSound(doom);
     I_InitMusic();
 
+    // [crispy] check for SSG resources
+    crispy->havessg =
+    (
+        gamemode == commercial ||
+        (
+            W_CheckNumForName("sht2a0")         != -1 && // [crispy] wielding/firing sprite sequence
+            I_GetSfxLumpNum(&S_sfx[sfx_dshtgn]) != -1 && // [crispy] firing sound
+            I_GetSfxLumpNum(&S_sfx[sfx_dbopn])  != -1 && // [crispy] opening sound
+            I_GetSfxLumpNum(&S_sfx[sfx_dbload]) != -1 && // [crispy] reloading sound
+            I_GetSfxLumpNum(&S_sfx[sfx_dbcls])  != -1    // [crispy] closing sound
+        )
+    );
+
+    // [crispy] check for presence of a 5th episode
+    crispy->haved1e5 = (gameversion == exe_ultimate) &&
+                       (W_CheckNumForName("m_epi5") != -1) &&
+                       (W_CheckNumForName("e5m1") != -1) &&
+                       (W_CheckNumForName("wilv40") != -1);
+
+    // [crispy] check for presence of a 6th episode
+    crispy->haved1e6 = (gameversion == exe_ultimate) &&
+                       (W_CheckNumForName("m_epi6") != -1) &&
+                       (W_CheckNumForName("e6m1") != -1) &&
+                       (W_CheckNumForName("wilv50") != -1);
+
+    // [crispy] check for presence of E1M10
+    crispy->havee1m10 = (gamemode == retail) &&
+                       (W_CheckNumForName("e1m10") != -1) &&
+                       (W_CheckNumForName("sewers") != -1);
+
+    // [crispy] check for presence of MAP33
+    crispy->havemap33 = (gamemode == commercial) &&
+                       (W_CheckNumForName("map33") != -1) &&
+                       (W_CheckNumForName("cwilv32") != -1);
+
+    // [crispy] change level name for MAP33 if not already changed
+    if (crispy->havemap33 && !DEH_HasStringReplacement(PHUSTR_1))
+    {
+        DEH_AddStringReplacement(PHUSTR_1, "level 33: betray");
+    }
+
     printf ("NET_Init: Init network subsystem.\n");
     NET_Init ();
 
@@ -1814,7 +2215,12 @@ void D_DoomMain (void)
     D_ConnectNetGame();
 
     // get skill / episode / map from parms
-    startskill = sk_medium;
+
+    // HMP (or skill #2) being the default, had to be placed at index 0 when drawn in the menu,
+    // so all difficulties 'real' positions had to be scaled by -2, hence +2 being added
+    // below in order to get the correct skill.
+    startskill = (crispy->defaultskill + SKILL_HMP) % NUM_SKILLS;
+
     startepisode = 1;
     startmap = 1;
     autostart = false;
@@ -1903,16 +2309,20 @@ void D_DoomMain (void)
         {
             startepisode = myargv[p+1][0]-'0';
 
-            if (p + 2 < myargc)
+            // [crispy] only if second argument is not another option
+            if (p + 2 < myargc && myargv[p+2][0] != '-')
             {
                 startmap = myargv[p+2][0]-'0';
             }
             else
             {
-                startmap = 1;
+                // [crispy] allow second digit without space in between for Doom 1
+                startmap = myargv[p+1][1]-'0';
             }
         }
         autostart = true;
+        // [crispy] if used with -playdemo, fast-forward demo up to the desired map
+        crispy->demowarp = startmap;
     }
 
     // Undocumented:
@@ -1926,6 +2336,32 @@ void D_DoomMain (void)
         startmap = 1;
         autostart = true;
         testcontrols = true;
+    }
+
+    // [crispy] port level flipping feature over from Strawberry Doom
+#ifdef ENABLE_APRIL_1ST_JOKE
+    {
+        time_t curtime = time(NULL);
+        struct tm *curtm = localtime(&curtime);
+
+        if (curtm && curtm->tm_mon == 3 && curtm->tm_mday == 1)
+            crispy->fliplevels = true;
+    }
+#endif
+
+    p = M_CheckParm("-fliplevels");
+
+    if (p > 0)
+    {
+        crispy->fliplevels = !crispy->fliplevels;
+        crispy->flipweapons = !crispy->flipweapons;
+    }
+
+    p = M_CheckParm("-flipweapons");
+
+    if (p > 0)
+    {
+        crispy->flipweapons = !crispy->flipweapons;
     }
 
     // Check for load game parameter
@@ -1989,6 +2425,19 @@ void D_DoomMain (void)
     }
 
     //!
+    // @category game
+    //
+    // Start single player game with items spawns as in cooperative netgame.
+    //
+
+    p = M_ParmExists("-coop_spawns");
+
+    if (p)
+    {
+        coop_spawns = true;
+    }
+
+    //!
     // @arg <x>
     // @category demo
     // @vanilla
@@ -2011,6 +2460,7 @@ void D_DoomMain (void)
 	G_DeferedPlayDemo (demolumpname);
 	D_DoomLoop ();  // never returns
     }
+    crispy->demowarp = 0; // [crispy] we don't play a demo, so don't skip maps
 	
     p = M_CheckParmWithArgs("-timedemo", 1);
     if (p)

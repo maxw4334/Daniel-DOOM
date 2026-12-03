@@ -28,6 +28,7 @@
 #include "hu_lib.h"
 #include "r_local.h"
 #include "r_draw.h"
+#include "v_trans.h" // [crispy] colored HUlib_drawTextLine()
 
 // boolean : whether the screen is always erased
 #define noterased viewwindowx
@@ -99,37 +100,65 @@ HUlib_drawTextLine
     int			i;
     int			w;
     int			x;
+    int			y;
     unsigned char	c;
 
     // draw the new stuff
     x = l->x;
+    y = l->y; // [crispy] support line breaks
     for (i=0;i<l->len;i++)
     {
 	c = toupper(l->l[i]);
+	// [crispy] support multi-colored text lines
+	if (c == cr_esc)
+	{
+		if (l->l[i+1] >= '0' && l->l[i+1] <= '0' + CRMAX - 1)
+		{
+		    i++;
+		    dp_translation = (crispy->coloredhud & COLOREDHUD_TEXT) ? cr[(int) (l->l[i] - '0')] : NULL;
+		}
+	}
+	else
+	// [crispy] support line breaks
+	if (c == '\n')
+	{
+	    x = l->x;
+	    y += SHORT(l->f[0]->height) + 1;
+	}
+	// [crispy] support tab stops
+	else if (c == '\t')
+	{
+	    x = x - (x - l->x)%12 + 12;
+	    if (x >= ORIGWIDTH + WIDESCREENDELTA)
+		break;
+	}
+	else
 	if (c != ' '
 	    && c >= l->sc
 	    && c <= '_')
 	{
 	    w = SHORT(l->f[c - l->sc]->width);
-	    if (x+w > SCREENWIDTH)
+	    if (x+w > ORIGWIDTH + WIDESCREENDELTA)
 		break;
-	    V_DrawPatchDirect(x, l->y, l->f[c - l->sc]);
+	    V_DrawPatchDirect(x, y, l->f[c - l->sc]);
 	    x += w;
 	}
 	else
 	{
 	    x += 4;
-	    if (x >= SCREENWIDTH)
+	    if (x >= ORIGWIDTH + WIDESCREENDELTA)
 		break;
 	}
     }
 
     // draw the cursor if requested
     if (drawcursor
-	&& x + SHORT(l->f['_' - l->sc]->width) <= SCREENWIDTH)
+	&& x + SHORT(l->f['_' - l->sc]->width) <= ORIGWIDTH + WIDESCREENDELTA)
     {
-	V_DrawPatchDirect(x, l->y, l->f['_' - l->sc]);
+	V_DrawPatchDirect(x, y, l->f['_' - l->sc]);
     }
+
+    dp_translation = NULL;
 }
 
 
@@ -145,17 +174,27 @@ void HUlib_eraseTextLine(hu_textline_t* l)
     // (because of a recent change back from the automap)
 
     if (!automapactive &&
-	viewwindowx && l->needsupdate)
+	viewwindowx && (l->needsupdate || crispy->screenshot))
     {
-	lh = SHORT(l->f[0]->height) + 1;
-	for (y=l->y,yoffset=y*SCREENWIDTH ; y<l->y+lh ; y++,yoffset+=SCREENWIDTH)
+	lh = (SHORT(l->f[0]->height) + 1) << crispy->hires;
+	// [crispy] support line breaks
+	yoffset = 1;
+	for (y = 0; y < l->len; y++)
+	{
+	    if (l->l[y] == '\n')
+	    {
+		yoffset++;
+	    }
+	}
+	lh *= yoffset;
+	for (y=(l->y << crispy->hires),yoffset=y*SCREENWIDTH ; y<(l->y << crispy->hires)+lh ; y++,yoffset+=SCREENWIDTH)
 	{
 	    if (y < viewwindowy || y >= viewwindowy + viewheight)
 		R_VideoErase(yoffset, SCREENWIDTH); // erase entire line
 	    else
 	    {
 		R_VideoErase(yoffset, viewwindowx); // erase left border
-		R_VideoErase(yoffset + viewwindowx + viewwidth, viewwindowx);
+		R_VideoErase(yoffset + viewwindowx + scaledviewwidth, viewwindowx);
 		// erase right border
 	    }
 	}

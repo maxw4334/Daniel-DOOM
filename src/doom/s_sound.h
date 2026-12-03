@@ -52,9 +52,11 @@ void S_Start(void);
 //
 
 void S_StartSound(void *origin, int sound_id);
+void S_StartSoundOnce(void *origin, int sound_id);
 
 // Stop sound for thing at <origin>
 void S_StopSound(mobj_t *origin);
+void S_UnlinkSound(mobj_t *origin);
 
 
 // Start music using <music_id> from sounds.h
@@ -63,6 +65,7 @@ void S_StartMusic(int music_id);
 // Start music using <music_id> from sounds.h,
 //  and set whether looping
 void S_ChangeMusic(int music_id, int looping);
+void S_ChangeMusInfoMusic(int lumpnum, int looping);
 
 // query if music is playing
 boolean S_MusicPlaying(void);
@@ -74,6 +77,8 @@ void S_StopMusic(void);
 void S_PauseSound(void);
 void S_ResumeSound(void);
 
+// [NS] Optional sound effects.
+void S_StartSoundOptional(void *origin, int sound_id, int old_sound_id);
 
 //
 // Updates music & sounds
@@ -84,6 +89,9 @@ void S_SetMusicVolume(int volume);
 void S_SetSfxVolume(int volume);
 
 extern int snd_channels;
+
+void S_UpdateSndChannels (int choice);
+void S_UpdateStereoSeparation (void);
 
 #endif
 

@@ -62,6 +62,38 @@ typedef enum
     mus_e3m7,
     mus_e3m8,
     mus_e3m9,
+    // [crispy] support dedicated music tracks for the 4th episode
+    mus_e4m1,
+    mus_e4m2,
+    mus_e4m3,
+    mus_e4m4,
+    mus_e4m5,
+    mus_e4m6,
+    mus_e4m7,
+    mus_e4m8,
+    mus_e4m9,
+    // [crispy] Sigil
+    mus_e5m1,
+    mus_e5m2,
+    mus_e5m3,
+    mus_e5m4,
+    mus_e5m5,
+    mus_e5m6,
+    mus_e5m7,
+    mus_e5m8,
+    mus_e5m9,
+    // [crispy] Sigil II
+    mus_e6m1,
+    mus_e6m2,
+    mus_e6m3,
+    mus_e6m4,
+    mus_e6m5,
+    mus_e6m6,
+    mus_e6m7,
+    mus_e6m8,
+    mus_e6m9,
+    mus_sigint,
+    mus_sg2int,
     mus_inter,
     mus_intro,
     mus_bunny,
@@ -102,7 +134,40 @@ typedef enum
     mus_read_m,
     mus_dm2ttl,
     mus_dm2int,
-    NUMMUSIC
+    // [crispy] NRFTL
+    mus_nrftl1,
+    mus_nrftl2,
+    mus_nrftl3,
+    mus_nrftl4,
+    mus_nrftl5,
+    mus_nrftl6,
+    mus_nrftl7,
+    mus_nrftl8,
+    mus_nrftl9,
+    // [crispy] MLK
+    mus_mlk1,
+    mus_mlk2,
+    mus_mlk3,
+    mus_mlk4,
+    mus_mlk5,
+    mus_mlk6,
+    mus_mlk7,
+    mus_mlk8,
+    mus_mlk9,
+    mus_mlk10,
+    mus_mlk11,
+    mus_mlk12,
+    mus_mlk13,
+    mus_mlk14,
+    mus_mlk15,
+    mus_mlk16,
+    mus_mlk17,
+    mus_mlk18,
+    mus_mlk19,
+    mus_mlk20,
+    mus_mlk21,
+    NUMMUSIC,
+    mus_musinfo
 } musicenum_t;
 
 
@@ -221,7 +286,36 @@ typedef enum
     sfx_skesit,
     sfx_skeatk,
     sfx_radio,
-    NUMSFX
+    // [crispy] additional BOOM and MBF states, sprites and code pointers
+    sfx_dgsit,
+    sfx_dgatk,
+    sfx_dgact,
+    sfx_dgdth,
+    sfx_dgpain,
+    // [crispy] play DSSECRET if available
+    sfx_secret,
+    // [NS] New optional sounds.
+    sfx_pljump,
+    sfx_plland,
+    sfx_locked,
+    sfx_keyup,
+    // [NS] Optional menu/intermission sounds.
+    sfx_mnuopn,
+    sfx_mnucls,
+    sfx_mnuact,
+    sfx_mnubak,
+    sfx_mnumov,
+    sfx_mnusli,
+    sfx_mnuerr,
+    sfx_inttic,
+    sfx_inttot,
+    sfx_intnex,
+    sfx_intnet,
+    sfx_intdms,
+    NUMSFX_ORIG,
+    // [crispy] DEHEXTRA
+    sfx_fre000 = 500,
+    NUMSFX = 700
 } sfxenum_t;
 
 #endif

@@ -21,6 +21,7 @@
 
 #include <math.h>
 
+#include "p_mapformat.h"
 #include "z_zone.h"
 
 #include "deh_main.h"
@@ -34,6 +35,7 @@
 #include "w_wad.h"
 
 #include "doomdef.h"
+#include "p_setup.h"
 #include "p_local.h"
 #include "p_rejectpad.h"
 
@@ -82,9 +84,8 @@ static int      totallines;
 // Blockmap size.
 int		bmapwidth;
 int		bmapheight;	// size in mapblocks
-short*		blockmap;	// int for larger maps
-// offsets in blockmap are from here
-short*		blockmaplump;		
+int32_t *blockmap;	        // offsets in blockmap are from here // [crispy] BLOCKMAP limit
+int32_t *blockmaplump;          // [crispy] BLOCKMAP limit		
 // origin of block map
 fixed_t		bmaporgx;
 fixed_t		bmaporgy;
@@ -144,6 +145,11 @@ void P_LoadVertexes (int lump)
     {
 	li->x = SHORT(ml->x)<<FRACBITS;
 	li->y = SHORT(ml->y)<<FRACBITS;
+
+	// [crispy] initialize vertex coordinates *only* used in rendering
+	li->r_x = li->x;
+	li->r_y = li->y;
+	li->moved = false;
     }
 
     // Free buffer memory.
@@ -151,11 +157,24 @@ void P_LoadVertexes (int lump)
 }
 
 
+// [crispy] recalculate seg offsets
+// adapted from prboom-plus/src/p_setup.c:474-482
+fixed_t GetOffset(vertex_t *v1, vertex_t *v2)
+{
+    fixed_t dx, dy;
+    fixed_t r;
+
+    dx = (v1->x - v2->x)>>FRACBITS;
+    dy = (v1->y - v2->y)>>FRACBITS;
+    r = (fixed_t)(sqrt(dx*dx + dy*dy))<<FRACBITS;
+
+    return r;
+}
 
 //
 // P_LoadSegs
 //
-void P_LoadSegs (int lump)
+void P_LoadSegs(int lump)
 {
     byte*		data;
     int			i;
@@ -165,28 +184,29 @@ void P_LoadSegs (int lump)
     int			linedef;
     int			side;
     int                 sidenum;
-	
+
     numsegs = W_LumpLength (lump) / sizeof(mapseg_t);
     segs = Z_Malloc (numsegs*sizeof(seg_t),PU_LEVEL,0);	
     memset (segs, 0, numsegs*sizeof(seg_t));
     data = W_CacheLumpNum (lump,PU_STATIC);
-	
+
     ml = (mapseg_t *)data;
     li = segs;
     for (i=0 ; i<numsegs ; i++, li++, ml++)
     {
-	li->v1 = &vertexes[SHORT(ml->v1)];
-	li->v2 = &vertexes[SHORT(ml->v2)];
+        li->v1 = &vertexes[(unsigned short)SHORT(ml->v1)]; // [crispy] extended nodes
+        li->v2 = &vertexes[(unsigned short)SHORT(ml->v2)]; // [crispy] extended nodes
 
 	li->angle = (SHORT(ml->angle))<<16;
 	li->offset = (SHORT(ml->offset))<<16;
-	linedef = SHORT(ml->linedef);
+	linedef = (unsigned short)SHORT(ml->linedef); // [crispy] extended nodes
 	ldef = &lines[linedef];
 	li->linedef = ldef;
 	side = SHORT(ml->side);
 	li->sidedef = &sides[ldef->sidenum[side]];
 	li->frontsector = sides[ldef->sidenum[side]].sector;
-
+	// [crispy] recalculate
+	li->offset = GetOffset(li->v1, (ml->side ? ldef->v2 : ldef->v1));
         if (ldef-> flags & ML_TWOSIDED)
         {
             sidenum = ldef->sidenum[side ^ 1];
@@ -204,15 +224,69 @@ void P_LoadSegs (int lump)
 
             li->backsector = sides[sidenum].sector;
         }
-        else
-        {
-	    li->backsector = 0;
-        }
     }
-	
+
     W_ReleaseLumpNum(lump);
 }
 
+// [crispy] fix long wall wobble
+
+static angle_t anglediff(angle_t a, angle_t b)
+{
+	if (b > a)
+		return anglediff(b, a);
+
+	if (a - b < ANG180)
+		return a - b;
+	else // [crispy] wrap around
+		return b - a;
+}
+
+void P_SegLengths (boolean contrast_only)
+{
+    int i;
+    const int rightangle = abs(finesine[(ANG60/2) >> ANGLETOFINESHIFT]);
+
+    for (i = 0; i < numsegs; i++)
+    {
+        seg_t *const li = &segs[i];
+        int64_t dx, dy;
+
+        dx = li->v2->r_x - li->v1->r_x;
+        dy = li->v2->r_y - li->v1->r_y;
+
+        if (!contrast_only)
+        {
+            li->length = (uint32_t)(sqrt((double)dx*dx + (double)dy*dy)/2);
+
+            // [crispy] re-calculate angle used for rendering
+            viewx = li->v1->r_x;
+            viewy = li->v1->r_y;
+            li->r_angle = R_PointToAngleCrispy(li->v2->r_x, li->v2->r_y);
+            // [crispy] more than just a little adjustment?
+            // back to the original angle then
+            if (anglediff(li->r_angle, li->angle) > ANG60/2)
+            {
+                li->r_angle = li->angle;
+            }
+        }
+
+        // [crispy] smoother fake contrast
+        if (!dy)
+            li->fakecontrast = -LIGHTBRIGHT;
+        else
+        if (abs(finesine[li->r_angle >> ANGLETOFINESHIFT]) < rightangle)
+            li->fakecontrast = -LIGHTBRIGHT / 2;
+        else
+        if (!dx)
+            li->fakecontrast = LIGHTBRIGHT;
+        else
+        if (abs(finecosine[li->r_angle >> ANGLETOFINESHIFT]) < rightangle)
+            li->fakecontrast = LIGHTBRIGHT / 2;
+        else
+            li->fakecontrast = 0;
+    }
+}
 
 //
 // P_LoadSubsectors
@@ -228,14 +302,18 @@ void P_LoadSubsectors (int lump)
     subsectors = Z_Malloc (numsubsectors*sizeof(subsector_t),PU_LEVEL,0);	
     data = W_CacheLumpNum (lump,PU_STATIC);
 	
+    // [crispy] fail on missing subsectors
+    if (!data || !numsubsectors)
+	I_Error("P_LoadSubsectors: No subsectors in map!");
+
     ms = (mapsubsector_t *)data;
     memset (subsectors,0, numsubsectors*sizeof(subsector_t));
     ss = subsectors;
     
     for (i=0 ; i<numsubsectors ; i++, ss++, ms++)
     {
-	ss->numlines = SHORT(ms->numsegs);
-	ss->firstline = SHORT(ms->firstseg);
+	ss->numlines = (unsigned short)SHORT(ms->numsegs); // [crispy] extended nodes
+	ss->firstline = (unsigned short)SHORT(ms->firstseg); // [crispy] extended nodes
     }
 	
     W_ReleaseLumpNum(lump);
@@ -267,9 +345,28 @@ void P_LoadSectors (int lump)
 	ss->floorpic = R_FlatNumForName(ms->floorpic);
 	ss->ceilingpic = R_FlatNumForName(ms->ceilingpic);
 	ss->lightlevel = SHORT(ms->lightlevel);
+	// [crispy] A11Y light level used for rendering
+	ss->rlightlevel = ss->lightlevel;
 	ss->special = SHORT(ms->special);
 	ss->tag = SHORT(ms->tag);
 	ss->thinglist = NULL;
+
+	// [crispy] WiggleFix: [kb] for R_FixWiggle()
+	ss->cachedheight = 0;
+
+	// [AM] Sector interpolation.  Even if we're
+	//      not running uncapped, the renderer still
+	//      uses this data.
+	ss->oldfloorheight = ss->floorheight;
+	ss->interpfloorheight = ss->floorheight;
+	ss->oldceilingheight = ss->ceilingheight;
+	ss->interpceilingheight = ss->ceilingheight;
+
+	// [crispy] Allow sectors to be interpolated by default.
+	ss->interpolate = true;
+
+	// [crispy] inhibit sector interpolation during the 0th gametic
+	ss->oldgametic = -1;
     }
 	
     W_ReleaseLumpNum(lump);
@@ -292,6 +389,15 @@ void P_LoadNodes (int lump)
     nodes = Z_Malloc (numnodes*sizeof(node_t),PU_LEVEL,0);	
     data = W_CacheLumpNum (lump,PU_STATIC);
 	
+    // [crispy] warn about missing nodes
+    if (!data || !numnodes)
+    {
+	if (numsubsectors == 1)
+	    fprintf(stderr, "P_LoadNodes: No nodes in map, but only one subsector.\n");
+	else
+	    I_Error("P_LoadNodes: No nodes in map!");
+    }
+
     mn = (mapnode_t *)data;
     no = nodes;
     
@@ -303,7 +409,23 @@ void P_LoadNodes (int lump)
 	no->dy = SHORT(mn->dy)<<FRACBITS;
 	for (j=0 ; j<2 ; j++)
 	{
-	    no->children[j] = SHORT(mn->children[j]);
+	    no->children[j] = (unsigned short)SHORT(mn->children[j]); // [crispy] extended nodes
+
+	    // [crispy] add support for extended nodes
+	    // from prboom-plus/src/p_setup.c:937-957
+	    if (no->children[j] == NO_INDEX)
+		no->children[j] = -1;
+	    else
+	    if (no->children[j] & NF_SUBSECTOR_VANILLA)
+	    {
+		no->children[j] &= ~NF_SUBSECTOR_VANILLA;
+
+		if (no->children[j] >= numsubsectors)
+		    no->children[j] = 0;
+
+		no->children[j] |= NF_SUBSECTOR;
+	    }
+
 	    for (k=0 ; k<4 ; k++)
 		no->bbox[j][k] = SHORT(mn->bbox[j][k])<<FRACBITS;
 	}
@@ -412,8 +534,8 @@ void P_LoadLineDefs (int lump)
 	ld->flags = SHORT(mld->flags);
 	ld->special = SHORT(mld->special);
 	ld->tag = SHORT(mld->tag);
-	v1 = ld->v1 = &vertexes[SHORT(mld->v1)];
-	v2 = ld->v2 = &vertexes[SHORT(mld->v2)];
+	v1 = ld->v1 = &vertexes[(unsigned short)SHORT(mld->v1)]; // [crispy] extended nodes
+	v2 = ld->v2 = &vertexes[(unsigned short)SHORT(mld->v2)]; // [crispy] extended nodes
 	ld->dx = v2->x - v1->x;
 	ld->dy = v2->y - v1->y;
 	
@@ -454,12 +576,12 @@ void P_LoadLineDefs (int lump)
 	ld->sidenum[0] = SHORT(mld->sidenum[0]);
 	ld->sidenum[1] = SHORT(mld->sidenum[1]);
 
-	if (ld->sidenum[0] != -1)
+	if (ld->sidenum[0] != NO_INDEX) // [crispy] extended nodes
 	    ld->frontsector = sides[ld->sidenum[0]].sector;
 	else
 	    ld->frontsector = 0;
 
-	if (ld->sidenum[1] != -1)
+	if (ld->sidenum[1] != NO_INDEX) // [crispy] extended nodes
 	    ld->backsector = sides[ld->sidenum[1]].sector;
 	else
 	    ld->backsector = 0;
@@ -494,6 +616,9 @@ void P_LoadSideDefs (int lump)
 	sd->bottomtexture = R_TextureNumForName(msd->bottomtexture);
 	sd->midtexture = R_TextureNumForName(msd->midtexture);
 	sd->sector = &sectors[SHORT(msd->sector)];
+	// [crispy] smooth texture scrolling
+	sd->basetextureoffset = sd->textureoffset;
+	sd->baserowoffset = sd->rowoffset;
     }
 
     W_ReleaseLumpNum(lump);
@@ -503,38 +628,55 @@ void P_LoadSideDefs (int lump)
 //
 // P_LoadBlockMap
 //
-void P_LoadBlockMap (int lump)
+boolean P_LoadBlockMap(int lump)
 {
-    int i;
-    int count;
+    int i, count;
     int lumplen;
+    short *wadblockmaplump;
 
-    lumplen = W_LumpLength(lump);
-    count = lumplen / 2;
-	
-    blockmaplump = Z_Malloc(lumplen, PU_LEVEL, NULL);
-    W_ReadLump(lump, blockmaplump);
+    // [crispy] (re-)create BLOCKMAP if necessary
+    if (M_CheckParm("-blockmap") ||
+        lump >= numlumps ||
+        (lumplen = W_LumpLength(lump)) < 8 ||
+        (count = lumplen / 2) >= 0x10000)
+    {
+        return false;
+    }
+
+    // [crispy] remove BLOCKMAP limit
+    wadblockmaplump = Z_Malloc(lumplen, PU_LEVEL, NULL);
+    W_ReadLump(lump, wadblockmaplump);
+    blockmaplump = Z_Malloc(sizeof(*blockmaplump) * count, PU_LEVEL, NULL);
     blockmap = blockmaplump + 4;
 
-    // Swap all short integers to native byte ordering.
-  
-    for (i=0; i<count; i++)
+    blockmaplump[0] = SHORT(wadblockmaplump[0]);
+    blockmaplump[1] = SHORT(wadblockmaplump[1]);
+    blockmaplump[2] = (int32_t)(SHORT(wadblockmaplump[2])) & 0xffff;
+    blockmaplump[3] = (int32_t)(SHORT(wadblockmaplump[3])) & 0xffff;
+
+    // Swap all short integers to native byte ordering:
+
+    // count = lumplen / 2; // [crispy] moved up
+    for (i=4; i<count; i++)
     {
-	blockmaplump[i] = SHORT(blockmaplump[i]);
+        short t = SHORT(wadblockmaplump[i]);
+        blockmaplump[i] = (t == -1) ? -1l : (int32_t) t & 0xffff;
     }
-		
-    // Read the header
+
+    Z_Free(wadblockmaplump);
 
     bmaporgx = blockmaplump[0]<<FRACBITS;
     bmaporgy = blockmaplump[1]<<FRACBITS;
     bmapwidth = blockmaplump[2];
     bmapheight = blockmaplump[3];
-	
     // Clear out mobj chains
 
     count = sizeof(*blocklinks) * bmapwidth * bmapheight;
     blocklinks = Z_Malloc(count, PU_LEVEL, 0);
     memset(blocklinks, 0, count);
+
+    // [crispy] (re-)create BLOCKMAP if necessary
+    return true;
 }
 
 
@@ -657,6 +799,63 @@ void P_GroupLines (void)
 	
 }
 
+// [crispy] remove slime trails
+// mostly taken from Lee Killough's implementation in mbfsrc/P_SETUP.C:849-924,
+// with the exception that not the actual vertex coordinates are modified,
+// but separate coordinates that are *only* used in rendering,
+// i.e. r_bsp.c:R_AddLine()
+
+static void P_RemoveSlimeTrails(void)
+{
+    int i;
+
+    for (i = 0; i < numsegs; i++)
+    {
+	const line_t *l = segs[i].linedef;
+	vertex_t *v = segs[i].v1;
+
+	if (!l)
+	{
+	    continue;
+	}
+
+	// [crispy] ignore exactly vertical or horizontal linedefs
+	if (l->dx && l->dy)
+	{
+	    do
+	    {
+		// [crispy] vertex wasn't already moved
+		if (!v->moved)
+		{
+		    v->moved = true;
+		    // [crispy] ignore endpoints of linedefs
+		    if (v != l->v1 && v != l->v2)
+		    {
+			// [crispy] move the vertex towards the linedef
+			// by projecting it using the law of cosines
+			int64_t dx2 = (l->dx >> FRACBITS) * (l->dx >> FRACBITS);
+			int64_t dy2 = (l->dy >> FRACBITS) * (l->dy >> FRACBITS);
+			int64_t dxy = (l->dx >> FRACBITS) * (l->dy >> FRACBITS);
+			int64_t s = dx2 + dy2;
+
+			// [crispy] MBF actually overrides v->x and v->y here
+			v->r_x = (fixed_t)((dx2 * v->x + dy2 * l->v1->x + dxy * (v->y - l->v1->y)) / s);
+			v->r_y = (fixed_t)((dy2 * v->y + dx2 * l->v1->y + dxy * (v->x - l->v1->x)) / s);
+
+			// [crispy] wait a minute... moved more than 8 map units?
+			// maybe that's a linguortal then, back to the original coordinates
+			if (abs(v->r_x - v->x) > 8*FRACUNIT || abs(v->r_y - v->y) > 8*FRACUNIT)
+			{
+			    v->r_x = v->x;
+			    v->r_y = v->y;
+			}
+		    }
+		}
+	    // [crispy] if v doesn't point to the second vertex of the seg already, point it there
+	    } while ((v != segs[i].v2) && (v = segs[i].v2));
+	}
+    }
+}
 
 static void P_LoadReject(int lumpnum)
 {
@@ -698,6 +897,8 @@ P_SetupLevel
     int     i;
     char    lumpname[9];
     int     lumpnum;
+    mapformat_t	crispy_mapformat;
+    boolean crispy_validblockmap;
 
     // haleyjd 20110205 [STRIFE]: removed totalitems and wminfo
     totalkills =  totalsecret = 0;
@@ -742,22 +943,52 @@ P_SetupLevel
         DEH_snprintf(lumpname, 9, "map%i", map);
 
     lumpnum = W_GetNumForName (lumpname);
+    crispy_mapformat = P_CheckMapFormat(lumpnum);
 
     leveltime = 0;
+    oldleveltime = 0; // [crispy] Track if game is running
 
     // note: most of this ordering is important	
-    P_LoadBlockMap (lumpnum+ML_BLOCKMAP);
+    crispy_validblockmap = P_LoadBlockMap (lumpnum+ML_BLOCKMAP);  // [crispy] (re-)create BLOCKMAP if necessary
+
     P_LoadVertexes (lumpnum+ML_VERTEXES);
     P_LoadSectors (lumpnum+ML_SECTORS);
     P_LoadSideDefs (lumpnum+ML_SIDEDEFS);
-
     P_LoadLineDefs (lumpnum+ML_LINEDEFS);
+
+    // [crispy] (re-)create BLOCKMAP if necessary
+    if (!crispy_validblockmap)
+    {
+        P_CreateBlockMap();
+    }
+
+    if (crispy_mapformat.bsp >= NFMT_XNOD)
+    {
+	int znode_num = (crispy_mapformat.bsp == NFMT_XNOD)
+		      ? lumpnum+ML_NODES
+		      : lumpnum+ML_SSECTORS;
+	P_LoadNodes_ZDBSP (znode_num, crispy_mapformat);
+    }
+    else if (crispy_mapformat.bsp == NFMT_DEEPBSPV4)
+    {
+	P_LoadSubsectors_DeePBSPV4 (lumpnum+ML_SSECTORS);
+	P_LoadNodes_DeePBSPV4 (lumpnum+ML_NODES);
+	P_LoadSegs_DeePBSPV4 (lumpnum+ML_SEGS);
+    }
+    else
+    {
     P_LoadSubsectors (lumpnum+ML_SSECTORS);
     P_LoadNodes (lumpnum+ML_NODES);
     P_LoadSegs (lumpnum+ML_SEGS);
+    }
 
     P_GroupLines ();
     P_LoadReject (lumpnum+ML_REJECT);
+
+    // [crispy] remove slime trails
+    P_RemoveSlimeTrails();
+    // [crispy] fix long wall wobble
+    P_SegLengths(false);
 
     //bodyqueslot = 0; [STRIFE] unused
     deathmatch_p = deathmatchstarts;

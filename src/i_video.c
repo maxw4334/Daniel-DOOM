@@ -30,6 +30,8 @@
 #include <windows.h>
 #endif
 
+#include "crispy.h"
+
 #include "config.h"
 #include "d_loop.h"
 #include "deh_str.h"
@@ -48,6 +50,10 @@
 #include "w_wad.h"
 #include "z_zone.h"
 
+int SCREENWIDTH, SCREENHEIGHT, SCREENHEIGHT_4_3;
+int NONWIDEWIDTH; // [crispy] non-widescreen SCREENWIDTH
+int WIDESCREENDELTA; // [crispy] horizontal widescreen offset
+
 // These are (1) the window (or the full screen) that our game is rendered to
 // and (2) the renderer that scales the texture (see below) into this window.
 
@@ -65,21 +71,39 @@ static const char *window_title = "";
 // is upscaled by an integer factor UPSCALE using "nearest" scaling and which
 // in turn is finally rendered to screen using "linear" scaling.
 
+#ifndef CRISPY_TRUECOLOR
 static SDL_Surface *screenbuffer = NULL;
+#endif
 static SDL_Surface *argbbuffer = NULL;
 static SDL_Texture *texture = NULL;
 static SDL_Texture *texture_upscaled = NULL;
 
+#ifndef CRISPY_TRUECOLOR
 static SDL_Rect blit_rect = {
     0,
     0,
-    SCREENWIDTH,
-    SCREENHEIGHT
+    MAXWIDTH,
+    MAXHEIGHT
 };
+#endif
 
 // palette
 
+#ifdef CRISPY_TRUECOLOR
+static SDL_Texture *curpane = NULL;
+static SDL_Texture *redpane = NULL;
+static SDL_Texture *yelpane = NULL;
+static SDL_Texture *grnpane = NULL;
+// Hexen exclusive color panes
+static SDL_Texture *grnspane = NULL;
+static SDL_Texture *bluepane = NULL;
+static SDL_Texture *graypane = NULL;
+static SDL_Texture *orngpane = NULL;
+static int pane_alpha;
+extern pixel_t* pal_color; // [crispy] evil hack to get FPS dots working as in Vanilla
+#else
 static SDL_Color palette[256];
+#endif
 static boolean palette_to_set;
 
 // display has been set up?
@@ -93,7 +117,7 @@ int usemouse = 1;
 
 // Save screenshots in PNG format.
 
-int png_screenshots = 0;
+int png_screenshots = 1; // [crispy]
 
 // SDL video driver name
 
@@ -277,7 +301,9 @@ void I_ShutdownGraphics(void)
         SetShowCursor(true);
 
         SDL_FreeSurface(argbbuffer);
+#ifndef CRISPY_TRUECOLOR
         SDL_FreeSurface(screenbuffer);
+#endif
         SDL_DestroyTexture(texture_upscaled);
         SDL_DestroyTexture(texture);
         SDL_DestroyRenderer(renderer);
@@ -305,6 +331,24 @@ static void AdjustWindowSize(void)
 {
     if (aspect_ratio_correct || integer_scaling)
     {
+        static int old_v_w, old_v_h;
+
+        if (old_v_w > 0 && old_v_h > 0)
+        {
+          int rendered_height;
+
+          // rendered height does not necessarily match window height
+          if (window_height * old_v_w > window_width * old_v_h)
+            rendered_height = (window_width * old_v_h + old_v_w - 1) / old_v_w;
+          else
+            rendered_height = window_height;
+
+          window_width = rendered_height * SCREENWIDTH / actualheight;
+        }
+
+        old_v_w = SCREENWIDTH;
+        old_v_h = actualheight;
+#if 0
         if (window_width * actualheight <= window_height * SCREENWIDTH)
         {
             // We round up window_height if the ratio is not exact; this leaves
@@ -315,6 +359,7 @@ static void AdjustWindowSize(void)
         {
             window_width = window_height * SCREENWIDTH / actualheight;
         }
+#endif
     }
 }
 
@@ -500,6 +545,21 @@ void I_StartTic (void)
     }
 }
 
+void I_UpdateFracTic(void) // [crispy]
+{
+    // [AM] Figure out how far into the current tic we're in as a fixed_t.
+    fractionaltic = I_GetFracRealTime();
+}
+
+void I_StartDisplay(void) // [crispy]
+{
+    SDL_PumpEvents();
+
+    if (usemouse && !nomouse && window_focused)
+    {
+        I_ReadMouseUncapped();
+    }
+}
 
 //
 // I_UpdateNoBlit
@@ -698,6 +758,10 @@ static void CreateUpscaledTexture(boolean force)
     }
 }
 
+// [AM] Fractional part of the current tic, in the half-open
+//      range of [0.0, 1.0).  Used for interpolation.
+fixed_t fractionaltic;
+
 //
 // I_FinishUpdate
 //
@@ -761,14 +825,43 @@ void I_FinishUpdate (void)
 	if (tics > 20) tics = 20;
 
 	for (i=0 ; i<tics*4 ; i+=4)
+#ifndef CRISPY_TRUECOLOR
 	    I_VideoBuffer[ (SCREENHEIGHT-1)*SCREENWIDTH + i] = 0xff;
+#else
+	    I_VideoBuffer[ (SCREENHEIGHT-1)*SCREENWIDTH + i] = pal_color[0xff];
+#endif
 	for ( ; i<20*4 ; i+=4)
+#ifndef CRISPY_TRUECOLOR
 	    I_VideoBuffer[ (SCREENHEIGHT-1)*SCREENWIDTH + i] = 0x0;
+#else
+	    I_VideoBuffer[ (SCREENHEIGHT-1)*SCREENWIDTH + i] = pal_color[0x0];
+#endif
     }
+
+	// [crispy] [AM] Real FPS counter
+	{
+		static int lastmili;
+		static int fpscount;
+		int mili;
+
+		fpscount++;
+
+		i = SDL_GetTicks();
+		mili = i - lastmili;
+
+		// Update FPS counter every second
+		if (mili >= 1000)
+		{
+			crispy->fps = (fpscount * 1000) / mili;
+			fpscount = 0;
+			lastmili = i;
+		}
+	}
 
     // Draw disk icon before blit, if necessary.
     V_DrawDiskIcon();
 
+#ifndef CRISPY_TRUECOLOR
     if (palette_to_set)
     {
         SDL_SetPaletteColors(screenbuffer->format->palette, palette, 0, 256);
@@ -791,6 +884,9 @@ void I_FinishUpdate (void)
                     &argbbuffer->pitch);
     SDL_LowerBlit(screenbuffer, &blit_rect, argbbuffer, &blit_rect);
     SDL_UnlockTexture(texture);
+#else
+    SDL_UpdateTexture(texture, NULL, argbbuffer->pixels, argbbuffer->pitch);
+#endif
 
     // Make sure the pillarboxes are kept clear each frame.
 
@@ -814,10 +910,47 @@ void I_FinishUpdate (void)
         SDL_RenderCopy(renderer, texture, NULL, NULL);
     }
 
+#ifdef CRISPY_TRUECOLOR
+    if (curpane)
+    {
+	SDL_SetTextureAlphaMod(curpane, pane_alpha);
+	SDL_RenderCopy(renderer, curpane, NULL, NULL);
+    }
+#endif
 
     // Draw!
 
     SDL_RenderPresent(renderer);
+
+    if (crispy->uncapped && !singletics)
+    {
+        // Limit framerate
+        if (crispy->fpslimit >= TICRATE)
+        {
+            uint64_t target_time = 1000000ull / crispy->fpslimit;
+            static uint64_t start_time;
+
+            while (1)
+            {
+                uint64_t current_time = I_GetTimeUS();
+                uint64_t elapsed_time = current_time - start_time;
+                uint64_t remaining_time = 0;
+
+                if (elapsed_time >= target_time)
+                {
+                    start_time = current_time;
+                    break;
+                }
+
+                remaining_time = target_time - elapsed_time;
+
+                if (remaining_time > 1000)
+                {
+                    I_Sleep((remaining_time - 1000) / 1000);
+                }
+            }
+        }
+    }
 
     // Restore background and undo the disk indicator, if it was drawn.
     V_RestoreDiskBackground();
@@ -836,6 +969,44 @@ void I_ReadScreen (pixel_t* scr)
 //
 // I_SetPalette
 //
+// [crispy] intermediate gamma levels
+byte gamma2table[18][256];
+
+static const float gammalevels[9] =
+{
+    // Darker
+    0.50f, 0.55f, 0.60f, 0.65f, 0.70f, 0.75f, 0.80f, 0.85f, 0.90f,
+};
+
+void I_SetGammaTable (void)
+{
+	int i, j, k;
+
+	for (i = 0; i < 9; ++i)
+	{
+		for (j = 0; j < 256; ++j)
+		{
+			gamma2table[i][j] = (byte)(pow(j / 255.0, 1.0 / gammalevels[i]) * 255.0 + 0.5);
+		}
+	}
+
+	// [crispy] 5 original gamma levels
+	for (i = 9, k = 0; i < 18 && k < 5; i += 2, k++)
+	{
+		memcpy(gamma2table[i], gammatable[k], 256);
+	}
+
+	// [crispy] 4 intermediate gamma levels
+	for (i = 10, k = 0; i < 18 && k < 4; i += 2, k++)
+	{
+		for (j = 0; j < 256; j++)
+		{
+			gamma2table[i][j] = (gammatable[k][j] + gammatable[k + 1][j]) / 2;
+		}
+	}
+}
+
+#ifndef CRISPY_TRUECOLOR
 void I_SetPalette (byte *doompalette)
 {
     int i;
@@ -845,10 +1016,11 @@ void I_SetPalette (byte *doompalette)
         // Zero out the bottom two bits of each channel - the PC VGA
         // controller only supports 6 bits of accuracy.
 
+        // [crispy] intermediate gamma levels
         palette[i].a = 0xFFU;
-        palette[i].r = gammatable[usegamma][*doompalette++] & ~3;
-        palette[i].g = gammatable[usegamma][*doompalette++] & ~3;
-        palette[i].b = gammatable[usegamma][*doompalette++] & ~3;
+        palette[i].r = gamma2table[crispy->gamma][*doompalette++] & ~3;
+        palette[i].g = gamma2table[crispy->gamma][*doompalette++] & ~3;
+        palette[i].b = gamma2table[crispy->gamma][*doompalette++] & ~3;
     }
 
     palette_to_set = true;
@@ -883,6 +1055,100 @@ int I_GetPaletteIndex(int r, int g, int b)
 
     return best;
 }
+#else
+void I_SetPalette (int palette)
+{
+    switch (palette)
+    {
+	case 0:
+	    curpane = NULL;
+	    break;
+	case 1:
+	case 2:
+	case 3:
+	case 4:
+	case 5:
+	case 6:
+	case 7:
+	case 8:
+	    curpane = redpane;
+	    pane_alpha = 0xff * palette / 9;
+	    break;
+	case 9:
+	case 10:
+	case 11:
+	case 12:
+	    curpane = yelpane;
+	    pane_alpha = 0xff * (palette - 8) / 8;
+	    break;
+	case 13:
+	    curpane = grnpane;
+	    pane_alpha = 0xff * 125 / 1000;
+	    break;
+	// Hexen exclusive color panes and palette indexes
+	// https://doomwiki.org/wiki/PLAYPAL#Hexen
+	case 14:  // STARTPOISONPALS + 1 (13 is shared with other games)
+	    curpane = grnspane;
+	    pane_alpha = 0x33; // 51 (20%)
+	    break;
+	case 15:
+	    curpane = grnspane;
+	    pane_alpha = 0x4c; // 76 (30%)
+	    break;
+	case 16:
+	    curpane = grnspane;
+	    pane_alpha = 0x66; // 102 (40%)
+	    break;
+	case 17:
+	    curpane = grnspane;
+	    pane_alpha = 0x7f; // 127 (50%)
+	    break;
+	case 18:
+	    curpane = grnspane;
+	    pane_alpha = 0x99; // 153 (60%)
+	    break;
+	case 19:
+	    curpane = grnspane;
+	    pane_alpha = 0xb2; // 178 (70%)
+	    break;
+	case 20:
+	    curpane = grnspane;
+	    pane_alpha = 0xcc; // 204 (80%)
+	    break;
+	case 21:  // STARTICEPAL
+	    curpane = bluepane;
+	    pane_alpha = 0x80; // 128 (50%)
+	    break;
+	case 22:  // STARTHOLYPAL
+	    curpane = graypane;
+	    pane_alpha = 0x7f; // 127 (50%)
+	    break;
+	case 23:
+	    curpane = graypane;
+	    pane_alpha = 0x6a; // 106
+	    break;
+	case 24:
+	    curpane = graypane;
+	    pane_alpha = 0x34; // 52
+	    break;
+	case 25:  // STARTSCOURGEPAL
+	    curpane = orngpane;
+	    pane_alpha = 0x7f; // 127 (50%)
+	    break;
+	case 26:
+	    curpane = orngpane;
+	    pane_alpha = 0x60; // 96
+	    break;
+	case 27:
+	    curpane = orngpane;
+	    pane_alpha = 0x48; // 72
+	    break;
+	default:
+	    I_Error("Unknown palette: %d!\n", palette);
+	    break;
+    }
+}
+#endif
 
 // 
 // Set the window title
@@ -1277,15 +1543,19 @@ static void SetVideoMode(void)
     }
 
     // Turn on vsync if we aren't in a -timedemo
-    if (!singletics && mode.refresh_rate > 0)
+    if ((!singletics && mode.refresh_rate > 0) || crispy->demowarp)
     {
-        renderer_flags |= SDL_RENDERER_PRESENTVSYNC;
+        if (crispy->vsync) // [crispy] uncapped vsync
+        {
+            renderer_flags |= SDL_RENDERER_PRESENTVSYNC;
+        }
     }
 
     if (force_software_renderer)
     {
         renderer_flags |= SDL_RENDERER_SOFTWARE;
         renderer_flags &= ~SDL_RENDERER_PRESENTVSYNC;
+        crispy->vsync = false;
     }
 
     if (renderer != NULL)
@@ -1343,6 +1613,7 @@ static void SetVideoMode(void)
     SDL_RenderClear(renderer);
     SDL_RenderPresent(renderer);
 
+#ifndef CRISPY_TRUECOLOR
     // Create the 8-bit paletted and the 32-bit RGBA screenbuffer surfaces.
 
     if (screenbuffer != NULL)
@@ -1358,6 +1629,7 @@ static void SetVideoMode(void)
                                             0, 0, 0, 0);
         SDL_FillRect(screenbuffer, NULL, 0);
     }
+#endif
 
     // Format of argbbuffer must match the screen pixel format because we
     // import the surface data into the texture.
@@ -1370,10 +1642,43 @@ static void SetVideoMode(void)
 
     if (argbbuffer == NULL)
     {
+#ifdef CRISPY_TRUECOLOR
+        argbbuffer = SDL_CreateRGBSurfaceWithFormat(
+                     0, SCREENWIDTH, SCREENHEIGHT, 32, SDL_PIXELFORMAT_ARGB8888);
+
+        SDL_FillRect(argbbuffer, NULL, I_MapRGB(0xff, 0x0, 0x0));
+        redpane = SDL_CreateTextureFromSurface(renderer, argbbuffer);
+        SDL_SetTextureBlendMode(redpane, SDL_BLENDMODE_BLEND);
+
+        SDL_FillRect(argbbuffer, NULL, I_MapRGB(0xd7, 0xba, 0x45));
+        yelpane = SDL_CreateTextureFromSurface(renderer, argbbuffer);
+        SDL_SetTextureBlendMode(yelpane, SDL_BLENDMODE_BLEND);
+
+        SDL_FillRect(argbbuffer, NULL, I_MapRGB(0x0, 0xff, 0x0));
+        grnpane = SDL_CreateTextureFromSurface(renderer, argbbuffer);
+        SDL_SetTextureBlendMode(grnpane, SDL_BLENDMODE_BLEND);
+
+        SDL_FillRect(argbbuffer, NULL, I_MapRGB(0x2c, 0x5c, 0x24)); // 44, 92, 36
+        grnspane = SDL_CreateTextureFromSurface(renderer, argbbuffer);
+        SDL_SetTextureBlendMode(grnspane, SDL_BLENDMODE_BLEND);
+
+        SDL_FillRect(argbbuffer, NULL, I_MapRGB(0x0, 0x0, 0xe0)); // 0, 0, 224
+        bluepane = SDL_CreateTextureFromSurface(renderer, argbbuffer);
+        SDL_SetTextureBlendMode(bluepane, SDL_BLENDMODE_BLEND);
+
+        SDL_FillRect(argbbuffer, NULL, I_MapRGB(0x82, 0x82, 0x82)); // 130, 130, 130
+        graypane = SDL_CreateTextureFromSurface(renderer, argbbuffer);
+        SDL_SetTextureBlendMode(graypane, SDL_BLENDMODE_BLEND);
+
+        SDL_FillRect(argbbuffer, NULL, I_MapRGB(0x96, 0x6e, 0x0)); // 150, 110, 0
+        orngpane = SDL_CreateTextureFromSurface(renderer, argbbuffer);
+        SDL_SetTextureBlendMode(orngpane, SDL_BLENDMODE_BLEND);
+#else
 	    // pixels and pitch will be filled with the texture's values
 	    // in I_FinishUpdate()
 	    argbbuffer = SDL_CreateRGBSurfaceWithFormatFrom(
                      NULL, w, h, 0, 0, SDL_PIXELFORMAT_ARGB8888);
+#endif
     }
 
     if (texture != NULL)
@@ -1413,10 +1718,77 @@ static void SetVideoMode(void)
     CreateUpscaledTexture(true);
 }
 
+// [crispy] re-calculate SCREENWIDTH, SCREENHEIGHT, NONWIDEWIDTH and WIDESCREENDELTA
+void I_GetScreenDimensions (void)
+{
+	SDL_DisplayMode mode;
+	int w = 16, h = 10;
+	int ah;
+
+	SCREENWIDTH = ORIGWIDTH << crispy->hires;
+	SCREENHEIGHT = ORIGHEIGHT << crispy->hires;
+
+	NONWIDEWIDTH = SCREENWIDTH;
+
+	ah = (aspect_ratio_correct == 1) ? (6 * SCREENHEIGHT / 5) : SCREENHEIGHT;
+
+	if (SDL_GetCurrentDisplayMode(video_display, &mode) == 0)
+	{
+		// [crispy] sanity check: really widescreen display?
+		if (mode.w * ah >= mode.h * SCREENWIDTH)
+		{
+			w = mode.w;
+			h = mode.h;
+		}
+	}
+
+	// [crispy] widescreen rendering makes no sense without aspect ratio correction
+	if (crispy->widescreen && aspect_ratio_correct == 1)
+	{
+		switch(crispy->widescreen)
+		{
+			case RATIO_16_10:
+				w = 16;
+				h = 10;
+				break;
+			case RATIO_16_9:
+				w = 16;
+				h = 9;
+				break;
+			case RATIO_21_9:
+				w = 21;
+				h = 9;
+				break;
+			default:
+				break;
+		}
+
+		SCREENWIDTH = w * ah / h;
+		// [crispy] make sure SCREENWIDTH is an integer multiple of 4 ...
+		SCREENWIDTH = (SCREENWIDTH + (crispy->hires ? 0 : 3)) & (int)~3;
+		// [crispy] ... but never exceeds MAXWIDTH (array size!)
+		SCREENWIDTH = MIN(SCREENWIDTH, MAXWIDTH);
+	}
+
+	WIDESCREENDELTA = ((SCREENWIDTH - NONWIDEWIDTH) >> crispy->hires) / 2;
+}
+
+// [crispy] calls native SDL vsync toggle
+void I_ToggleVsync (void)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    SDL_RenderSetVSync(renderer, crispy->vsync);
+#else
+    I_ReInitGraphics(REINIT_RENDERER | REINIT_TEXTURES | REINIT_ASPECTRATIO);
+#endif
+}
+
 void I_InitGraphics(void)
 {
     SDL_Event dummy;
+#ifndef CRISPY_TRUECOLOR
     byte *doompal;
+#endif
     char *env;
 
     // Pass through the XSCREENSAVER_WINDOW environment variable to 
@@ -1450,9 +1822,20 @@ void I_InitGraphics(void)
         fullscreen = true;
     }
 
+    // [crispy] run-time variable high-resolution rendering
+    I_GetScreenDimensions();
+
+#ifndef CRISPY_TRUECOLOR
+    blit_rect.w = SCREENWIDTH;
+    blit_rect.h = SCREENHEIGHT;
+#endif
+
+    // [crispy] (re-)initialize resolution-agnostic patch drawing
+    V_Init();
+
     if (aspect_ratio_correct == 1)
     {
-        actualheight = SCREENHEIGHT_4_3;
+        actualheight = 6 * SCREENHEIGHT / 5;
     }
     else
     {
@@ -1464,6 +1847,7 @@ void I_InitGraphics(void)
     AdjustWindowSize();
     SetVideoMode();
 
+#ifndef CRISPY_TRUECOLOR
     // Start with a clear black screen
     // (screen will be flipped after we set the palette)
 
@@ -1474,6 +1858,7 @@ void I_InitGraphics(void)
     doompal = W_CacheLumpName(DEH_String("PLAYPAL"), PU_CACHE);
     I_SetPalette(doompal);
     SDL_SetPaletteColors(screenbuffer->format->palette, palette, 0, 256);
+#endif
 
     // SDL2-TODO UpdateFocus();
     UpdateGrab();
@@ -1493,7 +1878,11 @@ void I_InitGraphics(void)
     // 32-bit RGBA screen buffer that gets loaded into a texture that gets
     // finally rendered into our window or full screen in I_FinishUpdate().
 
+#ifndef CRISPY_TRUECOLOR
     I_VideoBuffer = screenbuffer->pixels;
+#else
+    I_VideoBuffer = argbbuffer->pixels;
+#endif
     V_RestoreBuffer();
 
     // Clear the screen to black.
@@ -1509,6 +1898,195 @@ void I_InitGraphics(void)
     // Call I_ShutdownGraphics on quit
 
     I_AtExit(I_ShutdownGraphics, true);
+}
+
+// [crispy] re-initialize only the parts of the rendering stack that are really necessary
+
+void I_ReInitGraphics (int reinit)
+{
+	// [crispy] re-set rendering resolution and re-create framebuffers
+	if (reinit & REINIT_FRAMEBUFFERS)
+	{
+		I_GetScreenDimensions();
+
+#ifndef CRISPY_TRUECOLOR
+		blit_rect.w = SCREENWIDTH;
+		blit_rect.h = SCREENHEIGHT;
+#endif
+
+		// [crispy] re-initialize resolution-agnostic patch drawing
+		V_Init();
+
+#ifndef CRISPY_TRUECOLOR
+		SDL_FreeSurface(screenbuffer);
+		screenbuffer = SDL_CreateRGBSurface(
+			0, SCREENWIDTH, SCREENHEIGHT, 8,
+			0, 0, 0, 0);
+
+		// pixels and pitch will be filled with the texture's values
+		// in I_FinishUpdate()
+		SDL_FreeSurface(argbbuffer);
+		argbbuffer = SDL_CreateRGBSurfaceWithFormatFrom(
+			NULL, SCREENWIDTH, SCREENHEIGHT, 0, 0, SDL_PIXELFORMAT_ARGB8888);
+
+		// [crispy] re-set the framebuffer pointer
+		I_VideoBuffer = screenbuffer->pixels;
+#else
+		SDL_FreeSurface(argbbuffer);
+		argbbuffer = SDL_CreateRGBSurfaceWithFormat(
+			0, SCREENWIDTH, SCREENHEIGHT, 32, SDL_PIXELFORMAT_ARGB8888);
+
+		I_VideoBuffer = argbbuffer->pixels;
+#endif
+		V_RestoreBuffer();
+
+		// [crispy] it will get re-created below with the new resolution
+		SDL_DestroyTexture(texture);
+	}
+
+	// [crispy] re-create renderer
+	if (reinit & REINIT_RENDERER)
+	{
+		SDL_RendererInfo info = {0};
+		int flags;
+
+		SDL_GetRendererInfo(renderer, &info);
+		flags = info.flags;
+
+		if (crispy->vsync && !(flags & SDL_RENDERER_SOFTWARE))
+		{
+			flags |= SDL_RENDERER_PRESENTVSYNC;
+		}
+		else
+		{
+			flags &= ~SDL_RENDERER_PRESENTVSYNC;
+		}
+
+		SDL_DestroyRenderer(renderer);
+		renderer = SDL_CreateRenderer(screen, -1, flags);
+		SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+
+		// [crispy] the texture gets destroyed in SDL_DestroyRenderer(), force its re-creation
+		texture_upscaled = NULL;
+	}
+
+	// [crispy] re-create textures
+	if (reinit & REINIT_TEXTURES)
+	{
+		SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+
+		texture = SDL_CreateTexture(renderer,
+		                            SDL_PIXELFORMAT_ARGB8888,
+		                            SDL_TEXTUREACCESS_STREAMING,
+		                            SCREENWIDTH, SCREENHEIGHT);
+
+		// [crispy] force its re-creation
+		CreateUpscaledTexture(true);
+	}
+
+	// [crispy] re-set logical rendering resolution
+	if (reinit & REINIT_ASPECTRATIO)
+	{
+		if (aspect_ratio_correct == 1)
+		{
+			actualheight = 6 * SCREENHEIGHT / 5;
+		}
+		else
+		{
+			actualheight = SCREENHEIGHT;
+		}
+
+		if (aspect_ratio_correct || integer_scaling)
+		{
+			SDL_RenderSetLogicalSize(renderer,
+			                         SCREENWIDTH,
+			                         actualheight);
+		}
+		else
+		{
+			SDL_RenderSetLogicalSize(renderer, 0, 0);
+		}
+
+		#if SDL_VERSION_ATLEAST(2, 0, 5)
+		SDL_RenderSetIntegerScale(renderer, integer_scaling);
+		#endif
+	}
+
+	// [crispy] adjust the window size and re-set the palette
+	need_resize = true;
+}
+
+// [crispy] take screenshot of the rendered image
+
+void I_RenderReadPixels(byte **data, int *w, int *h, int *p)
+{
+	SDL_Rect rect;
+	SDL_PixelFormat *format;
+	int temp;
+	uint32_t png_format;
+	byte *pixels;
+
+	// [crispy] adjust cropping rectangle if necessary
+	rect.x = rect.y = 0;
+	SDL_GetRendererOutputSize(renderer, &rect.w, &rect.h);
+	if (aspect_ratio_correct || integer_scaling)
+	{
+		if (integer_scaling)
+		{
+			int temp1, temp2, scale;
+			temp1 = rect.w;
+			temp2 = rect.h;
+			scale = MIN(rect.w / SCREENWIDTH, rect.h / actualheight);
+
+			rect.w = SCREENWIDTH * scale;
+			rect.h = actualheight * scale;
+
+			rect.x = (temp1 - rect.w) / 2;
+			rect.y = (temp2 - rect.h) / 2;
+		}
+		else
+		if (rect.w * actualheight > rect.h * SCREENWIDTH)
+		{
+			temp = rect.w;
+			rect.w = rect.h * SCREENWIDTH / actualheight;
+			rect.x = (temp - rect.w) / 2;
+		}
+		else
+		if (rect.h * SCREENWIDTH > rect.w * actualheight)
+		{
+			temp = rect.h;
+			rect.h = rect.w * actualheight / SCREENWIDTH;
+			rect.y = (temp - rect.h) / 2;
+		}
+	}
+
+	// [crispy] native PNG pixel format
+#if SDL_VERSION_ATLEAST(2, 0, 5)
+	png_format = SDL_PIXELFORMAT_RGB24;
+#else
+#if SDL_BYTEORDER == SDL_LIL_ENDIAN
+	png_format = SDL_PIXELFORMAT_ABGR8888;
+#else
+	png_format = SDL_PIXELFORMAT_RGBA8888;
+#endif
+#endif
+	format = SDL_AllocFormat(png_format);
+	temp = rect.w * format->BytesPerPixel; // [crispy] pitch
+
+	// Refresh backbuffer with previous texture to ensure it is valid for reading the pixels
+	// See https://github.com/fabiangreffrath/crispy-doom/issues/1304
+	SDL_RenderCopy(renderer, smooth_pixel_scaling ? texture_upscaled : texture, NULL, NULL);
+
+	// [crispy] allocate memory for screenshot image
+	pixels = malloc(rect.h * temp);
+	SDL_RenderReadPixels(renderer, &rect, format->format, pixels, temp);
+
+	*data = pixels;
+	*w = rect.w;
+	*h = rect.h;
+	*p = temp;
+
+	SDL_FreeFormat(format);
 }
 
 // Bind all variables controlling video options into the configuration
@@ -1535,3 +2113,10 @@ void I_BindVideoVariables(void)
     M_BindIntVariable("usegamma",                  &usegamma);
     M_BindIntVariable("png_screenshots",           &png_screenshots);
 }
+
+#ifdef CRISPY_TRUECOLOR
+const pixel_t I_MapRGB (const uint8_t r, const uint8_t g, const uint8_t b)
+{
+	return SDL_MapRGB(argbbuffer->format, r, g, b);
+}
+#endif

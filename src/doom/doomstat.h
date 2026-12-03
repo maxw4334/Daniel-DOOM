@@ -38,6 +38,7 @@
 
 #include "net_defs.h"
 
+#include "crispy.h"
 
 
 // ------------------------
@@ -46,6 +47,7 @@
 extern  boolean	nomonsters;	// checkparm of -nomonsters
 extern  boolean	respawnparm;	// checkparm of -respawn
 extern  boolean	fastparm;	// checkparm of -fast
+extern  boolean	coop_spawns;	// [crispy] checkparm of -coop_spawns
 
 extern  boolean	devparm;	// DEBUG: launched with -devparm
 
@@ -169,10 +171,13 @@ extern  int	displayplayer;
 extern  int	totalkills;
 extern	int	totalitems;
 extern	int	totalsecret;
+extern  int maxkilldiscount; // [crispy] discount icon-spawned monsters
+extern  int environmentkills; // [crispy] monster kills in netgame not attributed to any player
 
 // Timer, for scores.
 extern  int	levelstarttic;	// gametic at level start
 extern  int	leveltime;	// tics in game play for par
+extern  int	totalleveltimes; // [crispy] CPhipps - total time for all completed levels
 
 
 
@@ -254,6 +259,8 @@ extern  boolean         precache;
 extern  gamestate_t     wipegamestate;
 
 extern  int             mouseSensitivity;
+extern  int             mouseSensitivity_x2;
+extern  int             mouseSensitivity_y;
 
 extern  int             bodyqueslot;
 

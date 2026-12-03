@@ -27,6 +27,7 @@ AM_CFLAGS = -I$(top_srcdir)/textscreen            \
 # Common source files used by absolutely everything:
 
 COMMON_SOURCE_FILES=\
+crispy.c             crispy.h              \
 i_main.c                                   \
 i_system.c           i_system.h            \
 m_argv.c             m_argv.h              \
@@ -57,6 +58,7 @@ z_native.c           z_zone.h
 # Source files used by the game binaries (chocolate-doom, etc.)
 
 GAME_BASE_FILES=\
+a11y.c               a11y.h                \
 aes_prng.c           aes_prng.h            \
 d_event.c            d_event.h             \
                      doomkeys.h            \
@@ -81,6 +83,7 @@ i_sdlmusic.c                               \
 i_sdlsound.c                               \
 i_sound.c            i_sound.h             \
 i_timer.c            i_timer.h             \
+i_truecolor.c        i_truecolor.h         \
 i_video.c            i_video.h             \
 i_videohr.c          i_videohr.h           \
 i_winmusic.c                               \
@@ -105,6 +108,7 @@ net_query.c          net_query.h           \
 net_sdl.c            net_sdl.h             \
 net_server.c         net_server.h          \
 net_structrw.c       net_structrw.h        \
+p_mapformat.c        p_mapformat.h         \
 p_rejectpad.c        p_rejectpad.h         \
 sha1.c               sha1.h                \
 memio.c              memio.h               \
@@ -112,6 +116,7 @@ tables.c             tables.h              \
 v_diskicon.c         v_diskicon.h          \
 v_video.c            v_video.h             \
                      v_patch.h             \
+v_trans.c            v_trans.h             \
 w_checksum.c         w_checksum.h          \
 w_main.c             w_main.h              \
 w_wad.c              w_wad.h               \

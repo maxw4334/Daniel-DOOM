@@ -48,6 +48,5 @@ extern boolean advancedemo;
 
 extern const char *pagename;
 
-
 #endif
 

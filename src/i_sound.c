@@ -161,7 +161,6 @@ static void InitSfxModule(GameMission_t mission)
 static void InitMusicModule(void)
 {
     int i;
-
     music_module = NULL;
 
     for (i=0; music_modules[i] != NULL; ++i)
@@ -188,6 +187,15 @@ static void InitMusicModule(void)
             if (music_modules[i]->Init())
             {
                 music_module = music_modules[i];
+
+            #ifndef DISABLE_SDL2MIXER
+                // [crispy] Always initialize SDL music module.
+                if (music_module != &music_sdl_module)
+                {
+                    music_sdl_module.Init();
+                }
+            #endif
+
                 return;
             }
         }
@@ -270,6 +278,12 @@ void I_InitSound(GameMission_t mission)
             music_packs_active = music_pack_module.Init();
         }
     }
+    // [crispy] print the SDL audio backend
+    {
+	const char *driver_name = SDL_GetCurrentAudioDriver();
+
+	fprintf(stderr, "I_InitSound: SDL audio driver is %s\n", driver_name ? driver_name : "none");
+    }
 }
 
 void I_ShutdownSound(void)
@@ -283,6 +297,15 @@ void I_ShutdownSound(void)
     {
         music_pack_module.Shutdown();
     }
+
+#ifndef DISABLE_SDL2MIXER
+    music_sdl_module.Shutdown();
+
+    if (music_module == &music_sdl_module)
+    {
+        return;
+    }
+#endif
 
     if (music_module != NULL)
     {
@@ -401,10 +424,14 @@ void I_SetMusicVolume(int volume)
     {
         music_module->SetMusicVolume(volume);
 
-        if (music_packs_active && music_module != &music_pack_module)
+#ifndef DISABLE_SDL2MIXER
+        // [crispy] always broadcast volume changes to SDL. This also covers
+        // the musicpack module.
+        if (music_module != &music_sdl_module)
         {
-            music_pack_module.SetMusicVolume(volume);
+            music_sdl_module.SetMusicVolume(volume);
         }
+#endif
     }
 }
 
@@ -424,6 +451,20 @@ void I_ResumeSong(void)
     }
 }
 
+// Determine whether memory block is a .mid file
+
+boolean IsMid(byte *mem, int len)
+{
+    return len > 4 && !memcmp(mem, "MThd", 4);
+}
+
+// Determine whether memory block is a .mus file
+
+boolean IsMus(byte *mem, int len)
+{
+    return len > 4 && !memcmp(mem, "MUS\x1a", 4);
+}
+
 void *I_RegisterSong(void *data, int len)
 {
     // If the music pack module is active, check to see if there is a
@@ -440,6 +481,17 @@ void *I_RegisterSong(void *data, int len)
             active_music_module = &music_pack_module;
             return handle;
         }
+    }
+
+
+    if (!IsMid(data, len) && !IsMus(data, len))
+    {
+#ifndef DISABLE_SDL2MIXER
+        active_music_module = &music_sdl_module;
+        return active_music_module->RegisterSong(data, len);
+#else
+        return NULL;
+#endif
     }
 
     // No substitution for this track, so use the main module.

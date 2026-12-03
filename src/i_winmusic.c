@@ -50,7 +50,7 @@ enum
 };
 
 char *winmm_midi_device = NULL;
-int winmm_complevel = COMP_VANILLA;
+int winmm_complevel = COMP_STANDARD;
 int winmm_reset_type = RESET_TYPE_GM;
 int winmm_reset_delay = 0;
 
@@ -1285,7 +1285,7 @@ static boolean AddToBuffer_Standard(unsigned int delta_time,
 
 static boolean (*AddToBuffer)(unsigned int delta_time,
                               const midi_event_t *event,
-                              win_midi_track_t *track) = AddToBuffer_Vanilla;
+                              win_midi_track_t *track) = AddToBuffer_Standard;
 
 // Restarts a song that uses a Final Fantasy or RPG Maker loop point. Call this
 // function from the MIDI thread only, with exclusive access to shared
@@ -1696,13 +1696,6 @@ static void I_WIN_ResumeSong(void)
         StreamStart();
     }
     LeaveCriticalSection(&CriticalSection);
-}
-
-// Determine whether memory block is a .mid file 
-
-static boolean IsMid(byte *mem, int len)
-{
-    return len > 4 && !memcmp(mem, "MThd", 4);
 }
 
 static boolean ConvertMus(byte *musdata, int len, const char *filename)

@@ -67,7 +67,9 @@ typedef enum
     // No damage, no health loss.
     CF_GODMODE		= 2,
     // Not really a cheat, just a debug aid.
-    CF_NOMOMENTUM	= 4
+    CF_NOMOMENTUM	= 4,
+    // [crispy] monsters don't target
+    CF_NOTARGET         = 8
 
 } cheat_t;
 
@@ -100,7 +102,7 @@ typedef struct player_s
     int			armortype;	
 
     // Power ups. invinc and invis are tic counters.
-    int			powers[NUMPOWERS];
+    int			powers[NUMPOWERS + 3]; // [crispy] showfps and mapcoords are now "powers"
     boolean		cards[NUMCARDS];
     boolean		backpack;
     
@@ -158,6 +160,39 @@ typedef struct player_s
     // True if secret level has been done.
     boolean		didsecret;	
 
+// [crispy] now follow Crispy Doom specific properties
+
+    // [AM] Previous position of viewz before think.
+    //      Used to interpolate between camera positions.
+    fixed_t		oldviewz;
+
+    // [crispy] show centered "Secret Revealed!" message
+    char	*centermessage;
+
+    // [crispy] free look / mouse look
+    int	lookdir, oldlookdir;
+    boolean	centering;
+
+    // [crispy] jumping
+    unsigned int	jumpTics;
+
+    // [crispy] weapon recoil pitch
+    fixed_t	recoilpitch, oldrecoilpitch;
+
+    // [crispy] weapon sound source
+    mobj_t	*so;
+
+    // [crispy] variable player view bob
+    fixed_t	bob2;
+
+    // [crispy] blinking key or skull in the status bar
+    boolean		tryopen[NUMCARDS];
+
+    // [crispy] negative player health
+    int			neghealth;
+
+    // [crispy] "use" button timer
+    int			btuse, btuse_tics;
 } player_t;
 
 
@@ -203,6 +238,8 @@ typedef struct
 
     wbplayerstruct_t	plyr[MAXPLAYERS];
 
+    // [crispy] CPhipps - total game time for completed levels so far
+    int		totaltimes;
 } wbstartstruct_t;
 
 

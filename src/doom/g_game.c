@@ -27,6 +27,7 @@
 
 #include "deh_main.h"
 #include "deh_misc.h"
+#include "deh_bexpars.h" // [crispy] bex_pars[]
 
 #include "z_zone.h"
 #include "f_finale.h"
@@ -44,6 +45,7 @@
 
 #include "p_setup.h"
 #include "p_saveg.h"
+#include "p_extsaveg.h"
 #include "p_tick.h"
 
 #include "d_main.h"
@@ -74,7 +76,12 @@
 
 
 #include "g_game.h"
+#include "v_trans.h" // [crispy] colored "always run" message
 
+#include "deh_main.h" // [crispy] for demo footer
+#include "memio.h"
+
+#include "d_pwad.h" // [crispy] kex secret level
 
 #define SAVEGAMESIZE	0x2c000
 
@@ -86,7 +93,6 @@ void	G_DoReborn (int playernum);
  
 void	G_DoLoadLevel (void); 
 void	G_DoNewGame (void); 
-void	G_DoPlayDemo (void); 
 void	G_DoCompleted (void); 
 void	G_DoVictory (void); 
 void	G_DoWorldDone (void); 
@@ -129,8 +135,13 @@ int             consoleplayer;          // player taking events and displaying
 int             displayplayer;          // view being displayed 
 int             levelstarttic;          // gametic at level start 
 int             totalkills, totalitems, totalsecret;    // for intermission 
+int             maxkilldiscount;        // [crispy] discount spawned and resurrected monsters
+int             environmentkills;       // [crispy] monster kills in netgame not attributed to any player
+int             totalleveltimes;        // [crispy] CPhipps - total time for all completed levels
+int             demostarttic;           // [crispy] fix revenant internal demo bug
  
 char           *demoname;
+const char     *orig_demoname; // [crispy] the name originally chosen for the demo, i.e. without "-00000"
 boolean         demorecording; 
 boolean         longtics;               // cph's doom 1.91 longtics hack
 boolean         lowres_turn;            // low resolution turning for longtics
@@ -200,6 +211,7 @@ static const struct
 
 static boolean  gamekeydown[NUMKEYS]; 
 static int      turnheld;		// for accelerative turning 
+static int      lookheld;		// [crispy] for accelerative looking
  
 static boolean  mousearray[MAX_MOUSE_BUTTONS + 1];
 static boolean *mousebuttons = &mousearray[1];  // allow [-1]
@@ -207,6 +219,18 @@ static boolean *mousebuttons = &mousearray[1];  // allow [-1]
 // mouse values are used once 
 int             mousex;
 int             mousey;         
+
+// [crispy] for rounding error
+typedef struct carry_s
+{
+    double angle;
+    double pitch;
+    double side;
+    double vert;
+} carry_t;
+
+static carry_t prevcarry;
+static carry_t carry;
 
 static int      dclicktime;
 static boolean  dclickstate;
@@ -219,12 +243,16 @@ static int      dclicks2;
 static int      joyxmove;
 static int      joyymove;
 static int      joystrafemove;
+static int      joylook; // [crispy]
 static boolean  joyarray[MAX_JOY_BUTTONS + 1]; 
 static boolean *joybuttons = &joyarray[1];		// allow [-1] 
  
+static char     savename[256]; // [crispy] moved here, made static
 static int      savegameslot; 
 static char     savedescription[32]; 
  
+static ticcmd_t basecmd; // [crispy]
+
 #define	BODYQUESIZE	32
 
 mobj_t*		bodyque[BODYQUESIZE]; 
@@ -232,6 +260,9 @@ int		bodyqueslot;
  
 int             vanilla_savegame_limit = 1;
 int             vanilla_demo_limit = 1;
+
+// [crispy] store last cmd to track joins
+static ticcmd_t* last_cmd = NULL;
  
 int G_CmdChecksum (ticcmd_t* cmd) 
 { 
@@ -248,7 +279,7 @@ static boolean WeaponSelectable(weapontype_t weapon)
 {
     // Can't select the super shotgun in Doom 1.
 
-    if (weapon == wp_supershotgun && logical_gamemission == doom)
+    if (weapon == wp_supershotgun && !crispy->havessg)
     {
         return false;
     }
@@ -322,6 +353,80 @@ static int G_NextWeapon(int direction)
     return weapon_order_table[i].weapon_num;
 }
 
+// [crispy] holding down the "Run" key may trigger special behavior,
+// e.g. quick exit, clean screenshots, resurrection from savegames
+boolean speedkeydown (void)
+{
+    return (key_speed < NUMKEYS && gamekeydown[key_speed]) ||
+           (joybspeed < MAX_JOY_BUTTONS && joybuttons[joybspeed]) ||
+           (mousebspeed < MAX_MOUSE_BUTTONS && mousebuttons[mousebspeed]);
+}
+
+// [crispy] for carrying rounding error
+static int CarryError(double value, const double *prevcarry, double *carry)
+{
+    const double desired = value + *prevcarry;
+    const int actual = lround(desired);
+    *carry = desired - actual;
+
+    return actual;
+}
+
+static short CarryAngle(double angle)
+{
+    if (lowres_turn && abs(angle + prevcarry.angle) < 128)
+    {
+        carry.angle = angle + prevcarry.angle;
+        return 0;
+    }
+    else
+    {
+        return CarryError(angle, &prevcarry.angle, &carry.angle);
+    }
+}
+
+static short CarryPitch(double pitch)
+{
+    return CarryError(pitch, &prevcarry.pitch, &carry.pitch);
+}
+
+static int CarryMouseVert(double vert)
+{
+    return CarryError(vert, &prevcarry.vert, &carry.vert);
+}
+
+static int CarryMouseSide(double side)
+{
+    const double desired = side + prevcarry.side;
+    const int actual = lround(side * 0.5) * 2; // Even values only.
+    carry.side = desired - actual;
+    return actual;
+}
+
+static double CalcMouseAngle(int mousex)
+{
+    if (!mouseSensitivity)
+        return 0.0;
+
+    return (I_AccelerateMouse(mousex) * (mouseSensitivity + 5) * 8 / 10);
+}
+
+static double CalcMouseSide(int mousex)
+{
+    if (!mouseSensitivity_x2)
+        return 0.0;
+
+    return (I_AccelerateMouse(mousex) * (mouseSensitivity_x2 + 5) * 2 / 10);
+}
+
+static double CalcMouseVert(int mousey)
+{
+    if (!mouseSensitivity_y)
+        return 0.0;
+
+    return (I_AccelerateMouseY(mousey) * (mouseSensitivity_y + 5) / 10);
+}
+
 //
 // G_BuildTiccmd
 // Builds a ticcmd from all of the available inputs
@@ -335,10 +440,19 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     boolean	bstrafe; 
     int		speed;
     int		tspeed; 
+    int		lspeed;
+    int		angle = 0; // [crispy]
+    short	mousex_angleturn; // [crispy]
     int		forward;
     int		side;
+    int		look;
+    player_t *const player = &players[consoleplayer];
+    static char playermessage[48];
 
-    memset(cmd, 0, sizeof(ticcmd_t));
+    // [crispy] For fast polling.
+    G_PrepTiccmd();
+    memcpy(cmd, &basecmd, sizeof(*cmd));
+    memset(&basecmd, 0, sizeof(ticcmd_t));
 
     cmd->consistancy = 
 	consistancy[consoleplayer][maketic%BACKUPTICS]; 
@@ -349,13 +463,13 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     // fraggle: support the old "joyb_speed = 31" hack which
     // allowed an autorun effect
 
-    speed = key_speed >= NUMKEYS
-         || joybspeed >= MAX_JOY_BUTTONS
-         || gamekeydown[key_speed] 
-         || joybuttons[joybspeed]
-         || mousebuttons[mousebspeed];
+    // [crispy] when "always run" is active,
+    // pressing the "run" key will result in walking
+    speed = (key_speed >= NUMKEYS
+         || joybspeed >= MAX_JOY_BUTTONS);
+    speed ^= speedkeydown();
  
-    forward = side = 0;
+    forward = side = look = 0;
     
     // use two stage accelerative turning
     // on the keyboard and joystick
@@ -374,63 +488,149 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     else 
 	tspeed = speed;
     
+    // [crispy] use two stage accelerative looking
+    if (gamekeydown[key_lookdown] || gamekeydown[key_lookup])
+    {
+        lookheld += ticdup;
+    }
+    else
+    {
+        lookheld = 0;
+    }
+    if (lookheld < SLOWTURNTICS)
+    {
+        lspeed = 1;
+    }
+    else
+    {
+        lspeed = 2;
+    }
+
+    // [crispy] add quick 180° reverse
+    if (gamekeydown[key_reverse] || mousebuttons[mousebreverse])
+    {
+        angle += ANG180 >> FRACBITS;
+        gamekeydown[key_reverse] = false;
+        mousebuttons[mousebreverse] = false;
+    }
+
+    // [crispy] toggle "always run"
+    if (gamekeydown[key_toggleautorun])
+    {
+        static int joybspeed_old = 2;
+
+        if (joybspeed >= MAX_JOY_BUTTONS)
+        {
+            joybspeed = joybspeed_old;
+        }
+        else
+        {
+            joybspeed_old = joybspeed;
+            joybspeed = MAX_JOY_BUTTONS;
+        }
+
+        M_snprintf(playermessage, sizeof(playermessage), "ALWAYS RUN %s%s",
+            crstr[CR_GREEN],
+            (joybspeed >= MAX_JOY_BUTTONS) ? "ON" : "OFF");
+        player->message = playermessage;
+        S_StartSoundOptional(NULL, sfx_mnusli, sfx_swtchn); // [NS] Optional menu sounds.
+
+        gamekeydown[key_toggleautorun] = false;
+    }
+
+    // [crispy] Toggle vertical mouse movement
+    if (gamekeydown[key_togglenovert])
+    {
+        novert = !novert;
+
+        M_snprintf(playermessage, sizeof(playermessage),
+            "vertical mouse movement %s%s",
+            crstr[CR_GREEN],
+            !novert ? "ON" : "OFF");
+        player->message = playermessage;
+        S_StartSoundOptional(NULL, sfx_mnusli, sfx_swtchn); // [NS] Optional menu sounds.
+
+        gamekeydown[key_togglenovert] = false;
+    }
+
+    // [crispy] extra high precision IDMYPOS variant, updates for 10 seconds
+    if (player->powers[pw_mapcoords])
+    {
+        M_snprintf(playermessage, sizeof(playermessage),
+            "X=%.10f Y=%.10f A=%d",
+            (double)player->mo->x/FRACUNIT,
+            (double)player->mo->y/FRACUNIT,
+            player->mo->angle >> 24);
+        player->message = playermessage;
+
+        player->powers[pw_mapcoords]--;
+
+        // [crispy] discard instead of going static
+        if (!player->powers[pw_mapcoords])
+        {
+            player->message = "";
+        }
+    }
+
     // let movement keys cancel each other out
     if (strafe) 
     { 
-	if (gamekeydown[key_right] || mousebuttons[mousebturnright])
-	{
-	    // fprintf(stderr, "strafe right\n");
-	    side += sidemove[speed]; 
-	}
-	if (gamekeydown[key_left] || mousebuttons[mousebturnleft])
-	{
-	    //	fprintf(stderr, "strafe left\n");
-	    side -= sidemove[speed]; 
-	}
-        if (use_analog && joyxmove)
+        if (!cmd->angleturn)
         {
-            joyxmove = joyxmove * joystick_move_sensitivity / 10;
-            joyxmove = (joyxmove > FRACUNIT) ? FRACUNIT : joyxmove;
-            joyxmove = (joyxmove < -FRACUNIT) ? -FRACUNIT : joyxmove;
-            side += FixedMul(sidemove[speed], joyxmove);
-        }
-        else if (joystick_move_sensitivity)
-        {
-            if (joyxmove > 0)
+            if (gamekeydown[key_right] || mousebuttons[mousebturnright])
+            {
+                // fprintf(stderr, "strafe right\n");
                 side += sidemove[speed];
-            if (joyxmove < 0)
+            }
+            if (gamekeydown[key_left] || mousebuttons[mousebturnleft])
+            {
+                //	fprintf(stderr, "strafe left\n");
                 side -= sidemove[speed];
+            }
+            if (use_analog && joyxmove)
+            {
+                joyxmove = joyxmove * joystick_move_sensitivity / 10;
+                joyxmove = BETWEEN(-FRACUNIT, FRACUNIT, joyxmove);
+                side += FixedMul(sidemove[speed], joyxmove);
+            }
+            else if (joystick_move_sensitivity)
+            {
+                if (joyxmove > 0)
+                    side += sidemove[speed];
+                if (joyxmove < 0)
+                    side -= sidemove[speed];
+            }
         }
     } 
     else 
     { 
 	if (gamekeydown[key_right] || mousebuttons[mousebturnright])
-	    cmd->angleturn -= angleturn[tspeed]; 
+	    angle -= angleturn[tspeed];
 	if (gamekeydown[key_left] || mousebuttons[mousebturnleft])
-	    cmd->angleturn += angleturn[tspeed]; 
+	    angle += angleturn[tspeed];
         if (use_analog && joyxmove)
         {
             // Cubic response curve allows for finer control when stick
             // deflection is small.
             joyxmove = FixedMul(FixedMul(joyxmove, joyxmove), joyxmove);
             joyxmove = joyxmove * joystick_turn_sensitivity / 10;
-            cmd->angleturn -= FixedMul(angleturn[1], joyxmove);
+            angle -= FixedMul(angleturn[1], joyxmove);
         }
         else if (joystick_turn_sensitivity)
         {
             if (joyxmove > 0)
-                cmd->angleturn -= angleturn[tspeed];
+                angle -= angleturn[tspeed];
             if (joyxmove < 0)
-                cmd->angleturn += angleturn[tspeed];
+                angle += angleturn[tspeed];
         }
     } 
  
-    if (gamekeydown[key_up]) 
+    if (gamekeydown[key_up] || gamekeydown[key_alt_up]) // [crispy] add key_alt_*
     {
 	// fprintf(stderr, "up\n");
 	forward += forwardmove[speed]; 
     }
-    if (gamekeydown[key_down]) 
+    if (gamekeydown[key_down] || gamekeydown[key_alt_down]) // [crispy] add key_alt_*
     {
 	// fprintf(stderr, "down\n");
 	forward -= forwardmove[speed]; 
@@ -439,8 +639,7 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     if (use_analog && joyymove)
     {
         joyymove = joyymove * joystick_move_sensitivity / 10;
-        joyymove = (joyymove > FRACUNIT) ? FRACUNIT : joyymove;
-        joyymove = (joyymove < -FRACUNIT) ? -FRACUNIT : joyymove;
+        joyymove = BETWEEN(-FRACUNIT, FRACUNIT, joyymove);
         forward -= FixedMul(forwardmove[speed], joyymove);
     }
     else if (joystick_move_sensitivity)
@@ -451,14 +650,14 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
             forward -= forwardmove[speed];
     }
 
-    if (gamekeydown[key_strafeleft]
+    if (gamekeydown[key_strafeleft] || gamekeydown[key_alt_strafeleft] // [crispy] add key_alt_*
      || joybuttons[joybstrafeleft]
      || mousebuttons[mousebstrafeleft])
     {
         side -= sidemove[speed];
     }
 
-    if (gamekeydown[key_straferight]
+    if (gamekeydown[key_straferight] || gamekeydown[key_alt_straferight] // [crispy] add key_alt_*
      || joybuttons[joybstraferight]
      || mousebuttons[mousebstraferight])
     {
@@ -468,8 +667,7 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     if (use_analog && joystrafemove)
     {
         joystrafemove = joystrafemove * joystick_move_sensitivity / 10;
-        joystrafemove = (joystrafemove > FRACUNIT) ? FRACUNIT : joystrafemove;
-        joystrafemove = (joystrafemove < -FRACUNIT) ? -FRACUNIT : joystrafemove;
+        joystrafemove = BETWEEN(-FRACUNIT, FRACUNIT, joystrafemove);
         side += FixedMul(sidemove[speed], joystrafemove);
     }
     else if (joystick_move_sensitivity)
@@ -478,6 +676,64 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
             side -= sidemove[speed];
         if (joystrafemove > 0)
             side += sidemove[speed];
+    }
+
+    // [crispy] look up/down/center keys
+    if (crispy->freelook)
+    {
+        static unsigned int kbdlookctrl = 0;
+
+        if (gamekeydown[key_lookup])
+        {
+            look = lspeed;
+            kbdlookctrl += ticdup;
+        }
+        else
+        if (gamekeydown[key_lookdown])
+        {
+            look = -lspeed;
+            kbdlookctrl += ticdup;
+        }
+        else
+        if (joylook && joystick_look_sensitivity)
+        {
+            if (use_analog)
+            {
+                joylook = joylook * joystick_look_sensitivity / 10;
+                joylook = BETWEEN(-FRACUNIT, FRACUNIT, joylook);
+                look = -FixedMul(2, joylook);
+            }
+            else
+            {
+                if (joylook < 0)
+                {
+                    look = lspeed;
+                }
+
+                if (joylook > 0)
+                {
+                    look = -lspeed;
+                }
+            }
+            kbdlookctrl += ticdup;
+        }
+        else
+        // [crispy] keyboard lookspring
+        if (gamekeydown[key_lookcenter] || (crispy->freelook == FREELOOK_SPRING && kbdlookctrl))
+        {
+            look = TOCENTER;
+            kbdlookctrl = 0;
+        }
+    }
+
+    // [crispy] jump keys
+    if (critical->jump)
+    {
+        if (gamekeydown[key_jump] || mousebuttons[mousebjump]
+            || joybuttons[joybjump])
+        {
+            cmd->arti |= AFLAG_JUMP;
+        }
     }
 
     // buttons
@@ -589,21 +845,62 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
         } 
     }
 
-    forward += mousey; 
+    // [crispy] mouse look
+    if ((crispy->freelook && mousebuttons[mousebmouselook]) ||
+         crispy->mouselook)
+    {
+        const double vert = CalcMouseVert(mousey);
+        cmd->lookdir += mouse_y_invert ? CarryPitch(-vert) : CarryPitch(vert);
+    }
+    else
+    if (!novert)
+    {
+    forward += CarryMouseVert(CalcMouseVert(mousey));
+    }
 
-    if (strafe) 
-	side += mousex*2; 
-    else 
-	cmd->angleturn -= mousex*0x8; 
+    // [crispy] single click on mouse look button centers view
+    if (crispy->freelook)
+    {
+        static unsigned int mbmlookctrl = 0;
 
-    if (mousex == 0)
+        // [crispy] single click view centering
+        if (mousebuttons[mousebmouselook]) // [crispy] clicked
+        {
+            mbmlookctrl += ticdup;
+        }
+        else
+        // [crispy] released
+        if (mbmlookctrl)
+        {
+            if (crispy->freelook == FREELOOK_SPRING || mbmlookctrl < SLOWTURNTICS) // [crispy] short click
+            {
+                look = TOCENTER;
+            }
+            mbmlookctrl = 0;
+        }
+    }
+
+    if (strafe && !cmd->angleturn)
+	side += CarryMouseSide(CalcMouseSide(mousex));
+
+    mousex_angleturn = cmd->angleturn;
+
+    if (mousex_angleturn == 0)
     {
         // No movement in the previous frame
 
         testcontrols_mousespeed = 0;
     }
     
-    mousex = mousey = 0; 
+    if (angle)
+    {
+        cmd->angleturn = CarryAngle(cmd->angleturn + angle);
+        localview.ticangleturn = crispy->fliplevels ?
+            (mousex_angleturn - cmd->angleturn) :
+            (cmd->angleturn - mousex_angleturn);
+    }
+
+    mousex = mousey = 0;
 	 
     if (forward > MAXPLMOVE) 
 	forward = MAXPLMOVE; 
@@ -616,12 +913,32 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
  
     cmd->forwardmove += forward; 
     cmd->sidemove += side;
+
+    // [crispy]
+    localview.angle = 0;
+    localview.rawangle = 0.0;
+    prevcarry = carry;
+
+    // [crispy] lookdir delta is stored in the lower 4 bits of the lookfly variable
+    if (player->playerstate == PST_LIVE)
+    {
+        if (look < 0)
+        {
+            look += 16;
+        }
+        cmd->lookfly = look;
+    }
     
     // special buttons
-    if (sendpause) 
+    // [crispy] suppress pause when a new game is started
+    if (sendpause && gameaction != ga_newgame) 
     { 
 	sendpause = false; 
+	// [crispy] ignore un-pausing in menus during demo recording
+	if (!(menuactive && demorecording && paused) && gameaction != ga_loadgame)
+	{
 	cmd->buttons = BT_SPECIAL | BTS_PAUSE; 
+	}
     } 
  
     if (sendsave) 
@@ -630,24 +947,37 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
 	cmd->buttons = BT_SPECIAL | BTS_SAVEGAME | (savegameslot<<BTS_SAVESHIFT); 
     } 
 
+    if (crispy->fliplevels)
+    {
+	mousex_angleturn = -mousex_angleturn;
+	cmd->angleturn = -cmd->angleturn;
+	cmd->sidemove = -cmd->sidemove;
+    }
+
     // low-res turning
 
     if (lowres_turn)
     {
-        static signed short carry = 0;
         signed short desired_angleturn;
 
-        desired_angleturn = cmd->angleturn + carry;
+        desired_angleturn = cmd->angleturn;
 
         // round angleturn to the nearest 256 unit boundary
         // for recording demos with single byte values for turn
 
         cmd->angleturn = (desired_angleturn + 128) & 0xff00;
 
+        if (angle)
+        {
+            localview.ticangleturn = cmd->angleturn - mousex_angleturn;
+        }
+
         // Carry forward the error from the reduced resolution to the
         // next tic, so that successive small movements can accumulate.
 
-        carry = desired_angleturn - cmd->angleturn;
+        prevcarry.angle += crispy->fliplevels ?
+                            cmd->angleturn - desired_angleturn :
+                            desired_angleturn - cmd->angleturn;
     }
 } 
  
@@ -659,6 +989,36 @@ void G_DoLoadLevel (void)
 { 
     int             i; 
 
+    // [crispy] NRFTL / The Master Levels
+    if (crispy->havenerve || crispy->havemaster)
+    {
+        if (crispy->havemaster && gameepisode == 3)
+        {
+            gamemission = pack_master;
+        }
+        else
+        if (crispy->havenerve && gameepisode == 2)
+        {
+            gamemission = pack_nerve;
+        }
+        else
+        {
+            gamemission = doom2;
+        }
+    }
+    else
+    {
+        if (gamemission == pack_master)
+        {
+            gameepisode = 3;
+        }
+        else
+        if (gamemission == pack_nerve)
+        {
+            gameepisode = 2;
+        }
+    }
+
     // Set the sky map.
     // First thing, we have a dummy sky texture name,
     //  a flat. The data is in the WAD only because
@@ -669,28 +1029,67 @@ void G_DoLoadLevel (void)
 
     // The "Sky never changes in Doom II" bug was fixed in
     // the id Anthology version of doom2.exe for Final Doom.
+    // [crispy] correct "Sky never changes in Doom II" bug
     if ((gamemode == commercial)
-     && (gameversion == exe_final2 || gameversion == exe_chex))
+     && (gameversion == exe_final2 || gameversion == exe_chex || true))
     {
         const char *skytexturename;
 
-        if (gamemap < 12)
+        // nerve skies
+        if (gamemap < 12 && (gameepisode == 2 || gamemission == pack_nerve))
         {
-            skytexturename = "SKY1";
+            if (gamemap >= 4 && gamemap <= 8)
+                skytexturename = "SKY3";
+            else
+                skytexturename = "SKY1";
         }
-        else if (gamemap < 21)
+        // masterlevel skies
+        else if (gamemap < 21 && (gameepisode == 3 || gamemission == pack_master))
         {
-            skytexturename = "SKY2";
+            if (D_CheckMasterlevelKex())
+            {
+                // masterlevels kex skies
+                if (gamemap == 10)
+                    skytexturename = "SKY3";
+                else
+                if (gamemap <= 9)
+                    skytexturename = "SKYM1";
+                else
+                if (gamemap >= 16)
+                    skytexturename = "SKYM3";
+                else
+                    skytexturename = "SKYM2";
+            }
+            else
+            {
+                // masterlevels psn/unity skies
+                if (gamemap < 12 || gamemap == 14 || gamemap == 15)
+                    skytexturename = "SKY1";
+                else
+                if (gamemap >= 19)
+                    skytexturename = "SKY3";
+                else
+                    skytexturename = "SKY2";
+            }
         }
+        // doom2 skies
         else
         {
-            skytexturename = "SKY3";
+            if (gamemap < 12)
+                skytexturename = "SKY1";
+            else
+            if (gamemap < 21)
+                skytexturename = "SKY2";
+            else
+                skytexturename = "SKY3";
         }
 
         skytexturename = DEH_String(skytexturename);
 
         skytexture = R_TextureNumForName(skytexturename);
     }
+    // [crispy] sky texture scales
+    R_InitSkyMap();
 
     levelstarttic = gametic;        // for time calculation
     
@@ -707,6 +1106,41 @@ void G_DoLoadLevel (void)
 	memset (players[i].frags,0,sizeof(players[i].frags)); 
     } 
 		 
+    // [crispy] update the "singleplayer" variable
+    CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
+
+    // [crispy] double ammo
+    if (crispy->moreammo && !crispy->singleplayer)
+    {
+        const char message[] = "The -doubleammo option is not supported"
+                               " for demos and\n"
+                               " network play.";
+        if (!demo_p) demorecording = false;
+        I_Error(message);
+    }
+
+    // [crispy] pistol start
+    if (crispy->pistolstart)
+    {
+        if (crispy->singleplayer)
+        {
+            G_PlayerReborn(0);
+        }
+        else if ((demoplayback || netdemo) && !singledemo)
+        {
+            // no-op - silently ignore pistolstart when playing demo from the
+            // demo reel
+        }
+        else
+        {
+            const char message[] = "The -pistolstart option is not supported"
+                                   " for demos and\n"
+                                   " network play.";
+            if (!demo_p) demorecording = false;
+            I_Error(message);
+        }
+    }
+
     P_SetupLevel (gameepisode, gamemap, 0, gameskill);    
     displayplayer = consoleplayer;		// view the guy you are playing    
     gameaction = ga_nothing; 
@@ -715,11 +1149,21 @@ void G_DoLoadLevel (void)
     // clear cmd building stuff
 
     memset (gamekeydown, 0, sizeof(gamekeydown));
-    joyxmove = joyymove = joystrafemove = 0;
+    joyxmove = joyymove = joystrafemove = joylook = 0;
     mousex = mousey = 0;
+    memset(&localview, 0, sizeof(localview)); // [crispy]
+    memset(&carry, 0, sizeof(carry)); // [crispy]
+    memset(&prevcarry, 0, sizeof(prevcarry)); // [crispy]
+    memset(&basecmd, 0, sizeof(basecmd)); // [crispy]
     sendpause = sendsave = paused = false;
     memset(mousearray, 0, sizeof(mousearray));
     memset(joyarray, 0, sizeof(joyarray));
+    R_SetGoobers(false);
+
+    // [crispy] jff 4/26/98 wake up the status bar in case were coming out of a DM demo
+    // [crispy] killough 5/13/98: in case netdemo has consoleplayer other than green
+    ST_Start();
+    HU_Start();
 
     if (testcontrols)
     {
@@ -787,6 +1231,28 @@ static void SetMouseButtons(unsigned int buttons_mask)
 // 
 boolean G_Responder (event_t* ev) 
 { 
+    // [crispy] demo pause (from prboom-plus)
+    if (gameaction == ga_nothing && 
+        (demoplayback || gamestate == GS_DEMOSCREEN))
+    {
+        if (ev->type == ev_keydown && ev->data1 == key_pause)
+        {
+            if (paused ^= 2)
+                S_PauseSound();
+            else
+                S_ResumeSound();
+            return true;
+        }
+    }
+
+    // [crispy] demo fast-forward
+    if (ev->type == ev_keydown && ev->data1 == key_demospeed && 
+        (demoplayback || gamestate == GS_DEMOSCREEN))
+    {
+        singletics = !singletics;
+        return true;
+    }
+ 
     // allow spy mode changes even during the demo
     if (gamestate == GS_LEVEL && ev->type == ev_keydown 
      && ev->data1 == key_spy && (singledemo || !deathmatch) )
@@ -798,6 +1264,13 @@ boolean G_Responder (event_t* ev)
 	    if (displayplayer == MAXPLAYERS) 
 		displayplayer = 0; 
 	} while (!playeringame[displayplayer] && displayplayer != consoleplayer); 
+	// [crispy] killough 3/7/98: switch status bar views too
+	ST_Start();
+	HU_Start();
+	S_UpdateSounds(players[displayplayer].mo);
+	// [crispy] re-init automap variables for correct player arrow angle
+	if (automapactive)
+	AM_initVariables();
 	return true; 
     }
     
@@ -810,6 +1283,9 @@ boolean G_Responder (event_t* ev)
 	    (ev->type == ev_mouse && ev->data1) || 
 	    (ev->type == ev_joystick && ev->data1) ) 
 	{ 
+	    // [crispy] play a sound if the menu is activated with a different key than ESC
+	    if (!menuactive && crispy->soundfix)
+		S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
 	    M_StartControlPanel (); 
 	    joywait = I_GetTime() + 5;
 	    return true; 
@@ -883,8 +1359,8 @@ boolean G_Responder (event_t* ev)
 		 
       case ev_mouse: 
         SetMouseButtons(ev->data1);
-	mousex = ev->data2*(mouseSensitivity+5)/10; 
-	mousey = ev->data3*(mouseSensitivity+5)/10; 
+        mousex += ev->data2;
+        mousey += ev->data3;
 	return true;    // eat events 
  
       case ev_joystick: 
@@ -892,6 +1368,7 @@ boolean G_Responder (event_t* ev)
 	joyxmove = ev->data2; 
 	joyymove = ev->data3; 
         joystrafemove = ev->data4;
+        joylook = ev->data5;
 	return true;    // eat events 
  
       default: 
@@ -901,8 +1378,64 @@ boolean G_Responder (event_t* ev)
     return false; 
 } 
  
+// [crispy] For fast polling.
+void G_FastResponder (void)
+{
+    if (newfastmouse)
+    {
+        mousex += fastmouse.data2;
+        mousey += fastmouse.data3;
+
+        newfastmouse = false;
+    }
+}
  
+// [crispy]
+void G_PrepTiccmd (void)
+{
+    const boolean strafe = gamekeydown[key_strafe] ||
+        mousebuttons[mousebstrafe] || joybuttons[joybstrafe];
+
+    if (mousex && !strafe)
+    {
+        localview.rawangle -= CalcMouseAngle(mousex);
+        basecmd.angleturn = CarryAngle(localview.rawangle);
+        localview.angle = crispy->fliplevels ?
+            -(basecmd.angleturn << 16) : (basecmd.angleturn << 16);
+        mousex = 0;
+    }
+
+    if (mousey && crispy->mouselook)
+    {
+        const double vert = CalcMouseVert(mousey);
+        basecmd.lookdir += mouse_y_invert ?
+                            CarryPitch(-vert): CarryPitch(vert);
+        mousey = 0;
+    }
+}
+
+// [crispy] re-read game parameters from command line
+static void G_ReadGameParms (void)
+{
+    respawnparm = M_CheckParm ("-respawn");
+    fastparm = M_CheckParm ("-fast");
+    nomonsters = M_CheckParm ("-nomonsters");
+}
  
+// [crispy] take a screenshot after rendering the next frame
+static void G_CrispyScreenShot()
+{
+    // [crispy] increase screenshot filename limit
+    V_ScreenShot("DOOM%04i.%s");
+    if (gamestate == GS_LEVEL)
+        players[consoleplayer].message = DEH_String("screen shot");
+    if (crispy->screenshot == 2)
+    {
+        R_SetViewSize(BETWEEN(3, 11, screenblocks), detailLevel);
+    }
+    crispy->screenshot = 0;
+}
+
 //
 // G_Ticker
 // Make ticcmd_ts for the players.
@@ -927,9 +1460,13 @@ void G_Ticker (void)
 	    G_DoLoadLevel (); 
 	    break; 
 	  case ga_newgame: 
+	    // [crispy] re-read game parameters from command line
+	    G_ReadGameParms();
 	    G_DoNewGame (); 
 	    break; 
 	  case ga_loadgame: 
+	    // [crispy] re-read game parameters from command line
+	    G_ReadGameParms();
 	    G_DoLoadGame (); 
 	    break; 
 	  case ga_savegame: 
@@ -948,8 +1485,17 @@ void G_Ticker (void)
 	    G_DoWorldDone (); 
 	    break; 
 	  case ga_screenshot: 
-	    V_ScreenShot("DOOM%02i.%s"); 
-            players[consoleplayer].message = DEH_String("screen shot");
+	    // [crispy] redraw view without weapons and HUD
+        if (gamestate == GS_LEVEL)
+        {
+            if (crispy->screenshot == 2 && (!automapactive || crispy->automapoverlay))
+            {
+                R_SetViewSize(11, detailLevel);
+                R_ExecuteSetViewSize();
+            }
+        }
+        // [crispy] screenshot always after drawing is done
+        crispy->post_rendering_hook = G_CrispyScreenShot;
 	    gameaction = ga_nothing; 
 	    break; 
 	  case ga_nothing: 
@@ -957,6 +1503,13 @@ void G_Ticker (void)
 	} 
     }
     
+    // [crispy] demo sync of revenant tracers and RNG (from prboom-plus)
+    if (paused & 2 || (!demoplayback && menuactive && !netgame))
+    {
+        demostarttic++;
+    }
+    else
+    {     
     // get commands, check consistancy,
     // and build new consistancy check
     buf = (gametic/ticdup)%BACKUPTICS; 
@@ -971,7 +1524,8 @@ void G_Ticker (void)
 
 	    if (demoplayback) 
 		G_ReadDemoTiccmd (cmd); 
-	    if (demorecording) 
+	    // [crispy] do not record tics while still playing back in demo continue mode
+	    if (demorecording && !demoplayback)
 		G_WriteDemoTiccmd (cmd);
 	    
 	    // check for turbo cheats
@@ -1014,6 +1568,12 @@ void G_Ticker (void)
 	}
     }
     
+    // [crispy] increase demo tics counter
+    if (demoplayback || demorecording)
+    {
+	    defdemotics++;
+    }
+
     // check for special buttons
     for (i=0 ; i<MAXPLAYERS ; i++)
     {
@@ -1028,10 +1588,15 @@ void G_Ticker (void)
 		    if (paused) 
 			S_PauseSound (); 
 		    else 
+		    // [crispy] Fixed bug when music was hearable with zero volume
+		    if (musicVolume)
 			S_ResumeSound (); 
 		    break; 
 					 
 		  case BTS_SAVEGAME: 
+		    // [crispy] never override savegames by demo playback
+		    if (demoplayback)
+			break;
 		    if (!savedescription[0]) 
                     {
                         M_StringCopy(savedescription, "NET GAME",
@@ -1041,10 +1606,15 @@ void G_Ticker (void)
 		    savegameslot =  
 			(players[i].cmd.buttons & BTS_SAVEMASK)>>BTS_SAVESHIFT; 
 		    gameaction = ga_savegame; 
+		    // [crispy] un-pause immediately after saving
+		    // (impossible to send save and pause specials within the same tic)
+		    if (demorecording && paused)
+			sendpause = true;
 		    break; 
 		} 
 	    } 
 	}
+    }
     }
 
     // Have we just finished displaying an intermission screen?
@@ -1055,6 +1625,15 @@ void G_Ticker (void)
     }
 
     oldgamestate = gamestate;
+    oldleveltime = leveltime;
+
+    // [crispy] no pause at intermission screen during demo playback 
+    // to avoid desyncs (from prboom-plus)
+    if ((paused & 2 || (!demoplayback && menuactive && !netgame)) 
+        && gamestate != GS_LEVEL)
+    {
+    return;
+    }
     
     // do main actions
     switch (gamestate) 
@@ -1111,11 +1690,18 @@ void G_PlayerFinishLevel (int player)
 	 
     memset (p->powers, 0, sizeof (p->powers)); 
     memset (p->cards, 0, sizeof (p->cards)); 
+    memset (p->tryopen, 0, sizeof (p->tryopen)); // [crispy] blinking key or skull in the status bar
     p->mo->flags &= ~MF_SHADOW;		// cancel invisibility 
     p->extralight = 0;			// cancel gun flashes 
     p->fixedcolormap = 0;		// cancel ir gogles 
     p->damagecount = 0;			// no palette changes 
     p->bonuscount = 0; 
+    // [crispy] reset additional player properties
+    p->lookdir = p->oldlookdir =
+    p->centering =
+    p->jumpTics =
+    p->recoilpitch = p->oldrecoilpitch =
+    p->btuse = p->btuse_tics = 0;
 } 
  
 
@@ -1149,6 +1735,8 @@ void G_PlayerReborn (int player)
     p->usedown = p->attackdown = true;	// don't do anything immediately 
     p->playerstate = PST_LIVE;       
     p->health = deh_initial_health;     // Use dehacked value
+    // [crispy] negative player health
+    p->neghealth = p->health;
     p->readyweapon = p->pendingweapon = wp_pistol; 
     p->weaponowned[wp_fist] = true; 
     p->weaponowned[wp_pistol] = true; 
@@ -1301,6 +1889,13 @@ void G_DeathMatchSpawnPlayer (int playernum)
     P_SpawnPlayer (&playerstarts[playernum]); 
 } 
 
+// [crispy] clear the "savename" variable,
+// i.e. restart level from scratch upon resurrection
+static inline void G_ClearSavename ()
+{
+    M_StringCopy(savename, "", sizeof(savename));
+}
+
 //
 // G_DoReborn 
 // 
@@ -1310,8 +1905,17 @@ void G_DoReborn (int playernum)
 	 
     if (!netgame)
     {
+	// [crispy] if the player dies and the game has been loaded or saved
+	// in the mean time, reload that savegame instead of restarting the level
+	// when "Run" is pressed upon resurrection
+	if (crispy->singleplayer && *savename && speedkeydown())
+	gameaction = ga_loadgame;
+	else
+	{
 	// reload the level from scratch
 	gameaction = ga_loadlevel;  
+	G_ClearSavename();
+	}
     }
     else 
     {
@@ -1358,12 +1962,18 @@ void G_ScreenShot (void)
 
 
 // DOOM Par Times
-static const int pars[4][10] =
+static const int pars[7][10] =
 { 
     {0}, 
     {0,30,75,120,90,165,180,180,30,165}, 
     {0,90,90,90,120,90,360,240,30,170}, 
     {0,90,45,90,150,90,90,165,30,135} 
+    // [crispy] Episode 4 par times from the BFG Edition
+   ,{0,165,255,135,150,180,390,135,360,180}
+    // [crispy] Episode 5 par times from Sigil v1.21
+   ,{0,90,150,360,420,780,420,780,300,660}
+    // [crispy] Episode 6 par times from Sigil II v1.0
+   ,{0,480,300,240,420,510,840,960,390,450}
 }; 
 
 // DOOM II Par Times
@@ -1381,6 +1991,11 @@ static const int chexpars[6] =
     0,120,360,480,200,360
 }; 
  
+// [crispy] No Rest For The Living par times from the BFG Edition
+static const int npars[9] =
+{
+    75,105,120,105,210,105,165,105,135
+};
 
 //
 // G_DoCompleted 
@@ -1390,6 +2005,7 @@ boolean		secretexit;
 void G_ExitLevel (void) 
 { 
     secretexit = false; 
+    G_ClearSavename();
     gameaction = ga_completed; 
 } 
 
@@ -1402,12 +2018,112 @@ void G_SecretExitLevel (void)
 	secretexit = false;
     else
 	secretexit = true; 
+    G_ClearSavename();
     gameaction = ga_completed; 
 } 
+
+// [crispy] format time for level statistics
+#define TIMESTRSIZE 16
+static void G_FormatLevelStatTime(char *str, int tics)
+{
+    int exitHours, exitMinutes;
+    float exitTime, exitSeconds;
+
+    exitTime = (float) tics / 35;
+    exitHours = exitTime / 3600;
+    exitTime -= exitHours * 3600;
+    exitMinutes = exitTime / 60;
+    exitTime -= exitMinutes * 60;
+    exitSeconds = exitTime;
+
+    if (exitHours)
+    {
+        M_snprintf(str, TIMESTRSIZE, "%d:%02d:%05.2f",
+                    exitHours, exitMinutes, exitSeconds);
+    }
+    else
+    {
+        M_snprintf(str, TIMESTRSIZE, "%01d:%05.2f", exitMinutes, exitSeconds);
+    }
+}
+
+// [crispy] Write level statistics upon exit
+static void G_WriteLevelStat(void)
+{
+    FILE *fstream;
+
+    int i, playerKills = 0, playerItems = 0, playerSecrets = 0;
+
+    char levelString[8];
+    char levelTimeString[TIMESTRSIZE];
+    char totalTimeString[TIMESTRSIZE];
+    char *decimal;
+
+    static boolean firsttime = true;
+
+    if (firsttime)
+    {
+        firsttime = false;
+        fstream = M_fopen("levelstat.txt", "w");
+    }
+    else
+    {
+        fstream = M_fopen("levelstat.txt", "a");
+    }
+
+    if (fstream == NULL)
+    {
+        fprintf(stderr, "G_WriteLevelStat: Unable to open levelstat.txt for writing!\n");
+        return;
+    }
+    
+    if (gamemode == commercial)
+    {
+        M_snprintf(levelString, sizeof(levelString), "MAP%02d", gamemap);
+    }
+    else
+    {
+        M_snprintf(levelString, sizeof(levelString), "E%dM%d",
+                    gameepisode, gamemap);
+    }
+
+    G_FormatLevelStatTime(levelTimeString, leveltime);
+    G_FormatLevelStatTime(totalTimeString, totalleveltimes + leveltime);
+
+    // Total time ignores centiseconds
+    decimal = strchr(totalTimeString, '.');
+    if (decimal != NULL)
+    {
+        *decimal = '\0';
+    }
+
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        if (playeringame[i])
+        {
+            playerKills += players[i].killcount;
+            playerItems += players[i].itemcount;
+            playerSecrets += players[i].secretcount;
+        }
+    }
+
+    fprintf(fstream, "%s%s - %s (%s)  K: %d/%d  I: %d/%d  S: %d/%d\n",
+            levelString, (secretexit ? "s" : ""),
+            levelTimeString, totalTimeString, playerKills, totalkills, 
+            playerItems, totalitems, playerSecrets, totalsecret);
+
+    fclose(fstream);
+}
  
 void G_DoCompleted (void) 
 { 
     int             i; 
+
+    // [crispy] Write level statistics upon exit
+    if (M_ParmExists("-levelstat"))
+    {
+        G_WriteLevelStat();
+    }
 	 
     gameaction = ga_nothing; 
  
@@ -1424,19 +2140,25 @@ void G_DoCompleted (void)
 
         if (gameversion == exe_chex)
         {
+            // [crispy] display tally screen after Chex Quest E1M5
+            /*
             if (gamemap == 5)
             {
                 gameaction = ga_victory;
                 return;
             }
+            */
         }
         else
         {
             switch(gamemap)
             {
+            // [crispy] display tally screen after ExM8
+            /*
               case 8:
                 gameaction = ga_victory;
                 return;
+            */
               case 9: 
                 for (i=0 ; i<MAXPLAYERS ; i++) 
                     players[i].didsecret = true; 
@@ -1445,6 +2167,8 @@ void G_DoCompleted (void)
         }
     }
 
+// [crispy] disable redundant code
+/*
 //#if 0  Hmmm - why?
     if ( (gamemap == 8)
 	 && (gamemode != commercial) ) 
@@ -1462,6 +2186,7 @@ void G_DoCompleted (void)
 	    players[i].didsecret = true; 
     } 
 //#endif
+*/
     
 	 
     wminfo.didsecret = players[consoleplayer].didsecret; 
@@ -1469,15 +2194,51 @@ void G_DoCompleted (void)
     wminfo.last = gamemap -1;
     
     // wminfo.next is 0 biased, unlike gamemap
+    if ( gamemission == pack_nerve && gamemap <= 9 )
+    {
+	if (secretexit)
+	    switch(gamemap)
+	    {
+	      case  4: wminfo.next = 8; break;
+	    }
+	else
+	    switch(gamemap)
+	    {
+	      case  9: wminfo.next = 4; break;
+	      default: wminfo.next = gamemap;
+	    }
+    }
+    else
+    if ( gamemission == pack_master && gamemap <= 21 )
+    {
+        wminfo.next = gamemap;
+        // [crispy] kex masterlevel secret detour?
+        if (D_CheckMasterlevelKex())
+        {
+            // [crispy] bad dream secret exit in TEETH
+            if (gamemap == 18 && secretexit)
+                wminfo.next = 20;
+            // [crispy] bloodsea keep after bad dream secret
+            else if (gamemap == 21)
+                wminfo.next = 18;
+        }
+    }
+    else
     if ( gamemode == commercial)
     {
 	if (secretexit)
+	    if (gamemap == 2 && critical->havemap33)
+	      wminfo.next = 32;
+	    else
 	    switch(gamemap)
 	    {
 	      case 15: wminfo.next = 30; break;
 	      case 31: wminfo.next = 31; break;
 	    }
 	else
+	    if (gamemap == 33 && critical->havemap33)
+	      wminfo.next = 2;
+	    else
 	    switch(gamemap)
 	    {
 	      case 31:
@@ -1488,19 +2249,26 @@ void G_DoCompleted (void)
     else
     {
 	if (secretexit) 
+	{
+	    if (critical->havee1m10 && gameepisode == 1 && gamemap == 1)
+	    wminfo.next = 9; // [crispy] go to secret level E1M10 "Sewers"
+	    else
 	    wminfo.next = 8; 	// go to secret level 
+	}
 	else if (gamemap == 9) 
 	{
 	    // returning from secret level 
 	    switch (gameepisode) 
 	    { 
 	      case 1: 
+	      case 6:
 		wminfo.next = 3; 
 		break; 
 	      case 2: 
 		wminfo.next = 5; 
 		break; 
 	      case 3: 
+	      case 5: // [crispy] Sigil
 		wminfo.next = 6; 
 		break; 
 	      case 4:
@@ -1508,6 +2276,9 @@ void G_DoCompleted (void)
 		break;
 	    }                
 	} 
+	else
+	if (critical->havee1m10 && gameepisode == 1 && gamemap == 10)
+	    wminfo.next = 1; // [crispy] returning from secret level E1M10 "Sewers"
 	else 
 	    wminfo.next = gamemap;          // go to next level 
     }
@@ -1531,6 +2302,16 @@ void G_DoCompleted (void)
 
             wminfo.partime = TICRATE*cpars32;
         }
+        // [crispy] support [PARS] sections in BEX files
+        else if (bex_cpars[gamemap-1])
+        {
+            wminfo.partime = TICRATE*bex_cpars[gamemap-1];
+        }
+        // [crispy] par times for NRFTL
+        else if (gamemission == pack_nerve)
+        {
+            wminfo.partime = TICRATE*npars[gamemap-1];
+        }
         else
         {
             wminfo.partime = TICRATE*cpars[gamemap-1];
@@ -1538,8 +2319,20 @@ void G_DoCompleted (void)
     }
     // Doom episode 4 doesn't have a par time, so this
     // overflows into the cpars array.
-    else if (gameepisode < 4)
+    else if (gameepisode < 4 ||
+        // [crispy] single player par times for episode 4
+        (gameepisode == 4 && crispy->singleplayer) ||
+        // [crispy] par times for Sigil
+        gameepisode == 5 ||
+        // [crispy] par times for Sigil II
+        gameepisode == 6)
     {
+        // [crispy] support [PARS] sections in BEX files
+        if (bex_pars[gameepisode][gamemap])
+        {
+            wminfo.partime = TICRATE*bex_pars[gameepisode][gamemap];
+        }
+        else
         if (gameversion == exe_chex && gameepisode == 1 && gamemap < 6)
         {
             wminfo.partime = TICRATE*chexpars[gamemap];
@@ -1567,11 +2360,22 @@ void G_DoCompleted (void)
 		, sizeof(wminfo.plyr[i].frags)); 
     } 
  
+    // [crispy] CPhipps - total time for all completed levels
+    // cph - modified so that only whole seconds are added to the totalleveltimes
+    // value; so our total is compatible with the "naive" total of just adding
+    // the times in seconds shown for each level. Also means our total time
+    // will agree with Compet-n.
+    wminfo.totaltimes = (totalleveltimes += (leveltime - leveltime % TICRATE));
+
     gamestate = GS_INTERMISSION; 
     viewactive = false; 
     automapactive = false; 
 
+    // [crispy] no statdump output for ExM8
+    if (gamemode == commercial || gamemap != 8)
+    {
     StatCopy(&wminfo);
+    }
  
     WI_Start (&wminfo); 
 } 
@@ -1585,8 +2389,42 @@ void G_WorldDone (void)
     gameaction = ga_worlddone; 
 
     if (secretexit) 
+      // [crispy] special-casing for E1M10 "Sewers" support
+      // i.e. avoid drawing the splat for E1M9 already
+      if (!crispy->havee1m10 || gameepisode != 1 || gamemap != 1)
 	players[consoleplayer].didsecret = true; 
 
+    if ( gamemission == pack_nerve )
+    {
+	switch (gamemap)
+	{
+	  case 8:
+	    F_StartFinale ();
+	    break;
+	}
+    }
+    else
+    if ( gamemission == pack_master )
+    {
+    if (D_CheckMasterlevelKex())
+    {
+        if (gamemap == 20)
+        F_StartFinale ();
+    }
+    else
+    {
+	switch (gamemap)
+	{
+	  case 20:
+	    if (secretexit)
+		break;
+	  case 21:
+	    F_StartFinale ();
+	    break;
+	}      
+    }
+    }
+    else
     if ( gamemode == commercial )
     {
 	switch (gamemap)
@@ -1602,6 +2440,12 @@ void G_WorldDone (void)
 	    F_StartFinale ();
 	    break;
 	}
+    }
+    // [crispy] display tally screen after ExM8
+    else
+    if ( gamemap == 8 || (gameversion == exe_chex && gamemap == 5) )
+    {
+	gameaction = ga_victory;
     }
 } 
  
@@ -1621,7 +2465,6 @@ void G_DoWorldDone (void)
 // Can be called by the startup code or the menu task. 
 //
 
-char	savename[256];
 
 void G_LoadGame (char* name) 
 { 
@@ -1629,10 +2472,19 @@ void G_LoadGame (char* name)
     gameaction = ga_loadgame; 
 } 
 
+int savedleveltime = 0; // [crispy] moved here for level time logging
 void G_DoLoadGame (void) 
 { 
-    int savedleveltime;
 	 
+    // [crispy] loaded game must always be single player.
+    // Needed for ability to use a further game loading, as well as
+    // cheat codes and other single player only specifics.
+    if (startloadgame == -1)
+    {
+	netdemo = false;
+	netgame = false;
+	deathmatch = false;
+    }
     gameaction = ga_nothing; 
 	 
     save_stream = M_fopen(savename, "rb");
@@ -1642,10 +2494,38 @@ void G_DoLoadGame (void)
         I_Error("Could not load savegame %s", savename);
     }
 
+    // [crispy] read extended savegame data,
+    //          first pass: read "savewadfilename"
+    P_ReadExtendedSaveGameData(0);
+
+    // [crispy] check if WAD file is valid to restore saved map
+    if (savewadfilename)
+    {
+        // [crispy] strings are not equal
+        if (!savemaplumpinfo ||
+            // [crispy] case-insensitive, so "doom.wad" matches "DOOM.WAD"
+            strcasecmp(savewadfilename, W_WadNameForLump(savemaplumpinfo)))
+        {
+            M_ForceLoadGame();
+            fclose(save_stream);
+            return;
+        }
+        else
+        // [crispy] strings are equal, but not identical
+        if (savewadfilename != W_WadNameForLump(savemaplumpinfo))
+        {
+            free(savewadfilename);
+        }
+    }
+    savewadfilename = NULL;
+
     savegame_error = false;
 
     if (!P_ReadSaveGameHeader())
     {
+        // [crispy] indicate game version mismatch
+        extern void M_LoadGameVerMismatch ();
+        M_LoadGameVerMismatch();
         fclose(save_stream);
         return;
     }
@@ -1656,15 +2536,20 @@ void G_DoLoadGame (void)
     G_InitNew (gameskill, gameepisode, gamemap); 
  
     leveltime = savedleveltime;
+    savedleveltime = 0;
 
     // dearchive all the modifications
     P_UnArchivePlayers (); 
     P_UnArchiveWorld (); 
     P_UnArchiveThinkers (); 
     P_UnArchiveSpecials (); 
+    P_RestoreTargets (); // [crispy] restore mobj->target and mobj->tracer pointers
  
     if (!P_ReadSaveGameEOF())
 	I_Error ("Bad savegame");
+
+    // [crispy] read more extended savegame data
+    P_ReadExtendedSaveGameData(1);
 
     fclose(save_stream);
     
@@ -1673,6 +2558,15 @@ void G_DoLoadGame (void)
     
     // draw the pattern into the back screen
     R_FillBackScreen ();   
+
+    // [crispy] if the player is dead in this savegame,
+    // do not consider it for reload
+    if (players[consoleplayer].health <= 0)
+	G_ClearSavename();
+
+    // [crisy] once loaded from the command line,
+    // the next savegame will be loaded from the menu
+    startloadgame = -1;
 } 
  
 
@@ -1724,13 +2618,29 @@ void G_DoSaveGame (void)
 
     P_WriteSaveGameHeader(savedescription);
 
+    // [crispy] some logging when saving
+    {
+	const int ltime = leveltime / TICRATE,
+	          ttime = (totalleveltimes + leveltime) / TICRATE;
+	extern const char *skilltable[];
+
+	fprintf(stderr, "G_DoSaveGame: Episode %d, Map %d, %s, Time %d:%02d:%02d, Total %d:%02d:%02d.\n",
+	        gameepisode, gamemap, skilltable[BETWEEN(0,5,(int) gameskill+1)],
+	        ltime/3600, (ltime%3600)/60, ltime%60,
+	        ttime/3600, (ttime%3600)/60, ttime%60);
+    }
+
     P_ArchivePlayers ();
     P_ArchiveWorld ();
     P_ArchiveThinkers ();
     P_ArchiveSpecials ();
 
     P_WriteSaveGameEOF();
+    // [crispy] write extended savegame data
+    P_WriteExtendedSaveGameData();
 
+    // [crispy] unconditionally disable savegame and demo limits
+    /*
     // Enforce the same savegame size limit as in Vanilla Doom,
     // except if the vanilla_savegame_limit setting is turned off.
 
@@ -1738,6 +2648,7 @@ void G_DoSaveGame (void)
     {
         I_Error("Savegame buffer overrun");
     }
+    */
 
     // Finish up, close the savegame file.
 
@@ -1761,6 +2672,7 @@ void G_DoSaveGame (void)
 
     gameaction = ga_nothing;
     M_StringCopy(savedescription, "", sizeof(savedescription));
+    M_StringCopy(savename, savegame_file, sizeof(savename));
 
     players[consoleplayer].message = DEH_String(GGSAVED);
 
@@ -1787,7 +2699,27 @@ G_DeferedInitNew
     d_skill = skill; 
     d_episode = episode; 
     d_map = map; 
+    G_ClearSavename();
     gameaction = ga_newgame; 
+
+    // [crispy] if a new game is started during demo recording, start a new demo
+    if (demorecording)
+    {
+	// [crispy] reset IDDT cheat when re-starting map during demo recording
+	void AM_ResetIDDTcheat (void);
+	AM_ResetIDDTcheat();
+
+	G_CheckDemoStatus();
+	Z_Free(demoname);
+
+	G_RecordDemo(orig_demoname);
+
+	// [crispy] update required for recording e. g. when gotonextlevel was used
+	gamemap = d_map;
+	gameepisode = d_episode;
+
+	G_BeginRecording();
+    }
 } 
 
 
@@ -1797,10 +2729,15 @@ void G_DoNewGame (void)
     netdemo = false;
     netgame = false;
     deathmatch = false;
+    // [crispy] reset game speed after demo fast-forward
+    singletics = false;
     playeringame[1] = playeringame[2] = playeringame[3] = 0;
+    // [crispy] do not reset -respawn, -fast and -nomonsters parameters
+    /*
     respawnparm = false;
     fastparm = false;
     nomonsters = false;
+    */
     consoleplayer = 0;
     G_InitNew (d_skill, d_episode, d_map); 
     gameaction = ga_nothing; 
@@ -1815,6 +2752,8 @@ G_InitNew
 {
     const char *skytexturename;
     int             i;
+    // [crispy] make sure "fast" parameters are really only applied once
+    static boolean fast_applied;
 
     if (paused)
     {
@@ -1855,6 +2794,19 @@ G_InitNew
     if (skill > sk_nightmare)
 	skill = sk_nightmare;
 
+  // [crispy] if NRFTL is not available, "episode 2" may mean The Master Levels ("episode 3")
+  if (gamemode == commercial)
+  {
+    if (episode < 1)
+      episode = 1;
+    else
+    if (episode == 2 && !crispy->havenerve)
+      episode = crispy->havemaster ? 3 : 1;
+  }
+
+  // [crispy] only fix episode/map if it doesn't exist
+  if (P_GetNumForMap(episode, map, false) < 0)
+  {
     if (gameversion >= exe_ultimate)
     {
         if (episode == 0)
@@ -1884,30 +2836,52 @@ G_InitNew
 
     if ( (map > 9)
 	 && ( gamemode != commercial) )
+    {
+      // [crispy] support E1M10 "Sewers"
+      if (!crispy->havee1m10 || episode != 1)
       map = 9;
+      else
+      map = 10;
+    }
+  }
 
     M_ClearRandom ();
+
+    // [crispy] Spider Mastermind gets increased health in Sigil II. Normally
+    // the Sigil II DEH handles this, but we don't load the DEH if the WAD gets
+    // sideloaded.
+    if (crispy->havesigil2 && crispy->havesigil2 != (char *)-1)
+    {
+        mobjinfo[MT_SPIDER].spawnhealth = (episode == 6) ? 9000 : 3000;
+    }
 
     if (skill == sk_nightmare || respawnparm )
 	respawnmonsters = true;
     else
 	respawnmonsters = false;
 
-    if (fastparm || (skill == sk_nightmare && gameskill != sk_nightmare) )
+    // [crispy] make sure "fast" parameters are really only applied once
+    if ((fastparm || skill == sk_nightmare) && !fast_applied)
     {
 	for (i=S_SARG_RUN1 ; i<=S_SARG_PAIN2 ; i++)
+	    // [crispy] Fix infinite loop caused by Demon speed bug
+	    if (states[i].tics > 1)
+	    {
 	    states[i].tics >>= 1;
+	    }
 	mobjinfo[MT_BRUISERSHOT].speed = 20*FRACUNIT;
 	mobjinfo[MT_HEADSHOT].speed = 20*FRACUNIT;
 	mobjinfo[MT_TROOPSHOT].speed = 20*FRACUNIT;
+	fast_applied = true;
     }
-    else if (skill != sk_nightmare && gameskill == sk_nightmare)
+    else if (!fastparm && skill != sk_nightmare && fast_applied)
     {
 	for (i=S_SARG_RUN1 ; i<=S_SARG_PAIN2 ; i++)
 	    states[i].tics <<= 1;
 	mobjinfo[MT_BRUISERSHOT].speed = 15*FRACUNIT;
 	mobjinfo[MT_HEADSHOT].speed = 10*FRACUNIT;
 	mobjinfo[MT_TROOPSHOT].speed = 10*FRACUNIT;
+	fast_applied = false;
     }
 
     // force players to be initialized upon first level load
@@ -1922,6 +2896,11 @@ G_InitNew
     gameepisode = episode;
     gamemap = map;
     gameskill = skill;
+
+    // [crispy] CPhipps - total time for all completed levels
+    totalleveltimes = 0;
+    defdemotics = 0;
+    demostarttic = gametic; // [crispy] fix revenant internal demo bug
 
     // Set the sky to use.
     //
@@ -1960,6 +2939,20 @@ G_InitNew
           case 4:        // Special Edition sky
             skytexturename = "SKY4";
             break;
+          case 5:        // [crispy] Sigil
+            skytexturename = "SKY5_ZD";
+            if (R_CheckTextureNumForName(DEH_String(skytexturename)) == -1)
+            {
+                skytexturename = "SKY3";
+            }
+            break;
+          case 6:        // [crispy] Sigil II
+            skytexturename = "SKY6_ZD";
+            if (R_CheckTextureNumForName(DEH_String(skytexturename)) == -1)
+            {
+                skytexturename = "SKY3";
+            }
+            break;
         }
         skytexturename = DEH_String(skytexturename);
         skytexture = R_TextureNumForName(skytexturename);
@@ -1974,15 +2967,54 @@ G_InitNew
 // 
 #define DEMOMARKER		0x80
 
+// [crispy] demo progress bar and timer widget
+int defdemotics = 0, deftotaldemotics;
+// [crispy] moved here
+static const char *defdemoname;
 
 void G_ReadDemoTiccmd (ticcmd_t* cmd) 
 { 
     if (*demo_p == DEMOMARKER) 
     {
+	last_cmd = cmd; // [crispy] remember last cmd to track joins
+
 	// end of demo data stream 
 	G_CheckDemoStatus (); 
 	return; 
     } 
+
+    // [crispy] if demo playback is quit by pressing 'q',
+    // stay in the game, hand over controls to the player and
+    // continue recording the demo under a different name
+    if (gamekeydown[key_demo_quit] && singledemo && !netgame)
+    {
+	byte *actualbuffer = demobuffer;
+	char *actualname = M_StringDuplicate(defdemoname);
+
+	gamekeydown[key_demo_quit] = false;
+
+	// [crispy] update turning resolution when joining a demo
+	// based upon longtics info taken from record
+	lowres_turn = !longtics;
+
+	// [crispy] redraw status bar to get rid of demo progress bar
+	ST_Drawer(viewheight == SCREENHEIGHT, true);
+
+	// [crispy] find a new name for the continued demo
+	G_RecordDemo(actualname);
+	free(actualname);
+
+	// [crispy] discard the newly allocated demo buffer
+	Z_Free(demobuffer);
+	demobuffer = actualbuffer;
+
+	last_cmd = cmd; // [crispy] remember last cmd to track joins
+
+	// [crispy] continue recording
+	G_CheckDemoStatus();
+	return;
+    }
+
     cmd->forwardmove = ((signed char)*demo_p++); 
     cmd->sidemove = ((signed char)*demo_p++); 
 
@@ -2064,6 +3096,8 @@ void G_WriteDemoTiccmd (ticcmd_t* cmd)
 
     if (demo_p > demoend - 16)
     {
+        // [crispy] unconditionally disable savegame and demo limits
+        /*
         if (vanilla_demo_limit)
         {
             // no more space 
@@ -2071,6 +3105,7 @@ void G_WriteDemoTiccmd (ticcmd_t* cmd)
             return; 
         }
         else
+        */
         {
             // Vanilla demo limit disabled: unlimited
             // demo lengths!
@@ -2093,10 +3128,28 @@ void G_RecordDemo (const char *name)
     int i;
     int maxsize;
 
+    // [crispy] demo file name suffix counter
+    static unsigned int j = 0;
+    FILE *fp = NULL;
+
+    // [crispy] the name originally chosen for the demo, i.e. without "-00000"
+    if (!orig_demoname)
+    {
+	orig_demoname = name;
+    }
+
     usergame = false;
-    demoname_size = strlen(name) + 5;
+    demoname_size = strlen(name) + 5 + 6; // [crispy] + 6 for "-00000"
     demoname = Z_Malloc(demoname_size, PU_STATIC, NULL);
     M_snprintf(demoname, demoname_size, "%s.lmp", name);
+
+    // [crispy] prevent overriding demos by adding a file name suffix
+    for ( ; j <= 99999 && (fp = fopen(demoname, "rb")) != NULL; j++)
+    {
+	M_snprintf(demoname, demoname_size, "%s-%05d.lmp", name, j);
+	fclose (fp);
+    }
+
     maxsize = 0x20000;
 
     //!
@@ -2181,12 +3234,19 @@ void G_BeginRecording (void)
 // G_PlayDemo 
 //
 
-static const char *defdemoname;
  
 void G_DeferedPlayDemo(const char *name)
 { 
     defdemoname = name; 
     gameaction = ga_playdemo; 
+
+    // [crispy] fast-forward demo up to the desired map
+    // in demo warp mode or to the end of the demo in continue mode
+    if (crispy->demowarp || demorecording)
+    {
+	nodrawers = true;
+	singletics = true;
+    }
 } 
 
 // Generate a string describing a demo version
@@ -2236,11 +3296,28 @@ void G_DoPlayDemo (void)
     int i, lumpnum, episode, map;
     int demoversion;
     boolean olddemo = false;
+    int lumplength; // [crispy]
+
+    // [crispy] in demo continue mode free the obsolete demo buffer
+    // of size 'maxsize' previously allocated in G_RecordDemo()
+    if (demorecording)
+    {
+        Z_Free(demobuffer);
+    }
 
     lumpnum = W_GetNumForName(defdemoname);
     gameaction = ga_nothing;
     demobuffer = W_CacheLumpNum(lumpnum, PU_STATIC);
     demo_p = demobuffer;
+
+    // [crispy] ignore empty demo lumps
+    lumplength = W_LumpLength(lumpnum);
+    if (lumplength < 0xd)
+    {
+	demoplayback = true;
+	G_CheckDemoStatus();
+	return;
+    }
 
     demoversion = *demo_p++;
 
@@ -2271,8 +3348,19 @@ void G_DoPlayDemo (void)
                                         "/info/patches.php\n"
                               "    This appears to be %s.";
 
+        if (singledemo)
         I_Error(message, demoversion, G_VanillaVersionCode(),
                          DemoVersionDescription(demoversion));
+        // [crispy] make non-fatal
+        else
+        {
+        fprintf(stderr, message, demoversion, G_VanillaVersionCode(),
+                         DemoVersionDescription(demoversion));
+	fprintf(stderr, "\n");
+	demoplayback = true;
+	G_CheckDemoStatus();
+	return;
+        }
     }
 
     skill = *demo_p++; 
@@ -2304,16 +3392,52 @@ void G_DoPlayDemo (void)
     {
 	netgame = true;
 	netdemo = true;
+	// [crispy] impossible to continue a multiplayer demo
+	demorecording = false;
     }
 
     // don't spend a lot of time in loadlevel 
     precache = false;
+    // [crispy] support playing demos from savegames
+    if (startloadgame >= 0)
+    {
+	M_StringCopy(savename, P_SaveGameFile(startloadgame), sizeof(savename));
+	G_DoLoadGame();
+    }
+    else
+    {
     G_InitNew (skill, episode, map); 
+    }
     precache = true; 
     starttime = I_GetTime (); 
+    demostarttic = gametic; // [crispy] fix revenant internal demo bug
 
     usergame = false; 
     demoplayback = true; 
+    // [crispy] update the "singleplayer" variable
+    CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
+
+    // [crispy] demo progress bar
+    {
+	int i, numplayersingame = 0;
+	byte *demo_ptr = demo_p;
+
+	for (i = 0; i < MAXPLAYERS; i++)
+	{
+	    if (playeringame[i])
+	    {
+		numplayersingame++;
+	    }
+	}
+
+	deftotaldemotics = defdemotics = 0;
+
+	while (*demo_ptr != DEMOMARKER && (demo_ptr - demobuffer) < lumplength)
+	{
+	    demo_ptr += numplayersingame * (longtics ? 5 : 4);
+	    deftotaldemotics++;
+	}
+    }
 } 
 
 //
@@ -2337,6 +3461,147 @@ void G_TimeDemo (char* name)
     gameaction = ga_playdemo; 
 } 
  
+#define DEMO_FOOTER_SEPARATOR "\n"
+#define NUM_DEMO_FOOTER_LUMPS 4
+
+static size_t WriteCmdLineLump(MEMFILE *stream)
+{
+    int i;
+    long pos;
+    char *tmp, **filenames;
+
+    filenames = W_GetWADFileNames();
+
+    pos = mem_ftell(stream);
+
+    tmp = M_StringJoin("-iwad \"", M_BaseName(filenames[0]), "\"", NULL);
+    mem_fputs(tmp, stream);
+    free(tmp);
+
+    if (filenames[1])
+    {
+        mem_fputs(" -file", stream);
+
+        for (i = 1; filenames[i]; i++)
+        {
+            tmp = M_StringJoin(" \"", M_BaseName(filenames[i]), "\"", NULL);
+            mem_fputs(tmp, stream);
+            free(tmp);
+        }
+    }
+
+    filenames = DEH_GetFileNames();
+
+    if (filenames)
+    {
+        mem_fputs(" -deh", stream);
+
+        for (i = 0; filenames[i]; i++)
+        {
+            tmp = M_StringJoin(" \"", M_BaseName(filenames[i]), "\"", NULL);
+            mem_fputs(tmp, stream);
+            free(tmp);
+        }
+    }
+
+    switch (gameversion)
+    {
+        case exe_doom_1_2:
+            mem_fputs(" -complevel 0", stream);
+            break;
+        case exe_doom_1_666:
+            mem_fputs(" -complevel 1", stream);
+            break;
+        case exe_doom_1_9:
+            mem_fputs(" -complevel 2", stream);
+            break;
+        case exe_ultimate:
+            mem_fputs(" -complevel 3", stream);
+            break;
+        case exe_final:
+            mem_fputs(" -complevel 4", stream);
+            break;
+        default:
+            break;
+    }
+
+    if (M_CheckParm("-solo-net"))
+    {
+        mem_fputs(" -solo-net", stream);
+    }
+
+    if (M_CheckParm("-coop_spawns"))
+    {
+        mem_fputs(" -coop_spawns", stream);
+    }
+
+    return mem_ftell(stream) - pos;
+}
+
+static long WriteFileInfo(const char *name, size_t size, long filepos,
+                          MEMFILE *stream)
+{
+    filelump_t fileinfo = { 0 };
+
+    fileinfo.filepos = LONG(filepos);
+    fileinfo.size = LONG(size);
+
+    if (name)
+    {
+        size_t len = strnlen(name, 8);
+        if (len < 8)
+        {
+            len++;
+        }
+        memcpy(fileinfo.name, name, len);
+    }
+
+    mem_fwrite(&fileinfo, 1, sizeof(fileinfo), stream);
+
+    filepos += size;
+    return filepos;
+}
+
+static void G_AddDemoFooter(void)
+{
+    byte *data;
+    size_t size;
+    long filepos;
+
+    MEMFILE *stream = mem_fopen_write();
+
+    wadinfo_t header = { "PWAD" };
+    header.numlumps = LONG(NUM_DEMO_FOOTER_LUMPS);
+    mem_fwrite(&header, 1, sizeof(header), stream);
+
+    mem_fputs(PACKAGE_STRING, stream);
+    mem_fputs(DEMO_FOOTER_SEPARATOR, stream);
+    size = WriteCmdLineLump(stream);
+    mem_fputs(DEMO_FOOTER_SEPARATOR, stream);
+
+    header.infotableofs = LONG(mem_ftell(stream));
+    mem_fseek(stream, 0, MEM_SEEK_SET);
+    mem_fwrite(&header, 1, sizeof(header), stream);
+    mem_fseek(stream, 0, MEM_SEEK_END);
+
+    filepos = sizeof(wadinfo_t);
+    filepos = WriteFileInfo("PORTNAME", strlen(PACKAGE_STRING), filepos, stream);
+    filepos = WriteFileInfo(NULL, strlen(DEMO_FOOTER_SEPARATOR), filepos, stream);
+    filepos = WriteFileInfo("CMDLINE", size, filepos, stream);
+    WriteFileInfo(NULL, strlen(DEMO_FOOTER_SEPARATOR), filepos, stream);
+
+    mem_get_buf(stream, (void **)&data, &size);
+
+    while (demo_p > demoend - size)
+    {
+        IncreaseDemoBuffer();
+    }
+
+    memcpy(demo_p, data, size);
+    demo_p += size;
+
+    mem_fclose(stream);
+}
  
 /* 
 =================== 
@@ -2351,7 +3616,11 @@ void G_TimeDemo (char* name)
 boolean G_CheckDemoStatus (void) 
 { 
     int             endtime; 
-	 
+
+    // [crispy] catch the last cmd to track joins
+    ticcmd_t* cmd = last_cmd;
+    last_cmd = NULL;
+
     if (timingdemo) 
     { 
         float fps;
@@ -2377,11 +3646,40 @@ boolean G_CheckDemoStatus (void)
 	netgame = false;
 	deathmatch = false;
 	playeringame[1] = playeringame[2] = playeringame[3] = 0;
+	// [crispy] leave game parameters intact when continuing a demo
+	if (!demorecording)
+	{
 	respawnparm = false;
 	fastparm = false;
 	nomonsters = false;
+	}
 	consoleplayer = 0;
         
+        // [crispy] in demo continue mode increase the demo buffer and
+        // continue recording once we are done with playback
+        if (demorecording)
+        {
+            demoend = demo_p;
+            IncreaseDemoBuffer();
+
+            nodrawers = false;
+            singletics = false;
+
+            // [crispy] start music for the current level
+            if (gamestate == GS_LEVEL)
+            {
+                S_Start();
+            }
+
+            // [crispy] record demo join
+            if (cmd != NULL)
+            {
+                cmd->buttons |= BT_JOIN;
+            }
+
+            return true;
+        }
+
         if (singledemo) 
             I_Quit (); 
         else 
@@ -2392,15 +3690,46 @@ boolean G_CheckDemoStatus (void)
  
     if (demorecording) 
     { 
+	boolean success;
+	char *msg;
+
 	*demo_p++ = DEMOMARKER; 
-	M_WriteFile (demoname, demobuffer, demo_p - demobuffer); 
+	G_AddDemoFooter();
+	success = M_WriteFile (demoname, demobuffer, demo_p - demobuffer);
+	msg = success ? "Demo %s recorded%c" : "Failed to record Demo %s%c";
 	Z_Free (demobuffer); 
 	demorecording = false; 
-	I_Error ("Demo %s recorded",demoname); 
+	// [crispy] if a new game is started during demo recording, start a new demo
+	if (gameaction != ga_newgame)
+	{
+	    I_Error (msg, demoname, '\0');
+	}
+	else
+	{
+	    fprintf(stderr, msg, demoname, '\n');
+	}
     } 
 	 
     return false; 
 } 
  
+//
+// G_DemoGotoNextLevel
+// [crispy] fast forward to next level while demo playback
+//
+
+boolean demo_gotonextlvl;
+
+void G_DemoGotoNextLevel (boolean start)
+{
+    // disable screen rendering while fast forwarding
+    nodrawers = start;
+
+    // switch to fast tics running mode if not in -timedemo
+    if (!timingdemo)
+    {
+        singletics = start;
+    }
+} 
  
  

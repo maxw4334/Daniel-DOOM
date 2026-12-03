@@ -30,6 +30,7 @@
 #include "setup_icon.c"
 #include "mode.h"
 
+#include "accessibility.h"
 #include "compatibility.h"
 #include "display.h"
 #include "joystick.h"
@@ -57,6 +58,7 @@ static void SensibleDefaults(void)
     key_down = 's';
     key_strafeleft = 'a';
     key_straferight = 'd';
+    key_demospeed = KEYP_PLUS;  // [crispy]
     key_jump = '/';
     key_lookup = KEY_PGUP;
     key_lookdown = KEY_PGDN;
@@ -93,6 +95,7 @@ static void SensibleDefaults(void)
     novert = 1;
     snd_dmxoption = "-opl3 -reverse";
     png_screenshots = 1;
+    runcentering = 0; // [crispy]
 }
 
 static int MainMenuKeyPress(txt_window_t *window, int key, void *user_data)
@@ -226,8 +229,18 @@ void MainMenu(void)
                        (TxtWidgetSignalFunc) ConfigMouse, NULL),
         TXT_NewButton2("Configure Gamepad/Joystick",
                        (TxtWidgetSignalFunc) ConfigJoystick, NULL),
+        NULL);
+// [crispy]
+/*
         TXT_NewButton2("Compatibility",
                        (TxtWidgetSignalFunc) CompatibilitySettings, NULL),
+*/
+    // [crispy] A11Y Feature
+    TXT_AddWidget(window,
+        TXT_NewButton2("Accessibility",
+                        (TxtWidgetSignalFunc) AccessibilitySettings, NULL));
+
+    TXT_AddWidgets(window,
         GetLaunchButton(),
         TXT_NewStrut(0, 1),
         TXT_NewButton2("Start a Network Game",
@@ -314,6 +327,11 @@ static void InitTextscreen(void)
     // Set Romero's "funky blue" color:
     // <https://doomwiki.org/wiki/Romero_Blue>
     TXT_SetColor(TXT_COLOR_BLUE, 0x04, 0x14, 0x40);
+
+    // [crispy] Crispy colors for Crispy Setup
+    TXT_SetColor(TXT_COLOR_BRIGHT_GREEN, 249, 227, 0);  // 0xF9, 0xE3, 0x00
+    TXT_SetColor(TXT_COLOR_CYAN, 220, 153, 0);          // 0xDC, 0x99, 0x00
+    TXT_SetColor(TXT_COLOR_BRIGHT_CYAN, 76, 160, 223);  // 0x4C, 0xA0, 0xDF
 
     SetIcon();
     SetWindowTitle();

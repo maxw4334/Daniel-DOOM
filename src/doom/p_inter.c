@@ -66,7 +66,8 @@ boolean
 P_GiveAmmo
 ( player_t*	player,
   ammotype_t	ammo,
-  int		num )
+  int		num,
+  boolean	dropped ) // [NS] Dropped ammo/weapons give half as much.
 {
     int		oldammo;
 	
@@ -85,13 +86,22 @@ P_GiveAmmo
 	num = clipammo[ammo]/2;
     
     if (gameskill == sk_baby
-	|| gameskill == sk_nightmare)
+	|| gameskill == sk_nightmare
+	|| critical->moreammo)
     {
 	// give double ammo in trainer mode,
 	// you'll need in nightmare
 	num <<= 1;
     }
     
+	// [NS] Halve if needed.
+	if (dropped)
+	{
+		num >>= 1;
+		// Don't round down to 0.
+		if (!num)
+			num = 1;
+	}
 		
     oldammo = player->ammo[ammo];
     player->ammo[ammo] += num;
@@ -152,6 +162,20 @@ P_GiveAmmo
 }
 
 
+// [crispy] show weapon pickup messages in multiplayer games
+const char *const WeaponPickupMessages[NUMWEAPONS] =
+{
+	NULL, // wp_fist
+	NULL, // wp_pistol
+	GOTSHOTGUN,
+	GOTCHAINGUN,
+	GOTLAUNCHER,
+	GOTPLASMA,
+	GOTBFG9000,
+	GOTCHAINSAW,
+	GOTSHOTGUN2,
+};
+
 //
 // P_GiveWeapon
 // The weapon name may have a MF_DROPPED flag ored in.
@@ -177,12 +201,14 @@ P_GiveWeapon
 	player->weaponowned[weapon] = true;
 
 	if (deathmatch)
-	    P_GiveAmmo (player, weaponinfo[weapon].ammo, 5);
+	    P_GiveAmmo (player, weaponinfo[weapon].ammo, 5, false);
 	else
-	    P_GiveAmmo (player, weaponinfo[weapon].ammo, 2);
+	    P_GiveAmmo (player, weaponinfo[weapon].ammo, 2, false);
 	player->pendingweapon = weapon;
+	// [crispy] show weapon pickup messages in multiplayer games
+	player->message = DEH_String(WeaponPickupMessages[weapon]);
 
-	if (player == &players[consoleplayer])
+	if (player == &players[displayplayer])
 	    S_StartSound (NULL, sfx_wpnup);
 	return false;
     }
@@ -191,10 +217,14 @@ P_GiveWeapon
     {
 	// give one clip with a dropped weapon,
 	// two clips with a found weapon
+	// [NS] Just need to pass that it's dropped.
+	gaveammo = P_GiveAmmo (player, weaponinfo[weapon].ammo, 2, dropped);
+	/*
 	if (dropped)
 	    gaveammo = P_GiveAmmo (player, weaponinfo[weapon].ammo, 1);
 	else
 	    gaveammo = P_GiveAmmo (player, weaponinfo[weapon].ammo, 2);
+	*/
     }
     else
 	gaveammo = false;
@@ -270,7 +300,7 @@ P_GiveCard
     if (player->cards[card])
 	return;
     
-    player->bonuscount = BONUSADD;
+    player->bonuscount += netgame ? BONUSADD : 0; // [crispy] Fix "Key pickup resets palette"
     player->cards[card] = 1;
 }
 
@@ -336,6 +366,7 @@ P_TouchSpecialThing
     int		i;
     fixed_t	delta;
     int		sound;
+    const boolean dropped = ((special->flags & MF_DROPPED) != 0);
 		
     delta = special->z - toucher->z;
 
@@ -420,6 +451,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_bluecard])
 	    player->message = DEH_String(GOTBLUECARD);
 	P_GiveCard (player, it_bluecard);
+	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
 	return;
@@ -428,6 +460,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_yellowcard])
 	    player->message = DEH_String(GOTYELWCARD);
 	P_GiveCard (player, it_yellowcard);
+	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
 	return;
@@ -436,6 +469,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_redcard])
 	    player->message = DEH_String(GOTREDCARD);
 	P_GiveCard (player, it_redcard);
+	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
 	return;
@@ -444,6 +478,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_blueskull])
 	    player->message = DEH_String(GOTBLUESKUL);
 	P_GiveCard (player, it_blueskull);
+	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
 	return;
@@ -452,6 +487,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_yellowskull])
 	    player->message = DEH_String(GOTYELWSKUL);
 	P_GiveCard (player, it_yellowskull);
+	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
 	return;
@@ -460,6 +496,7 @@ P_TouchSpecialThing
 	if (!player->cards[it_redskull])
 	    player->message = DEH_String(GOTREDSKULL);
 	P_GiveCard (player, it_redskull);
+	sound = sfx_keyup; // [NS] Optional key pickup sound.
 	if (!netgame)
 	    break;
 	return;
@@ -475,7 +512,8 @@ P_TouchSpecialThing
 	if (!P_GiveBody (player, 25))
 	    return;
 
-	if (player->health < 25)
+	// [crispy] show "Picked up a Medikit that you really need" message as intended
+	if (player->health < 50)
 	    player->message = DEH_String(GOTMEDINEED);
 	else
 	    player->message = DEH_String(GOTMEDIKIT);
@@ -534,7 +572,9 @@ P_TouchSpecialThing
 	break;
 	
 	// ammo
+	// [NS] Give half ammo for drops of all types.
       case SPR_CLIP:
+	/*
 	if (special->flags & MF_DROPPED)
 	{
 	    if (!P_GiveAmmo (player,am_clip,0))
@@ -545,47 +585,50 @@ P_TouchSpecialThing
 	    if (!P_GiveAmmo (player,am_clip,1))
 		return;
 	}
+	*/
+	    if (!P_GiveAmmo (player,am_clip,1,dropped))
+		return;
 	player->message = DEH_String(GOTCLIP);
 	break;
 	
       case SPR_AMMO:
-	if (!P_GiveAmmo (player, am_clip,5))
+	if (!P_GiveAmmo (player, am_clip,5,dropped))
 	    return;
 	player->message = DEH_String(GOTCLIPBOX);
 	break;
 	
       case SPR_ROCK:
-	if (!P_GiveAmmo (player, am_misl,1))
+	if (!P_GiveAmmo (player, am_misl,1,dropped))
 	    return;
 	player->message = DEH_String(GOTROCKET);
 	break;
 	
       case SPR_BROK:
-	if (!P_GiveAmmo (player, am_misl,5))
+	if (!P_GiveAmmo (player, am_misl,5,dropped))
 	    return;
 	player->message = DEH_String(GOTROCKBOX);
 	break;
 	
       case SPR_CELL:
-	if (!P_GiveAmmo (player, am_cell,1))
+	if (!P_GiveAmmo (player, am_cell,1,dropped))
 	    return;
 	player->message = DEH_String(GOTCELL);
 	break;
 	
       case SPR_CELP:
-	if (!P_GiveAmmo (player, am_cell,5))
+	if (!P_GiveAmmo (player, am_cell,5,dropped))
 	    return;
 	player->message = DEH_String(GOTCELLBOX);
 	break;
 	
       case SPR_SHEL:
-	if (!P_GiveAmmo (player, am_shell,1))
+	if (!P_GiveAmmo (player, am_shell,1,dropped))
 	    return;
 	player->message = DEH_String(GOTSHELLS);
 	break;
 	
       case SPR_SBOX:
-	if (!P_GiveAmmo (player, am_shell,5))
+	if (!P_GiveAmmo (player, am_shell,5,dropped))
 	    return;
 	player->message = DEH_String(GOTSHELLBOX);
 	break;
@@ -598,13 +641,14 @@ P_TouchSpecialThing
 	    player->backpack = true;
 	}
 	for (i=0 ; i<NUMAMMO ; i++)
-	    P_GiveAmmo (player, i, 1);
+	    P_GiveAmmo (player, i, 1, false);
 	player->message = DEH_String(GOTBACKPACK);
 	break;
 	
 	// weapons
+	// [NS] Give half ammo for all dropped weapons.
       case SPR_BFUG:
-	if (!P_GiveWeapon (player, wp_bfg, false) )
+	if (!P_GiveWeapon (player, wp_bfg, dropped) )
 	    return;
 	player->message = DEH_String(GOTBFG9000);
 	sound = sfx_wpnup;	
@@ -619,21 +663,21 @@ P_TouchSpecialThing
 	break;
 	
       case SPR_CSAW:
-	if (!P_GiveWeapon (player, wp_chainsaw, false) )
+	if (!P_GiveWeapon (player, wp_chainsaw, dropped) )
 	    return;
 	player->message = DEH_String(GOTCHAINSAW);
 	sound = sfx_wpnup;	
 	break;
 	
       case SPR_LAUN:
-	if (!P_GiveWeapon (player, wp_missile, false) )
+	if (!P_GiveWeapon (player, wp_missile, dropped) )
 	    return;
 	player->message = DEH_String(GOTLAUNCHER);
 	sound = sfx_wpnup;	
 	break;
 	
       case SPR_PLAS:
-	if (!P_GiveWeapon (player, wp_plasma, false) )
+	if (!P_GiveWeapon (player, wp_plasma, dropped) )
 	    return;
 	player->message = DEH_String(GOTPLASMA);
 	sound = sfx_wpnup;	
@@ -655,6 +699,15 @@ P_TouchSpecialThing
 	sound = sfx_wpnup;	
 	break;
 		
+	// [NS] Beta pickups.
+      case SPR_BON3:
+	player->message = DEH_String(BETA_BONUS3);
+	break;
+
+      case SPR_BON4:
+	player->message = DEH_String(BETA_BONUS4);
+	break;
+
       default:
 	I_Error ("P_SpecialThing: Unknown gettable thing");
     }
@@ -663,10 +716,15 @@ P_TouchSpecialThing
 	player->itemcount++;
     P_RemoveMobj (special);
     player->bonuscount += BONUSADD;
-    if (player == &players[consoleplayer])
-	S_StartSound (NULL, sound);
+    if (player == &players[displayplayer])
+	S_StartSoundOptional (NULL, sound, sfx_itemup); // [NS] Fallback to itemup.
 }
 
+// [crispy]
+static inline boolean CheckDiscountable(mobj_t* target)
+{
+    return target->flags & MF_SPAWNED_BY_ICON && !(gameskill == sk_nightmare || respawnparm);
+}
 
 //
 // KillMobj
@@ -692,15 +750,24 @@ P_KillMobj
 	// count for intermission
 	if (target->flags & MF_COUNTKILL)
 	    source->player->killcount++;	
+	// [crispy] discount icon-spawned monsters
+	if (!target->player && CheckDiscountable(target))
+	    maxkilldiscount++;
 
 	if (target->player)
 	    source->player->frags[target->player-players]++;
     }
-    else if (!netgame && (target->flags & MF_COUNTKILL) )
+    else if ((target->flags & MF_COUNTKILL) )
     {
 	// count all monster deaths,
 	// even those caused by other monsters
-	players[0].killcount++;
+	if (!netgame)
+	    players[0].killcount++;
+	else
+	    environmentkills++;
+	// [crispy] discount icon-spawned monsters
+	if (CheckDiscountable(target))
+	    maxkilldiscount++;
     }
     
     if (target->player)
@@ -712,9 +779,16 @@ P_KillMobj
 	target->flags &= ~MF_SOLID;
 	target->player->playerstate = PST_DEAD;
 	P_DropWeapon (target->player);
+	// [crispy] center view when dying
+	target->player->centering = true;
+	// [JN] & [crispy] Reset the yellow bonus palette when the player dies
+	target->player->bonuscount = 0;
+	// [JN] & [crispy] Remove the effect of the inverted palette when the player dies
+	target->player->fixedcolormap = target->player->powers[pw_infrared] ? 1 : 0;
 
 	if (target->player == &players[consoleplayer]
-	    && automapactive)
+	    && automapactive
+	    && !demoplayback) // [crispy] killough 11/98: don't switch out in demos, though
 	{
 	    // don't die in auto map,
 	    // switch view prior to dying
@@ -723,7 +797,17 @@ P_KillMobj
 	
     }
 
-    if (target->health < -target->info->spawnhealth 
+    // [crispy] Lost Soul, Pain Elemental and Barrel explosions are translucent
+    if (target->type == MT_SKULL ||
+        target->type == MT_PAIN ||
+        target->type == MT_BARREL)
+        target->flags |= MF_TRANSLUCENT;
+
+    if ((target->health < -target->info->spawnhealth
+    // [JN] Gib health feature from DOOM Retro.
+    // Logic: if gibhealth < 0, i.e. explicitly modified via DEHACKED,
+    // and the current health is lower than the defined gibhealth.
+    || (target->info->gibhealth < 0 && target->health < target->info->gibhealth))
 	&& target->info->xdeathstate)
     {
 	P_SetMobjState (target, target->info->xdeathstate);
@@ -731,6 +815,12 @@ P_KillMobj
     else
 	P_SetMobjState (target, target->info->deathstate);
     target->tics -= P_Random()&3;
+
+    // [crispy] randomly flip corpse, blood and death animation sprites
+    if (target->flags & MF_FLIPPABLE)
+    {
+	target->health = (target->health & (int)~1) - (Crispy_Random() & 1);
+    }
 
     if (target->tics < 1)
 	target->tics = 1;
@@ -747,24 +837,12 @@ P_KillMobj
     // Drop stuff.
     // This determines the kind of object spawned
     // during the death frame of a thing.
-    switch (target->type)
+    if (target->info->droppeditem != MT_NULL) // [crispy] drop generalization
     {
-      case MT_WOLFSS:
-      case MT_POSSESSED:
-	item = MT_CLIP;
-	break;
-	
-      case MT_SHOTGUY:
-	item = MT_SHOTGUN;
-	break;
-	
-      case MT_CHAINGUY:
-	item = MT_CHAINGUN;
-	break;
-	
-      default:
-	return;
+        item = target->info->droppeditem;
     }
+    else
+        return;
 
     mo = P_SpawnMobj (target->x,target->y,ONFLOORZ, item);
     mo->flags |= MF_DROPPED;	// special versions of items
@@ -881,6 +959,10 @@ P_DamageMobj
 	    damage -= saved;
 	}
 	player->health -= damage; 	// mirror mobj health here for Dave
+	// [crispy] negative player health
+	player->neghealth = player->health;
+	if (player->neghealth < -99)
+	    player->neghealth = -99;
 	if (player->health < 0)
 	    player->health = 0;
 	

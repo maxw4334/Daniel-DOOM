@@ -21,13 +21,16 @@
 
 
 
+#include <stdlib.h> // [crispy] abs()
 #include "doomdef.h"
 #include "d_event.h"
 
 #include "p_local.h"
 
 #include "doomstat.h"
+#include "a11y.h" // [crispy] A11Y
 
+#include "s_sound.h" // [NS] Jump sound etc.
 
 
 // Index of the special effects (INVUL inverse) map.
@@ -40,6 +43,9 @@
 
 // 16 pixels of bob
 #define MAXBOB	0x100000	
+
+// [crispy] variable player view bob
+static const fixed_t crispy_bobfactor[3] = {4, 3, 0};
 
 boolean		onground;
 
@@ -87,6 +93,9 @@ void P_CalcHeight (player_t* player)
     if (player->bob>MAXBOB)
 	player->bob = MAXBOB;
 
+    // [crispy] variable player view bob
+    player->bob2 = crispy_bobfactor[crispy->bobfactor] * player->bob / 4;
+
     if ((player->cheats & CF_NOMOMENTUM) || !onground)
     {
 	player->viewz = player->mo->z + VIEWHEIGHT;
@@ -94,12 +103,13 @@ void P_CalcHeight (player_t* player)
 	if (player->viewz > player->mo->ceilingz-4*FRACUNIT)
 	    player->viewz = player->mo->ceilingz-4*FRACUNIT;
 
-	player->viewz = player->mo->z + player->viewheight;
+	// [crispy] fix player viewheight in NOMOMENTUM mode
+	//player->viewz = player->mo->z + player->viewheight;
 	return;
     }
 		
     angle = (FINEANGLES/20*leveltime)&FINEMASK;
-    bob = FixedMul ( player->bob/2, finesine[angle]);
+    bob = FixedMul ( player->bob2/2, finesine[angle]); // [crispy] variable player view bob
 
     
     // move viewheight
@@ -141,6 +151,7 @@ void P_CalcHeight (player_t* player)
 void P_MovePlayer (player_t* player)
 {
     ticcmd_t*		cmd;
+    int		look;
 	
     cmd = &player->cmd;
 	
@@ -149,17 +160,58 @@ void P_MovePlayer (player_t* player)
     // Do not let the player control movement
     //  if not onground.
     onground = (player->mo->z <= player->mo->floorz);
+    // [crispy] give full control in no-clipping mode
+    onground |= (player->mo->flags & MF_NOCLIP);
 	
+    // [crispy] fast polling
+    if (player == &players[consoleplayer])
+    {
+        localview.ticangle += localview.ticangleturn << 16;
+        localview.ticangleturn = 0;
+    }
+
     if (cmd->forwardmove && onground)
 	P_Thrust (player, player->mo->angle, cmd->forwardmove*2048);
+    else
+    // [crispy] in-air movement is only possible with jumping enabled
+    if (cmd->forwardmove && critical->jump)
+        P_Thrust (player, player->mo->angle, FRACUNIT >> 8);
     
     if (cmd->sidemove && onground)
 	P_Thrust (player, player->mo->angle-ANG90, cmd->sidemove*2048);
+    else
+    // [crispy] in-air movement is only possible with jumping enabled
+    if (cmd->sidemove && critical->jump)
+            P_Thrust(player, player->mo->angle-ANG90, FRACUNIT >> 8);
 
     if ( (cmd->forwardmove || cmd->sidemove) 
 	 && player->mo->state == &states[S_PLAY] )
     {
 	P_SetMobjState (player->mo, S_PLAY_RUN1);
+    }
+
+    // [crispy] apply lookdir delta
+    look = cmd->lookfly & 15;
+    if (look > 7)
+    {
+        look -= 16;
+    }
+    if (look)
+    {
+        if (look == TOCENTER)
+        {
+            player->centering = true;
+        }
+        else
+        {
+            cmd->lookdir = MLOOKUNIT * 5 * look;
+        }
+    }
+    if (!menuactive && !demoplayback)
+    {
+	player->lookdir = BETWEEN(-LOOKDIRMIN * MLOOKUNIT,
+	                          LOOKDIRMAX * MLOOKUNIT,
+	                          player->lookdir + cmd->lookdir);
     }
 }	
 
@@ -231,6 +283,31 @@ void P_PlayerThink (player_t* player)
     ticcmd_t*		cmd;
     weapontype_t	newweapon;
 	
+    // [AM] Assume we can interpolate at the beginning
+    //      of the tic.
+    player->mo->interp = true;
+
+    // [AM] Store starting position for player interpolation.
+    player->mo->oldx = player->mo->x;
+    player->mo->oldy = player->mo->y;
+    player->mo->oldz = player->mo->z;
+    player->mo->oldangle = player->mo->angle;
+    player->oldviewz = player->viewz;
+    player->oldlookdir = player->lookdir;
+    player->oldrecoilpitch = player->recoilpitch;
+
+    // [crispy] fast polling
+    if (player == &players[consoleplayer])
+    {
+        localview.oldticangle = localview.ticangle;
+    }
+
+    // [crispy] update weapon sound source coordinates
+    if (player->so != player->mo)
+    {
+	memcpy(player->so, player->mo, sizeof(degenmobj_t));
+    }
+
     // fixme: do this in the cheat code
     if (player->cheats & CF_NOCLIP)
 	player->mo->flags |= MF_NOCLIP;
@@ -248,10 +325,51 @@ void P_PlayerThink (player_t* player)
     }
 			
 	
+    // [crispy] center view
+    // e.g. after teleporting, dying, jumping and on demand
+    if (player->centering)
+    {
+        if (player->lookdir > 0)
+        {
+            player->lookdir -= 8 * MLOOKUNIT;
+        }
+        else if (player->lookdir < 0)
+        {
+            player->lookdir += 8 * MLOOKUNIT;
+        }
+        if (abs(player->lookdir) < 8 * MLOOKUNIT)
+        {
+            player->lookdir = 0;
+            player->centering = false;
+        }
+    }
+
+    // [crispy] weapon recoil pitch
+    if (player->recoilpitch)
+    {
+        if (player->recoilpitch > 0)
+        {
+            player->recoilpitch -= 1;
+        }
+        else if (player->recoilpitch < 0)
+        {
+            player->recoilpitch += 1;
+        }
+    }
+
     if (player->playerstate == PST_DEAD)
     {
 	P_DeathThink (player);
 	return;
+    }
+
+    // [crispy] negative player health
+    player->neghealth = player->health;
+
+    // [crispy] delay next possible jump
+    if (player->jumpTics)
+    {
+        player->jumpTics--;
     }
     
     // Move around.
@@ -267,6 +385,21 @@ void P_PlayerThink (player_t* player)
     if (player->mo->subsector->sector->special)
 	P_PlayerInSpecialSector (player);
     
+    // [crispy] jumping: apply vertical momentum
+    if (cmd->arti)
+    {
+        if ((cmd->arti & AFLAG_JUMP) && onground &&
+            player->viewz < player->mo->ceilingz-16*FRACUNIT &&
+            !player->jumpTics)
+        {
+            // [crispy] Hexen sets 9; Strife adds 8
+            player->mo->momz = (7 + critical->jump) * FRACUNIT;
+            player->jumpTics = 18;
+            // [NS] Jump sound.
+            S_StartSoundOptional(player->mo, sfx_pljump, -1);
+        }
+    }
+
     // Check for weapon change.
 
     // A special event has no other buttons.
@@ -288,7 +421,7 @@ void P_PlayerThink (player_t* player)
 	    newweapon = wp_chainsaw;
 	}
 	
-	if ( (gamemode == commercial)
+	if ( (crispy->havessg)
 	    && newweapon == wp_shotgun 
 	    && player->weaponowned[wp_supershotgun]
 	    && player->readyweapon != wp_supershotgun)
@@ -318,6 +451,12 @@ void P_PlayerThink (player_t* player)
 	{
 	    P_UseLines (player);
 	    player->usedown = true;
+	    // [crispy] "use" button timer
+	    if (crispy->btusetimer)
+	    {
+		player->btuse = leveltime;
+		player->btuse_tics = 5*TICRATE/2; // [crispy] 2.5 seconds
+	    }
 	}
     }
     else
@@ -357,9 +496,10 @@ void P_PlayerThink (player_t* player)
     {
 	if (player->powers[pw_invulnerability] > 4*32
 	    || (player->powers[pw_invulnerability]&8) )
-	    player->fixedcolormap = INVERSECOLORMAP;
+	    player->fixedcolormap = a11y_invul_colormap ? INVERSECOLORMAP : 1; // [crispy] A11Y
 	else
-	    player->fixedcolormap = 0;
+	    // [crispy] Visor effect when Invulnerability is fading out
+	    player->fixedcolormap = (player->powers[pw_infrared] && a11y_invul_colormap) ? 1 : 0; // [crispy] A11Y
     }
     else if (player->powers[pw_infrared])	
     {

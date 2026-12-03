@@ -38,6 +38,7 @@
 
 #include "net_defs.h"
 
+#include "crispy.h"
 
 
 // ------------------------
@@ -248,6 +249,9 @@ extern  wbstartstruct_t		wminfo;
 // File handling stuff.
 extern  char *          savegamedir;
 
+// [crispy]
+extern FILE *save_stream;
+
 // if true, load all graphics at level load
 extern  boolean         precache;
 
@@ -257,6 +261,8 @@ extern  boolean         precache;
 extern  gamestate_t     wipegamestate;
 
 extern  int             mouseSensitivity;
+extern  int             mouseSensitivity_x2; // [crispy]
+extern  int             mouseSensitivity_y; // [crispy]
 
 //extern  int             bodyqueslot; [STRIFE] unused
 

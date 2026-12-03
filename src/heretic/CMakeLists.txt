@@ -21,9 +21,12 @@ add_library(heretic STATIC
             m_random.c          m_random.h
             mn_menu.c
                                 p_action.h
+            p_blockmap.c
             p_ceilng.c
             p_doors.c
             p_enemy.c
+            p_extnodes.c
+            p_extsaveg.c        p_extsaveg.h
             p_floor.c
             p_inter.c
             p_lights.c
@@ -41,6 +44,7 @@ add_library(heretic STATIC
             p_telept.c
             p_tick.c
             p_user.c
+            r_bmaps.c           r_bmaps.h
             r_bsp.c
             r_data.c
             r_draw.c
@@ -48,6 +52,7 @@ add_library(heretic STATIC
             r_main.c
             r_plane.c
             r_segs.c
+            r_swirl.c           r_swirl.h
             r_things.c
             sb_bar.c
             sounds.c            sounds.h

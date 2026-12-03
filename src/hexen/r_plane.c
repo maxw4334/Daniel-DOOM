@@ -48,32 +48,36 @@ boolean DoubleSky;
 planefunction_t floorfunc, ceilingfunc;
 
 // Opening
-visplane_t visplanes[MAXVISPLANES], *lastvisplane;
+visplane_t *visplanes = NULL, *lastvisplane;
+static int		numvisplanes;
 visplane_t *floorplane, *ceilingplane;
-short openings[MAXOPENINGS], *lastopening;
+int openings[MAXOPENINGS], *lastopening; // [crispy] 32-bit integer math
 
 // Clip values are the solid pixel bounding the range.
 // floorclip start out SCREENHEIGHT
 // ceilingclip starts out -1
-short floorclip[SCREENWIDTH];
-short ceilingclip[SCREENWIDTH];
+int floorclip[MAXWIDTH]; // [crispy] 32-bit integer math
+int ceilingclip[MAXWIDTH]; // [crispy] 32-bit integer math
 
 // spanstart holds the start of a plane span, initialized to 0
-int spanstart[SCREENHEIGHT];
-int spanstop[SCREENHEIGHT];
+int spanstart[MAXHEIGHT];
+int spanstop[MAXHEIGHT];
 
 // Texture mapping
 lighttable_t **planezlight;
 fixed_t planeheight;
-fixed_t yslope[SCREENHEIGHT];
-fixed_t distscale[SCREENWIDTH];
+fixed_t *yslope;
+fixed_t yslopes[LOOKDIRS][MAXHEIGHT]; // [crispy]
+fixed_t distscale[MAXWIDTH];
 fixed_t basexscale, baseyscale;
-fixed_t cachedheight[SCREENHEIGHT];
-fixed_t cacheddistance[SCREENHEIGHT];
-fixed_t cachedxstep[SCREENHEIGHT];
-fixed_t cachedystep[SCREENHEIGHT];
+fixed_t cachedheight[MAXHEIGHT];
+fixed_t cacheddistance[MAXHEIGHT];
+fixed_t cachedxstep[MAXHEIGHT];
+fixed_t cachedystep[MAXHEIGHT];
 
 // PRIVATE DATA DEFINITIONS ------------------------------------------------
+static fixed_t xsmoothscrolloffset; // [crispy]
+static fixed_t ysmoothscrolloffset; // [crispy]
 
 // CODE --------------------------------------------------------------------
 
@@ -134,9 +138,9 @@ void R_InitPlanes(void)
 
 void R_MapPlane(int y, int x1, int x2)
 {
-    angle_t angle;
-    fixed_t distance, length;
+    fixed_t distance;
     unsigned index;
+    int dx, dy;
 
 #ifdef RANGECHECK
     if (x2 < x1 || x1 < 0 || x2 >= viewwidth || (unsigned) y > viewheight)
@@ -145,12 +149,26 @@ void R_MapPlane(int y, int x1, int x2)
     }
 #endif
 
+// [crispy] visplanes with the same flats now match up far better than before
+// adapted from prboom-plus/src/r_plane.c:191-239, translated to fixed-point math
+//
+// SoM: because centery is an actual row of pixels (and it isn't really the
+// center row because there are an even number of rows) some corrections need
+// to be made depending on where the row lies relative to the centery row.
+
+    if (centery == y)
+    {
+	return;
+    }
+
+    dy = (abs(centery - y) << FRACBITS) + (y < centery ? -FRACUNIT : FRACUNIT) / 2;
+
     if (planeheight != cachedheight[y])
     {
         cachedheight[y] = planeheight;
         distance = cacheddistance[y] = FixedMul(planeheight, yslope[y]);
-        ds_xstep = cachedxstep[y] = FixedMul(distance, basexscale);
-        ds_ystep = cachedystep[y] = FixedMul(distance, baseyscale);
+        ds_xstep = cachedxstep[y] = FixedDiv(FixedMul(viewsin, planeheight), dy) << detailshift;
+        ds_ystep = cachedystep[y] = FixedDiv(FixedMul(viewcos, planeheight), dy) << detailshift;
     }
     else
     {
@@ -159,10 +177,13 @@ void R_MapPlane(int y, int x1, int x2)
         ds_ystep = cachedystep[y];
     }
 
-    length = FixedMul(distance, distscale[x1]);
-    angle = (viewangle + xtoviewangle[x1]) >> ANGLETOFINESHIFT;
-    ds_xfrac = viewx + FixedMul(finecosine[angle], length);
-    ds_yfrac = -viewy - FixedMul(finesine[angle], length);
+    dx = x1 - centerx;
+    ds_xfrac = viewx + FixedMul(viewcos, distance) + dx * ds_xstep;
+    ds_yfrac = -viewy - FixedMul(viewsin, distance) + dx * ds_ystep;
+
+     // [crispy]
+    ds_xfrac += xsmoothscrolloffset;
+    ds_yfrac += ysmoothscrolloffset;
 
     if (fixedcolormap)
     {
@@ -216,6 +237,31 @@ void R_ClearPlanes(void)
     baseyscale = -FixedDiv(finesine[angle], centerxfrac);
 }
 
+// [crispy] remove MAXVISPLANES limit
+static void R_RaiseVisplanes (visplane_t** vp)
+{
+    if (lastvisplane - visplanes == numvisplanes)
+    {
+	int numvisplanes_old = numvisplanes;
+	visplane_t* visplanes_old = visplanes;
+
+	numvisplanes = numvisplanes ? 2 * numvisplanes : MAXVISPLANES;
+	visplanes = I_Realloc(visplanes, numvisplanes * sizeof(*visplanes));
+	memset(visplanes + numvisplanes_old, 0, (numvisplanes - numvisplanes_old) * sizeof(*visplanes));
+
+	lastvisplane = visplanes + numvisplanes_old;
+	floorplane = visplanes + (floorplane - visplanes_old);
+	ceilingplane = visplanes + (ceilingplane - visplanes_old);
+
+	if (numvisplanes_old)
+	    fprintf(stderr, "R_FindPlane: Hit MAXVISPLANES limit at %d, raised to %d.\n", numvisplanes_old, numvisplanes);
+
+	// keep the pointer passed as argument in relation to the visplanes pointer
+	if (vp)
+	    *vp = visplanes + (*vp - visplanes_old);
+    }
+}
+
 //==========================================================================
 //
 // R_FindPlane
@@ -251,11 +297,7 @@ visplane_t *R_FindPlane(fixed_t height, int picnum,
         return (check);
     }
 
-    if (lastvisplane - visplanes == MAXVISPLANES)
-    {
-        I_Error("R_FindPlane: no more visplanes");
-    }
-
+    R_RaiseVisplanes(&check);
     lastvisplane++;
     check->height = height;
     check->picnum = picnum;
@@ -302,7 +344,7 @@ visplane_t *R_CheckPlane(visplane_t * pl, int start, int stop)
 
     for (x = intrl; x <= intrh; x++)
     {
-        if (pl->top[x] != 0xff)
+        if (pl->top[x] != 0xffffffffu) // [crispy] hires / 32-bit integer math
         {
             break;
         }
@@ -316,6 +358,7 @@ visplane_t *R_CheckPlane(visplane_t * pl, int start, int stop)
     }
 
     // Make a new visplane
+    R_RaiseVisplanes(&pl);
     lastvisplane->height = pl->height;
     lastvisplane->picnum = pl->picnum;
     lastvisplane->lightlevel = pl->lightlevel;
@@ -334,7 +377,8 @@ visplane_t *R_CheckPlane(visplane_t * pl, int start, int stop)
 //
 //==========================================================================
 
-void R_MakeSpans(int x, int t1, int b1, int t2, int b2)
+// [crispy] 32-bit integer math
+void R_MakeSpans(int x, unsigned int t1, unsigned int b1, unsigned int t2, unsigned int b2)
 {
     while (t1 < t2 && t1 <= b1)
     {
@@ -375,21 +419,27 @@ void R_DrawPlanes(void)
     byte *tempSource;
     byte *source;
     byte *source2;
-    byte *dest;
+    pixel_t *dest;
     int count;
     int offset;
     int skyTexture;
     int offset2;
     int skyTexture2;
     int scrollOffset;
+    int frac;
+    int fracstep = FRACUNIT >> crispy->hires;
+    static int interpfactor; // [crispy]
+    int heightmask; // [crispy]
+    static int prev_skyTexture, prev_skyTexture2, skyheight; // [crispy]
+    int angle2, smoothDelta1 = 0, smoothDelta2 = 0; // [crispy] smooth sky scrolling
 
 #ifdef RANGECHECK
-    if (ds_p - drawsegs > MAXDRAWSEGS)
+    if (ds_p - drawsegs > numdrawsegs)
     {
         I_Error("R_DrawPlanes: drawsegs overflow (%td)",
                 ds_p - drawsegs);
     }
-    if (lastvisplane - visplanes > MAXVISPLANES)
+    if (lastvisplane - visplanes > numvisplanes)
     {
         I_Error("R_DrawPlanes: visplane overflow (%td)",
                 lastvisplane - visplanes);
@@ -411,43 +461,114 @@ void R_DrawPlanes(void)
         {                       // Sky flat
             if (DoubleSky)
             {                   // Render 2 layers, sky 1 in front
-                offset = Sky1ColumnOffset >> 16;
                 skyTexture = texturetranslation[Sky1Texture];
-                offset2 = Sky2ColumnOffset >> 16;
                 skyTexture2 = texturetranslation[Sky2Texture];
+                if (crispy->uncapped)
+                {
+                    offset = 0;
+                    offset2 = 0;
+                    smoothDelta1 = Sky1ColumnOffset << 6;
+                    smoothDelta2 = Sky2ColumnOffset << 6;
+                }
+                else
+                {
+                    offset = Sky1ColumnOffset >> 16;
+                    offset2 = Sky2ColumnOffset >> 16;
+                }
+
+                if (skyTexture != prev_skyTexture ||
+                    skyTexture2 != prev_skyTexture2)
+                {
+                    skyheight = MIN(R_GetPatchHeight(skyTexture, 0),
+                                    R_GetPatchHeight(skyTexture2, 0));
+                    prev_skyTexture = skyTexture;
+                    prev_skyTexture2 = skyTexture2;
+                }
+
                 for (x = pl->minx; x <= pl->maxx; x++)
                 {
                     dc_yl = pl->top[x];
                     dc_yh = pl->bottom[x];
-                    if (dc_yl <= dc_yh)
+                    if ((unsigned) dc_yl <= dc_yh) // [crispy] 32-bit integer math
                     {
                         count = dc_yh - dc_yl;
                         if (count < 0)
                         {
                             return;
                         }
-                        angle = (viewangle + xtoviewangle[x])
+                        angle = (viewangle + smoothDelta1 + xtoviewangle[x])
                             >> ANGLETOSKYSHIFT;
-                        source = R_GetColumn(skyTexture, angle + offset)
-                            + SKYTEXTUREMIDSHIFTED + (dc_yl - centery);
-                        source2 = R_GetColumn(skyTexture2, angle + offset2)
-                            + SKYTEXTUREMIDSHIFTED + (dc_yl - centery);
+                        angle2 = (viewangle + smoothDelta2 + xtoviewangle[x])
+                            >> ANGLETOSKYSHIFT;
+                        source = R_GetColumn(skyTexture, angle + offset);
+                        source2 = R_GetColumn(skyTexture2, angle2 + offset2);
                         dest = ylookup[dc_yl] + columnofs[x];
-                        do
+                        frac = SKYTEXTUREMIDSHIFTED * FRACUNIT + (dc_yl - centery) * fracstep;
+
+                        // not a power of 2 -- killough
+                        if (skyheight & (skyheight - 1))
                         {
-                            if (*source)
-                            {
-                                *dest = *source++;
-                                source2++;
-                            }
+                            heightmask = skyheight << FRACBITS;
+
+                            if (frac < 0)
+                                while ((frac += heightmask) < 0);
                             else
+                                while (frac >= heightmask)
+                                    frac -= heightmask;
+
+                            do
                             {
-                                *dest = *source2++;
-                                source++;
-                            }
-                            dest += SCREENWIDTH;
+                                if (source[frac >> FRACBITS])
+                                {
+#ifndef CRISPY_TRUECOLOR
+                                    *dest = source[frac >> FRACBITS];
+#else
+                                    *dest = pal_color[source[frac >> FRACBITS]];
+#endif
+                                }
+                                else
+                                {
+#ifndef CRISPY_TRUECOLOR
+                                    *dest = source2[frac >> FRACBITS];
+#else
+                                    *dest = pal_color[source2[frac >> FRACBITS]];
+#endif
+                                }
+                                dest += SCREENWIDTH;
+                                if ((frac += fracstep) >= heightmask)
+                                {
+                                    frac -= heightmask;
+                                }
+                            } while (count--);
                         }
-                        while (count--);
+                        // texture height is a power of 2 -- killough
+                        else
+                        {
+                            heightmask = skyheight - 1;
+
+                            do
+                            {
+                                if (source[(frac >> FRACBITS) & heightmask])
+                                {
+#ifndef CRISPY_TRUECOLOR
+                                    *dest = source[(frac >> FRACBITS) & heightmask];
+#else
+                                    *dest = pal_color[source[(frac >> FRACBITS) & heightmask]];
+#endif
+                                }
+                                else
+                                {
+#ifndef CRISPY_TRUECOLOR
+                                    *dest = source2[(frac >> FRACBITS) & heightmask];
+#else
+                                    *dest = pal_color[source2[(frac >> FRACBITS) & heightmask]];
+#endif
+                                }
+
+                                dest += SCREENWIDTH;
+                                frac += fracstep;
+                            } while (count--);
+                        }
                     }
                 }
                 continue;       // Next visplane
@@ -461,31 +582,82 @@ void R_DrawPlanes(void)
                 }
                 else
                 {               // Use sky 1
-                    offset = Sky1ColumnOffset >> 16;
+                    if (crispy->uncapped)
+                    {
+                        offset = 0;
+                        smoothDelta1 = Sky1ColumnOffset << 6;
+                    }
+                    else
+                    {
+                        offset = Sky1ColumnOffset >> 16;
+                    }
                     skyTexture = texturetranslation[Sky1Texture];
                 }
+
+                if (skyTexture != prev_skyTexture)
+                {
+                    skyheight = R_GetPatchHeight(skyTexture, 0);
+                    prev_skyTexture = skyTexture;
+                }
+
                 for (x = pl->minx; x <= pl->maxx; x++)
                 {
                     dc_yl = pl->top[x];
                     dc_yh = pl->bottom[x];
-                    if (dc_yl <= dc_yh)
+                    if ((unsigned) dc_yl <= dc_yh) // [crispy] 32-bit integer math
                     {
                         count = dc_yh - dc_yl;
                         if (count < 0)
                         {
                             return;
                         }
-                        angle = (viewangle + xtoviewangle[x])
+                        angle = (viewangle + smoothDelta1 + xtoviewangle[x])
                             >> ANGLETOSKYSHIFT;
-                        source = R_GetColumn(skyTexture, angle + offset)
-                            + SKYTEXTUREMIDSHIFTED + (dc_yl - centery);
+                        source = R_GetColumn(skyTexture, angle + offset);
                         dest = ylookup[dc_yl] + columnofs[x];
-                        do
+                        frac = SKYTEXTUREMIDSHIFTED * FRACUNIT + (dc_yl - centery) * fracstep;
+                        // not a power of 2 -- killough
+                        if (skyheight & (skyheight - 1))
                         {
-                            *dest = *source++;
-                            dest += SCREENWIDTH;
+                            heightmask = skyheight << FRACBITS;
+
+                            if (frac < 0)
+                                while ((frac += heightmask) < 0);
+                            else
+                                while (frac >= heightmask)
+                                    frac -= heightmask;
+
+                            do
+                            {
+#ifndef CRISPY_TRUECOLOR
+                                *dest = source[frac >> FRACBITS];
+#else
+                                *dest = pal_color[source[frac >> FRACBITS]];
+#endif
+                                dest += SCREENWIDTH;
+
+                                if ((frac += fracstep) >= heightmask)
+                                {
+                                    frac -= heightmask;
+                                }
+                            } while (count--);
                         }
-                        while (count--);
+                        // texture height is a power of 2 -- killough
+                        else
+                        {
+                            heightmask = skyheight - 1;
+
+                            do
+                            {
+#ifndef CRISPY_TRUECOLOR
+                                *dest = source[(frac >> FRACBITS) & heightmask];
+#else
+                                *dest = pal_color[source[(frac >> FRACBITS) & heightmask]];
+#endif
+                                dest += SCREENWIDTH;
+                                frac += fracstep;
+                            } while (count--);
+                        }
                     }
                 }
                 continue;       // Next visplane
@@ -495,35 +667,66 @@ void R_DrawPlanes(void)
         tempSource = W_CacheLumpNum(firstflat +
                                     flattranslation[pl->picnum], PU_STATIC);
         scrollOffset = leveltime >> 1 & 63;
+
+        // [crispy] Use old value of interpfactor if uncapped and paused. This
+        // ensures that scrolling stops smoothly when pausing.
+        if (crispy->uncapped && leveltime > oldleveltime)
+        {
+            // [crispy] Scrolling normally advances every *other* gametic, so
+            // interpolation needs to span two tics
+            if (leveltime & 1)
+            {
+                interpfactor = (FRACUNIT + fractionaltic) >> 1;
+            }
+            else
+            {
+                interpfactor = fractionaltic >> 1;
+            }
+        }
+        else if (!crispy->uncapped)
+        {
+            interpfactor = 0;
+        }
+
         switch (pl->special)
         {                       // Handle scrolling flats
             case 201:
             case 202:
             case 203:          // Scroll_North_xxx
+                xsmoothscrolloffset = 0;
+                ysmoothscrolloffset = interpfactor << (pl->special - 201);
                 ds_source = tempSource + ((scrollOffset
                                            << (pl->special - 201) & 63) << 6);
                 break;
             case 204:
             case 205:
             case 206:          // Scroll_East_xxx
+                xsmoothscrolloffset = -(interpfactor << (pl->special - 204));
+                ysmoothscrolloffset = 0;
                 ds_source = tempSource + ((63 - scrollOffset)
                                           << (pl->special - 204) & 63);
                 break;
             case 207:
             case 208:
             case 209:          // Scroll_South_xxx
+                xsmoothscrolloffset = 0;
+                ysmoothscrolloffset = -(interpfactor << (pl->special - 207));
                 ds_source = tempSource + (((63 - scrollOffset)
                                            << (pl->special - 207) & 63) << 6);
                 break;
             case 210:
             case 211:
             case 212:          // Scroll_West_xxx
+                xsmoothscrolloffset = interpfactor << (pl->special - 210);
+                ysmoothscrolloffset = 0;
                 ds_source = tempSource + (scrollOffset
                                           << (pl->special - 210) & 63);
                 break;
             case 213:
             case 214:
             case 215:          // Scroll_NorthWest_xxx
+                xsmoothscrolloffset = interpfactor << (pl->special - 213);
+                ysmoothscrolloffset = interpfactor << (pl->special - 213);
                 ds_source = tempSource + (scrollOffset
                                           << (pl->special - 213) & 63) +
                     ((scrollOffset << (pl->special - 213) & 63) << 6);
@@ -531,6 +734,8 @@ void R_DrawPlanes(void)
             case 216:
             case 217:
             case 218:          // Scroll_NorthEast_xxx
+                xsmoothscrolloffset = -(interpfactor << (pl->special - 216));
+                ysmoothscrolloffset = interpfactor << (pl->special - 216);
                 ds_source = tempSource + ((63 - scrollOffset)
                                           << (pl->special - 216) & 63) +
                     ((scrollOffset << (pl->special - 216) & 63) << 6);
@@ -538,6 +743,8 @@ void R_DrawPlanes(void)
             case 219:
             case 220:
             case 221:          // Scroll_SouthEast_xxx
+                xsmoothscrolloffset = -(interpfactor << (pl->special - 219));
+                ysmoothscrolloffset = -(interpfactor << (pl->special - 219));
                 ds_source = tempSource + ((63 - scrollOffset)
                                           << (pl->special - 219) & 63) +
                     (((63 - scrollOffset) << (pl->special - 219) & 63) << 6);
@@ -545,16 +752,20 @@ void R_DrawPlanes(void)
             case 222:
             case 223:
             case 224:          // Scroll_SouthWest_xxx
+                xsmoothscrolloffset = interpfactor << (pl->special - 222);
+                ysmoothscrolloffset = -(interpfactor << (pl->special - 222));
                 ds_source = tempSource + (scrollOffset
                                           << (pl->special - 222) & 63) +
                     (((63 - scrollOffset) << (pl->special - 222) & 63) << 6);
                 break;
             default:
+                xsmoothscrolloffset = 0;
+                ysmoothscrolloffset = 0;
                 ds_source = tempSource;
                 break;
         }
         planeheight = abs(pl->height - viewz);
-        light = (pl->lightlevel >> LIGHTSEGSHIFT) + extralight;
+        light = (pl->lightlevel >> LIGHTSEGSHIFT) + (extralight * LIGHTBRIGHT); // [crispy] smooth diminishing lighting
         if (light >= LIGHTLEVELS)
         {
             light = LIGHTLEVELS - 1;
@@ -565,8 +776,8 @@ void R_DrawPlanes(void)
         }
         planezlight = zlight[light];
 
-        pl->top[pl->maxx + 1] = 0xff;
-        pl->top[pl->minx - 1] = 0xff;
+        pl->top[pl->maxx + 1] = 0xffffffff; // [crispy] hires / 32-bit integer math
+        pl->top[pl->minx - 1] = 0xffffffff; // [crispy] hires / 32-bit integer math
 
         stop = pl->maxx + 1;
         for (x = pl->minx; x <= stop; x++)

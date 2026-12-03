@@ -17,6 +17,7 @@
 
 // HEADER FILES ------------------------------------------------------------
 
+#include "m_misc.h" // [crispy] M_snprintf
 #include "h2def.h"
 #include "i_system.h"
 #include "i_video.h"
@@ -26,6 +27,7 @@
 #include "v_video.h"
 #include "i_swap.h"
 #include "am_map.h"
+#include "v_trans.h" // [crispy] blending functions
 
 
 // MACROS ------------------------------------------------------------------
@@ -61,9 +63,14 @@ static int FinaleLumpNum;
 static int FontABaseLump;
 static char *FinaleText;
 
+#ifndef CRISPY_TRUECOLOR
 static fixed_t *Palette;
 static fixed_t *PaletteDelta;
 static byte *RealPalette;
+#else
+static int BlendTic; // [crispy] tics representing opacity value for blending function
+#define BLENDSTEP  4 // [crispy] step of increasing/decreasing opacity value
+#endif
 
 // CODE --------------------------------------------------------------------
 
@@ -153,6 +160,26 @@ void F_Ticker(void)
     {
         FadePic();
     }
+#ifdef CRISPY_TRUECOLOR
+    // [crispy] Fade in (from-black-to-normal) on 0 and 4 stages,
+    // and fade out (from normal-to-black) on 3 stage.
+    if (FinaleStage == 0 || FinaleStage == 4)
+    {
+        BlendTic += BLENDSTEP;
+        if (BlendTic > 255)
+        {
+            BlendTic = 255;
+        }
+    }
+    if (FinaleStage == 3)
+    {
+        BlendTic -= BLENDSTEP;
+        if (BlendTic < 0)
+        {
+            BlendTic = 0;
+        }
+    }
+#endif
 }
 
 //===========================================================================
@@ -169,8 +196,7 @@ static void TextWrite(void)
     int cx, cy;
     patch_t *w;
 
-    memcpy(I_VideoBuffer, W_CacheLumpNum(FinaleLumpNum, PU_CACHE),
-           SCREENWIDTH * SCREENHEIGHT);
+    V_DrawFullscreenRawOrPatch(FinaleLumpNum); // [crispy]
     if (FinaleStage == 5)
     {                           // Chess pic, draw the correct character graphic
         if (netgame)
@@ -241,6 +267,7 @@ static void TextWrite(void)
 
 static void InitializeFade(boolean fadeIn)
 {
+#ifndef CRISPY_TRUECOLOR
     unsigned i;
 
     Palette = Z_Malloc(768 * sizeof(fixed_t), PU_STATIC, 0);
@@ -269,6 +296,10 @@ static void InitializeFade(boolean fadeIn)
         }
     }
     I_SetPalette(RealPalette);
+#else
+    // [crispy] reset blending tic to initial value
+    BlendTic = fadeIn ? 0 : 255;
+#endif
 }
 
 //===========================================================================
@@ -279,9 +310,11 @@ static void InitializeFade(boolean fadeIn)
 
 static void DeInitializeFade(void)
 {
+#ifndef CRISPY_TRUECOLOR
     Z_Free(Palette);
     Z_Free(PaletteDelta);
     Z_Free(RealPalette);
+#endif
 }
 
 //===========================================================================
@@ -292,6 +325,7 @@ static void DeInitializeFade(void)
 
 static void FadePic(void)
 {
+#ifndef CRISPY_TRUECOLOR
     unsigned i;
 
     for (i = 0; i < 768; i++)
@@ -300,6 +334,7 @@ static void FadePic(void)
         RealPalette[i] = Palette[i] >> FRACBITS;
     }
     I_SetPalette(RealPalette);
+#endif
 }
 
 //===========================================================================
@@ -310,8 +345,7 @@ static void FadePic(void)
 
 static void DrawPic(void)
 {
-    memcpy(I_VideoBuffer, W_CacheLumpNum(FinaleLumpNum, PU_CACHE),
-           SCREENWIDTH * SCREENHEIGHT);
+    V_DrawFullscreenRawOrPatch(FinaleLumpNum); // [crispy]
     if (FinaleStage == 4 || FinaleStage == 5)
     {                           // Chess pic, draw the correct character graphic
         if (netgame)
@@ -325,6 +359,13 @@ static void DrawPic(void)
                                               1, PU_CACHE));
         }
     }
+#ifdef CRISPY_TRUECOLOR
+    // [crispy] apply true color blending on top of patch drawing functions
+    for (int y = 0; y < SCREENWIDTH * SCREENHEIGHT; y++)
+    {
+        I_VideoBuffer[y] = I_BlendDark(I_VideoBuffer[y], BlendTic);
+    }
+#endif
 }
 
 //===========================================================================
@@ -365,16 +406,24 @@ void F_Drawer(void)
 
 static char *GetFinaleText(int sequence)
 {
-    const char *msgLumpName;
+    // const char *msgLumpName;
+    char msgLumpName[9]; // [crispy]
     int msgSize;
     int msgLump;
+
+// [crispy] construct the name instead
+/*
     static const char *winMsgLumpNames[] = {
         "win1msg",
         "win2msg",
         "win3msg"
     };
-
-    msgLumpName = winMsgLumpNames[sequence];
+*/
+    // [crispy] add suffix for Deathkings
+    if (crispy->havedeathkings && gameepisode == 2)
+        M_snprintf(msgLumpName, sizeof(msgLumpName), "WIN%dMSGD", sequence + 1);
+    else
+        M_snprintf(msgLumpName, sizeof(msgLumpName), "WIN%dMSG", sequence + 1);
     msgLump = W_GetNumForName(msgLumpName);
     msgSize = W_LumpLength(msgLump);
     if (msgSize >= MAX_INTRMSN_MESSAGE_SIZE)

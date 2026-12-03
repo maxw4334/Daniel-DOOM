@@ -28,13 +28,17 @@
 #define WINDOW_HELP_URL "https://www.chocolate-doom.org/setup-keyboard"
 
 int vanilla_keyboard_mapping = 1;
+int runcentering = 1; // [crispy]
 
 static int always_run = 0;
 
 // Keys within these groups cannot have the same value.
 
 static int *controls[] = { &key_left, &key_right, &key_up, &key_down,
+                           &key_alt_up, &key_alt_down,
+                           &key_reverse, &key_toggleautorun, &key_togglenovert,
                            &key_strafeleft, &key_straferight, &key_fire,
+                           &key_alt_strafeleft, &key_alt_straferight,
                            &key_use, &key_strafe, &key_speed, &key_jump,
                            &key_flyup, &key_flydown, &key_flycenter,
                            &key_lookup, &key_lookdown, &key_lookcenter,
@@ -53,18 +57,19 @@ static int *controls[] = { &key_left, &key_right, &key_up, &key_down,
                            &key_arti_blastradius, &key_arti_teleport,
                            &key_arti_teleportother, &key_arti_egg,
                            &key_arti_invulnerability,
-                           &key_prevweapon, &key_nextweapon, NULL };
+                           &key_prevweapon, &key_nextweapon, &key_demospeed, NULL };
 
 static int *menu_nav[] = { &key_menu_activate, &key_menu_up, &key_menu_down,
                            &key_menu_left, &key_menu_right, &key_menu_back,
-                           &key_menu_forward, NULL };
+                           &key_menu_forward, &key_menu_del, NULL };
 
 static int *shortcuts[] = { &key_menu_help, &key_menu_save, &key_menu_load,
                             &key_menu_volume, &key_menu_detail, &key_menu_qsave,
                             &key_menu_endgame, &key_menu_messages, &key_spy,
                             &key_menu_qload, &key_menu_quit, &key_menu_gamma,
+                            &key_menu_nextlevel, &key_menu_reloadlevel,
                             &key_menu_incscreen, &key_menu_decscreen, 
-                            &key_menu_screenshot,
+                            &key_menu_screenshot, &key_menu_cleanscreenshot,
                             &key_message_refresh, &key_multi_msg,
                             &key_multi_msgplayer[0], &key_multi_msgplayer[1],
                             &key_multi_msgplayer[2], &key_multi_msgplayer[3], NULL };
@@ -73,6 +78,7 @@ static int *map_keys[] = { &key_map_north, &key_map_south, &key_map_east,
                            &key_map_west, &key_map_zoomin, &key_map_zoomout,
                            &key_map_toggle, &key_map_maxzoom, &key_map_follow,
                            &key_map_grid, &key_map_mark, &key_map_clearmark,
+                           &key_map_overlay, &key_map_rotate,
                            NULL };
 
 static void UpdateJoybSpeed(TXT_UNCAST_ARG(widget), TXT_UNCAST_ARG(var))
@@ -200,18 +206,48 @@ static void ConfigExtraKeys(TXT_UNCAST_ARG(widget), TXT_UNCAST_ARG(unused))
 
     TXT_SetColumnWidths(table, 21, 9);
 
-    if (extra_keys)
+    if (extra_keys || 1) // Crispy
     {
         // When we have extra controls, a scrollable pane must be used.
 
         scrollpane = TXT_NewScrollPane(0, 13, table);
         TXT_AddWidget(window, scrollpane);
 
+
+        if (gamemission == doom)
+        {
+        AddSectionLabel(table, "View", false);
+
+        AddKeyControl(table, "Look up [*]", &key_lookup);
+        AddKeyControl(table, "Look down [*]", &key_lookdown);
+        AddKeyControl(table, "Center view [*]", &key_lookcenter);
+
+        AddSectionLabel(table, "Movement", false);
+        AddKeyControl(table, "Move Forward (alt.)", &key_alt_up);
+        AddKeyControl(table, "Move Backward (alt.)", &key_alt_down);
+        AddKeyControl(table, "Strafe Left (alt.)", &key_alt_strafeleft);
+        AddKeyControl(table, "Strafe Right (alt.)", &key_alt_straferight);
+        AddKeyControl(table, "Toggle always run", &key_toggleautorun);
+        AddKeyControl(table, "Toggle vert. mouse", &key_togglenovert);
+        AddKeyControl(table, "Quick Reverse", &key_reverse);
+        }
+        else
+        {
         AddSectionLabel(table, "View", false);
 
         AddKeyControl(table, "Look up", &key_lookup);
         AddKeyControl(table, "Look down", &key_lookdown);
         AddKeyControl(table, "Center view", &key_lookcenter);
+
+        AddSectionLabel(table, "Movement", false);
+        AddKeyControl(table, "Move Forward (alt.)", &key_alt_up);
+        AddKeyControl(table, "Move Backward (alt.)", &key_alt_down);
+        AddKeyControl(table, "Strafe Left (alt.)", &key_alt_strafeleft);
+        AddKeyControl(table, "Strafe Right (alt.)", &key_alt_straferight);
+        AddKeyControl(table, "Toggle always run", &key_toggleautorun);
+        AddKeyControl(table, "Toggle vert. mouse", &key_togglenovert);
+        AddKeyControl(table, "Quick Reverse", &key_reverse);
+        }
 
         if (gamemission == heretic || gamemission == hexen)
         {
@@ -222,10 +258,13 @@ static void ConfigExtraKeys(TXT_UNCAST_ARG(widget), TXT_UNCAST_ARG(unused))
             AddKeyControl(table, "Fly center", &key_flycenter);
         }
 
+        if (gamemission != doom)
+        {
         AddSectionLabel(table, "Inventory", true);
 
         AddKeyControl(table, "Inventory left", &key_invleft);
         AddKeyControl(table, "Inventory right", &key_invright);
+        }
 
         if (gamemission == strife)
         {
@@ -240,6 +279,7 @@ static void ConfigExtraKeys(TXT_UNCAST_ARG(widget), TXT_UNCAST_ARG(unused))
             AddKeyControl(table, "Use health", &key_usehealth);
         }
         else
+        if (gamemission == heretic || gamemission == hexen)
         {
             AddKeyControl(table, "Use artifact", &key_useartifact);
         }
@@ -319,6 +359,7 @@ static void OtherKeysDialog(TXT_UNCAST_ARG(widget), TXT_UNCAST_ARG(unused))
     AddKeyControl(table, "Activate menu item",    &key_menu_forward);
     AddKeyControl(table, "Confirm action",        &key_menu_confirm);
     AddKeyControl(table, "Cancel action",         &key_menu_abort);
+    AddKeyControl(table, "Delete savegame",       &key_menu_del);
 
     AddSectionLabel(table, "Shortcut keys", true);
 
@@ -335,13 +376,17 @@ static void OtherKeysDialog(TXT_UNCAST_ARG(widget), TXT_UNCAST_ARG(unused))
     AddKeyControl(table, "Quit game",             &key_menu_quit);
     AddKeyControl(table, "Toggle gamma",          &key_menu_gamma);
     AddKeyControl(table, "Multiplayer spy",       &key_spy);
+    AddKeyControl(table, "Go to next level",      &key_menu_nextlevel);
+    AddKeyControl(table, "Restart level/demo",    &key_menu_reloadlevel);
 
     AddKeyControl(table, "Increase screen size",  &key_menu_incscreen);
     AddKeyControl(table, "Decrease screen size",  &key_menu_decscreen);
     AddKeyControl(table, "Save a screenshot",     &key_menu_screenshot);
+    AddKeyControl(table, "Save a clean screenshot",&key_menu_cleanscreenshot);
 
     AddKeyControl(table, "Display last message",  &key_message_refresh);
     AddKeyControl(table, "Finish recording demo", &key_demo_quit);
+    AddKeyControl(table, "Fast-forward demo",     &key_demospeed);
 
     AddSectionLabel(table, "Map", true);
     AddKeyControl(table, "Toggle map",            &key_map_toggle);
@@ -356,6 +401,8 @@ static void OtherKeysDialog(TXT_UNCAST_ARG(widget), TXT_UNCAST_ARG(unused))
     AddKeyControl(table, "Toggle grid",           &key_map_grid);
     AddKeyControl(table, "Mark location",         &key_map_mark);
     AddKeyControl(table, "Clear all marks",       &key_map_clearmark);
+    AddKeyControl(table, "Overlay mode",          &key_map_overlay);
+    AddKeyControl(table, "Rotate mode",           &key_map_rotate);
 
     AddSectionLabel(table, "Multiplayer", true);
 
@@ -417,6 +464,11 @@ void ConfigKeyboard(TXT_UNCAST_ARG(widget), void *user_data)
     {
         AddKeyControl(window, "Jump", &key_jump);
     }
+    else
+    if (gamemission == doom) // Crispy
+    {
+        AddKeyControl(window, "Jump [*]", &key_jump);
+    }
 
     TXT_AddWidget(window, TXT_NewSeparator("Action"));
     AddKeyControl(window, "Fire/Attack", &key_fire);
@@ -433,6 +485,18 @@ void ConfigKeyboard(TXT_UNCAST_ARG(widget), void *user_data)
                    TXT_NewSeparator("Misc."),
                    run_control = TXT_NewCheckBox("Always run", &always_run),
                    TXT_TABLE_EOL,
+                   NULL);
+
+    // [crispy]
+    if (gamemission == strife)
+    {
+        TXT_AddWidgets(window,
+                       TXT_NewCheckBox("Run centers view", &runcentering),
+                       TXT_TABLE_EOL,
+                       NULL);
+    }
+
+    TXT_AddWidgets(window,
                    TXT_NewInvertedCheckBox("Use native keyboard mapping",
                                            &vanilla_keyboard_mapping),
                    TXT_TABLE_EOL,
@@ -445,4 +509,10 @@ void ConfigKeyboard(TXT_UNCAST_ARG(widget), void *user_data)
 void BindKeyboardVariables(void)
 {
     M_BindIntVariable("vanilla_keyboard_mapping", &vanilla_keyboard_mapping);
+
+    // [crispy]
+    if (gamemission == strife)
+    {
+        M_BindIntVariable("runcentering", &runcentering);
+    }
 }

@@ -29,6 +29,7 @@
 #include "m_controls.h"
 #include "m_misc.h"
 
+#include "accessibility.h"
 #include "compatibility.h"
 #include "display.h"
 #include "joystick.h"
@@ -102,7 +103,7 @@ static GameSelectCallback game_selected_callback;
 // Miscellaneous variables that aren't used in setup.
 
 static int showMessages = 1;
-static int screenblocks = 9;
+static int screenblocks = 10;
 static int detailLevel = 0;
 static char *savedir = NULL;
 static char *executable = NULL;
@@ -188,6 +189,7 @@ void InitBindings(void)
 
     // All other variables
 
+    BindAccessibilityVariables();
     BindCompatibilityVariables();
     BindDisplayVariables();
     BindJoystickVariables();
@@ -293,7 +295,7 @@ static void OpenGameSelectDialog(GameSelectCallback callback)
         // Do we have any IWADs for this game installed?
         // If so, add a button.
 
-        iwads = D_FindAllIWADs(mission_configs[i].mask);
+        iwads = D_FindAllIWADs(mission_configs[i].mask | -1u); // [crispy] always all games
 
         if (iwads[0] != NULL)
         {

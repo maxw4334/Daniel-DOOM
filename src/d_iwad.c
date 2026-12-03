@@ -44,6 +44,8 @@ static const iwad_t iwads[] =
     { "freedoom2.wad", doom2,    commercial, "Freedoom: Phase 2" },
     { "freedoom1.wad", doom,     retail,     "Freedoom: Phase 1" },
     { "freedm.wad",   doom2,     commercial, "FreeDM" },
+    { "rekkrsa.wad",  doom,      retail,     "REKKR" }, // [crispy] REKKR
+    { "rekkrsl.wad",  doom,      retail,     "REKKR: Sunken Land" }, // [crispy] REKKR: Sunken Land (Steam retail)
     { "heretic.wad",  heretic,   retail,     "Heretic" },
     { "heretic1.wad", heretic,   shareware,  "Heretic Shareware" },
     { "hexen.wad",    hexen,     commercial, "Hexen" },
@@ -202,6 +204,30 @@ static registry_value_t root_path_keys[] =
         "PATH",
     },
 
+    // [crispy] DOOM Unity port (not Chocolate Doom compatible)
+
+    {
+        HKEY_LOCAL_MACHINE,
+        SOFTWARE_KEY "\\GOG.com\\Games\\2015545325",
+        "PATH"
+    },
+
+    // [crispy] DOOM II Unity port (not Chocolate Doom compatible)
+
+    {
+        HKEY_LOCAL_MACHINE,
+        SOFTWARE_KEY "\\GOG.com\\Games\\1426071866",
+        "PATH"
+    },
+
+    // [crispy] DOOM + DOOM II (not Chocolate Doom compatible)
+
+    {
+        HKEY_LOCAL_MACHINE,
+        SOFTWARE_KEY "\\GOG.com\\Games\\1413291984",
+        "PATH"
+    },
+
     // Strife: Veteran Edition
 
     {
@@ -247,6 +273,7 @@ static registry_value_t root_path_keys[] =
 
 static char *root_path_subdirs[] =
 {
+    ".", // [crispy] moved to top, so reworked IWADs will be found before the legacy DOS ones
     "Doom2",
     "Final Doom",
     "Ultimate Doom",
@@ -255,7 +282,6 @@ static char *root_path_subdirs[] =
     "base\\wads",
     "dos\\base\\heretic",
     "dos\\base\\hexen",
-    ".",
 };
 
 // Location where Steam is installed
@@ -283,8 +309,17 @@ static char *steam_install_subdirs[] =
 
     "steamapps\\common\\DOOM 3 BFG Edition\\base\\wads",
 
+    // [crispy] Doom 1 + Doom 2 (not Chocolate Doom compatible):
+
+    "steamapps\\common\\Doom 2\\rerelease\\DOOM II_Data\\StreamingAssets",
+    "steamapps\\common\\Ultimate Doom\\rerelease",
+    "steamapps\\common\\Ultimate Doom\\rerelease\\DOOM_Data\\StreamingAssets",
+
     // From Heretic + Hexen Rerelease:
 
+    "steamapps\\common\\Heretic + Hexen",
+    "steamapps\\common\\Heretic + Hexen\\base\\heretic",
+    "steamapps\\common\\Heretic + Hexen\\base\\hexen",
     "steamapps\\common\\Heretic + Hexen\\dos\\base\\heretic",
     "steamapps\\common\\Heretic + Hexen\\dos\\base\\hexen",
 
@@ -734,6 +769,9 @@ static void AddSteamDirs(void)
     AddIWADPath(steampath, "/Heretic Shadow of the Serpent Riders/base");
     AddIWADPath(steampath, "/Hexen/base");
     AddIWADPath(steampath, "/Hexen Deathkings of the Dark Citadel/base");
+    AddIWADPath(steampath, "/Heretic + Hexen");
+    AddIWADPath(steampath, "/Heretic + Hexen/base/heretic");
+    AddIWADPath(steampath, "/Heretic + Hexen/base/hexen");
     AddIWADPath(steampath, "/Heretic + Hexen/dos/base/heretic");
     AddIWADPath(steampath, "/Heretic + Hexen/dos/base/hexen");
     AddIWADPath(steampath, "/Strife");

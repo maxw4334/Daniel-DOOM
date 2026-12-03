@@ -17,10 +17,12 @@
 //
 
 #include "config.h"
+#include "crispy.h"
 
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <locale.h> // [crispy] setlocale
 
 #include "SDL.h"
 
@@ -51,12 +53,24 @@ int main(int argc, char **argv)
         myargv[i] = M_StringDuplicate(argv[i]);
     }
 
+    // [crispy] Print date and time in the Load/Save Game menus in the current locale
+    setlocale(LC_TIME, "");
+
     //!
     // Print the program version and exit.
     //
     if (M_ParmExists("-version") || M_ParmExists("--version")) {
         puts(PACKAGE_STRING);
         exit(0);
+    }
+
+    {
+        char buf[16];
+        SDL_version version;
+        SDL_GetVersion(&version);
+        M_snprintf(buf, sizeof(buf), "%d.%d.%d", version.major, version.minor, version.patch);
+        crispy->sdlversion = M_StringDuplicate(buf);
+        crispy->platform = SDL_GetPlatform();
     }
 
 #if defined(_WIN32)

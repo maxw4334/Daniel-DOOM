@@ -231,6 +231,15 @@ typedef enum
 
 } mobjflag_t;
 
+//
+// [crispy] Misc. mobj flags2
+//
+typedef enum
+{
+    // [crispy] translucent sprite
+    MF_TRANSLUCENT          = 1,
+
+} mobjflag2_t;
 
 // Map Object definition.
 //
@@ -286,6 +295,7 @@ typedef struct mobj_s
     int                 tics;   // state tic counter
     state_t*            state;
     int                 flags;
+    int                 flags2; // [crispy] extra strife flags
     int                 health;
 
     // Movement direction, movement generation (zig-zagging).
@@ -322,6 +332,16 @@ typedef struct mobj_s
     // * In single-player this tracks dialog state.
     byte                miscdata;
     
+    // [AM] If true, ok to interpolate this tic.
+    int                 interp;
+
+    // [AM] Previous position of mobj before think.
+    //      Used to interpolate between positions.
+    fixed_t		oldx;
+    fixed_t		oldy;
+    fixed_t		oldz;
+    angle_t		oldangle;
+
 } mobj_t;
 
 // haleyjd [STRIFE] Exported

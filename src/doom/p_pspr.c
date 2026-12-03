@@ -34,6 +34,7 @@
 #include "sounds.h"
 
 #include "p_pspr.h"
+#include "a11y.h" // [crispy] A11Y
 
 #define LOWERSPEED		FRACUNIT*6
 #define RAISESPEED		FRACUNIT*6
@@ -41,6 +42,27 @@
 #define WEAPONBOTTOM	128*FRACUNIT
 #define WEAPONTOP		32*FRACUNIT
 
+// [crispy] weapon recoil pitch values
+static const int recoil_values[] = {
+   0, // wp_fist
+   4, // wp_pistol
+   8, // wp_shotgun
+   4, // wp_chaingun
+  16, // wp_missile
+   4, // wp_plasma
+  20, // wp_bfg
+  -2, // wp_chainsaw
+  16, // wp_supershotgun
+};
+
+// [crispy] add weapon recoil pitch
+void A_Recoil (player_t* player)
+{
+	if (player && crispy->pitch)
+	{
+		player->recoilpitch = recoil_values[player->readyweapon];
+	}
+}
 
 
 //
@@ -75,13 +97,16 @@ P_SetPsprite
 	    // coordinate set
 	    psp->sx = state->misc1 << FRACBITS;
 	    psp->sy = state->misc2 << FRACBITS;
+	    // [crispy] variable weapon sprite bob
+	    psp->sx2 = psp->sx;
+	    psp->sy2 = psp->sy;
 	}
 	
 	// Call action routine.
 	// Modified handling.
-	if (state->action.acp2)
+	if (state->action.acp3)
 	{
-	    state->action.acp2(player, psp);
+	    state->action.acp3(player->mo, player, psp); // [crispy] let mobj action pointers get called from pspr states
 	    if (!psp->state)
 		break;
 	}
@@ -134,8 +159,20 @@ void P_BringUpWeapon (player_t* player)
 	player->pendingweapon = player->readyweapon;
 		
     if (player->pendingweapon == wp_chainsaw)
-	S_StartSound (player->mo, sfx_sawup);
+	S_StartSound (player->mo, sfx_sawup); // [crispy] intentionally not weapon sound source
 		
+#if 0
+    // [crispy] play "power up" sound when selecting berserk fist...
+    if (player->pendingweapon == wp_fist && player->powers[pw_strength])
+    {
+	// [crispy] ...only if not playing already
+	if (player == &players[consoleplayer])
+	{
+	    S_StartSoundOnce (NULL, sfx_getpow);
+	}
+    }
+#endif
+
     newstate = weaponinfo[player->pendingweapon].upstate;
 
     player->pendingweapon = wp_nochange;
@@ -164,6 +201,14 @@ boolean P_CheckAmmo (player_t* player)
     else
 	count = 1;	// Regular.
 
+    // [crispy] force weapon switch if weapon not owned
+    // only relevant when removing current weapon with TNTWEAPx cheat
+    if (!player->weaponowned[player->readyweapon])
+    {
+	ammo = am_clip; // [crispy] at least not am_noammo, see below
+	count = INT_MAX;
+    }
+
     // Some do not need ammunition anyway.
     // Return if current ammunition sufficient.
     if (ammo == am_noammo || player->ammo[ammo] >= count)
@@ -181,7 +226,7 @@ boolean P_CheckAmmo (player_t* player)
 	}
 	else if (player->weaponowned[wp_supershotgun] 
 		 && player->ammo[am_shell]>2
-		 && (gamemode == commercial) )
+		 && (crispy->havessg) )
 	{
 	    player->pendingweapon = wp_supershotgun;
 	}
@@ -195,7 +240,8 @@ boolean P_CheckAmmo (player_t* player)
 	{
 	    player->pendingweapon = wp_shotgun;
 	}
-	else if (player->ammo[am_clip])
+	// [crispy] allow to remove the pistol via TNTWEAP2
+	else if (player->ammo[am_clip] && player->weaponowned[wp_pistol])
 	{
 	    player->pendingweapon = wp_pistol;
 	}
@@ -271,12 +317,14 @@ void P_DropWeapon (player_t* player)
 //
 void
 A_WeaponReady
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp )
 {	
     statenum_t	newstate;
     int		angle;
     
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     // get out of attack state
     if (player->mo->state == &states[S_PLAY_ATK1]
 	|| player->mo->state == &states[S_PLAY_ATK2] )
@@ -287,7 +335,7 @@ A_WeaponReady
     if (player->readyweapon == wp_chainsaw
 	&& psp->state == &states[S_SAW])
     {
-	S_StartSound (player->mo, sfx_sawidl);
+	S_StartSound (player->so, sfx_sawidl); // [crispy] weapon sound source
     }
     
     // check for change
@@ -332,10 +380,12 @@ A_WeaponReady
 // without lowering it entirely.
 //
 void A_ReFire
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp )
 {
     
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     // check for fire
     //  (if a weaponchange is pending, let it go through instead)
     if ( (player->cmd.buttons & BT_ATTACK) 
@@ -355,9 +405,11 @@ void A_ReFire
 
 void
 A_CheckReload
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp )
 {
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     P_CheckAmmo (player);
 #if 0
     if (player->ammo[am_shell]<2)
@@ -374,9 +426,11 @@ A_CheckReload
 //
 void
 A_Lower
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp )
 {	
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     psp->sy += LOWERSPEED;
 
     // Is already down.
@@ -412,11 +466,13 @@ A_Lower
 //
 void
 A_Raise
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp )
 {
     statenum_t	newstate;
 	
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     psp->sy -= RAISESPEED;
 
     if (psp->sy > WEAPONTOP )
@@ -438,9 +494,11 @@ A_Raise
 //
 void
 A_GunFlash
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp ) 
 {
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     P_SetMobjState (player->mo, S_PLAY_ATK2);
     P_SetPsprite (player,ps_flash,weaponinfo[player->readyweapon].flashstate);
 }
@@ -457,13 +515,15 @@ A_GunFlash
 //
 void
 A_Punch
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp ) 
 {
     angle_t	angle;
     int		damage;
     int		slope;
 	
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     damage = (P_Random ()%10+1)<<1;
 
     if (player->powers[pw_strength])	
@@ -477,7 +537,7 @@ A_Punch
     // turn to face target
     if (linetarget)
     {
-	S_StartSound (player->mo, sfx_punch);
+	S_StartSound (player->so, sfx_punch); // [crispy] weapon sound source
 	player->mo->angle = R_PointToAngle2 (player->mo->x,
 					     player->mo->y,
 					     linetarget->x,
@@ -491,13 +551,15 @@ A_Punch
 //
 void
 A_Saw
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp ) 
 {
     angle_t	angle;
     int		damage;
     int		slope;
 
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     damage = 2*(P_Random ()%10+1);
     angle = player->mo->angle;
     angle += P_SubRandom() << 18;
@@ -506,12 +568,14 @@ A_Saw
     slope = P_AimLineAttack (player->mo, angle, MELEERANGE+1);
     P_LineAttack (player->mo, angle, MELEERANGE+1, slope, damage);
 
+    A_Recoil (player);
+
     if (!linetarget)
     {
-	S_StartSound (player->mo, sfx_sawful);
+	S_StartSound (player->so, sfx_sawful); // [crispy] weapon sound source
 	return;
     }
-    S_StartSound (player->mo, sfx_sawhit);
+    S_StartSound (player->so, sfx_sawhit); // [crispy] weapon sound source
 	
     // turn to face target
     angle = R_PointToAngle2 (player->mo->x, player->mo->y,
@@ -544,6 +608,11 @@ static void DecreaseAmmo(player_t *player, int ammonum, int amount)
     if (ammonum < NUMAMMO)
     {
         player->ammo[ammonum] -= amount;
+        // [crispy] never allow less than zero ammo
+        if (player->ammo[ammonum] < 0)
+        {
+            player->ammo[ammonum] = 0;
+        }
     }
     else
     {
@@ -557,9 +626,11 @@ static void DecreaseAmmo(player_t *player, int ammonum, int amount)
 //
 void
 A_FireMissile
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp ) 
 {
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);
     P_SpawnPlayerMissile (player->mo, MT_ROCKET);
 }
@@ -570,9 +641,11 @@ A_FireMissile
 //
 void
 A_FireBFG
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp ) 
 {
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 
                  deh_bfg_cells_per_shot);
     P_SpawnPlayerMissile (player->mo, MT_BFG);
@@ -585,9 +658,11 @@ A_FireBFG
 //
 void
 A_FirePlasma
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp ) 
 {
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);
 
     P_SetPsprite (player,
@@ -611,6 +686,12 @@ void P_BulletSlope (mobj_t*	mo)
 {
     angle_t	an;
     
+    if (critical->freeaim == FREEAIM_DIRECT)
+    {
+	bulletslope = PLAYER_SLOPE(mo->player);
+    }
+    else
+    {
     // see which target is to be aimed at
     an = mo->angle;
     bulletslope = P_AimLineAttack (mo, an, 16*64*FRACUNIT);
@@ -623,7 +704,12 @@ void P_BulletSlope (mobj_t*	mo)
 	{
 	    an -= 2<<26;
 	    bulletslope = P_AimLineAttack (mo, an, 16*64*FRACUNIT);
+	    if (!linetarget && critical->freeaim == FREEAIM_BOTH)
+	    {
+		bulletslope = PLAYER_SLOPE(mo->player);
+	    }
 	}
+    }
     }
 }
 
@@ -654,10 +740,12 @@ P_GunShot
 //
 void
 A_FirePistol
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp ) 
 {
-    S_StartSound (player->mo, sfx_pistol);
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    S_StartSound (player->so, sfx_pistol); // [crispy] weapon sound source
 
     P_SetMobjState (player->mo, S_PLAY_ATK2);
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);
@@ -668,6 +756,8 @@ A_FirePistol
 
     P_BulletSlope (player->mo);
     P_GunShot (player->mo, !player->refire);
+
+    A_Recoil (player);
 }
 
 
@@ -676,12 +766,14 @@ A_FirePistol
 //
 void
 A_FireShotgun
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp ) 
 {
     int		i;
 	
-    S_StartSound (player->mo, sfx_shotgn);
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    S_StartSound (player->so, sfx_shotgn); // [crispy] weapon sound source
     P_SetMobjState (player->mo, S_PLAY_ATK2);
 
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);
@@ -694,6 +786,8 @@ A_FireShotgun
 	
     for (i=0 ; i<7 ; i++)
 	P_GunShot (player->mo, false);
+
+    A_Recoil (player);
 }
 
 
@@ -703,7 +797,8 @@ A_FireShotgun
 //
 void
 A_FireShotgun2
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp ) 
 {
     int		i;
@@ -711,7 +806,8 @@ A_FireShotgun2
     int		damage;
 		
 	
-    S_StartSound (player->mo, sfx_dshtgn);
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    S_StartSound (player->so, sfx_dshtgn); // [crispy] weapon sound source
     P_SetMobjState (player->mo, S_PLAY_ATK2);
 
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 2);
@@ -732,6 +828,8 @@ A_FireShotgun2
 		      MISSILERANGE,
 		      bulletslope + (P_SubRandom() << 5), damage);
     }
+
+    A_Recoil (player);
 }
 
 
@@ -740,10 +838,12 @@ A_FireShotgun2
 //
 void
 A_FireCGun
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp ) 
 {
-    S_StartSound (player->mo, sfx_pistol);
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    S_StartSound (player->so, sfx_pistol); // [crispy] weapon sound source
 
     if (!player->ammo[weaponinfo[player->readyweapon].ammo])
 	return;
@@ -760,6 +860,8 @@ A_FireCGun
     P_BulletSlope (player->mo);
 	
     P_GunShot (player->mo, !player->refire);
+
+    A_Recoil (player);
 }
 
 
@@ -767,18 +869,21 @@ A_FireCGun
 //
 // ?
 //
-void A_Light0 (player_t *player, pspdef_t *psp)
+void A_Light0 (mobj_t *mobj, player_t *player, pspdef_t *psp)
 {
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     player->extralight = 0;
 }
 
-void A_Light1 (player_t *player, pspdef_t *psp)
+void A_Light1 (mobj_t *mobj, player_t *player, pspdef_t *psp)
 {
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     player->extralight = 1;
 }
 
-void A_Light2 (player_t *player, pspdef_t *psp)
+void A_Light2 (mobj_t *mobj, player_t *player, pspdef_t *psp)
 {
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     player->extralight = 2;
 }
 
@@ -825,10 +930,12 @@ void A_BFGSpray (mobj_t* mo)
 //
 void
 A_BFGsound
-( player_t*	player,
+( mobj_t*	mobj,
+  player_t*	player,
   pspdef_t*	psp )
 {
-    S_StartSound (player->mo, sfx_bfg);
+    if (!player) return; // [crispy] let pspr action pointers get called from mobj states
+    S_StartSound (player->mo, sfx_bfg); // [crispy] intentionally not weapon sound source
 }
 
 
@@ -848,6 +955,9 @@ void P_SetupPsprites (player_t* player)
     // spawn the gun
     player->pendingweapon = player->readyweapon;
     P_BringUpWeapon (player);
+
+    // [crispy] A11Y
+    numrpsprites = a11y_weapon_pspr ? NUMPSPRITES : (NUMPSPRITES - 1);
 }
 
 
@@ -882,6 +992,40 @@ void P_MovePsprites (player_t* player)
     
     player->psprites[ps_flash].sx = player->psprites[ps_weapon].sx;
     player->psprites[ps_flash].sy = player->psprites[ps_weapon].sy;
+
+    // [crispy] apply bobbing (or centering) to the player's weapon sprite
+    psp = &player->psprites[0];
+    psp->sx2 = psp->sx;
+    psp->sy2 = psp->sy;
+    if (psp->state && (crispy->bobfactor || crispy->centerweapon || crispy->uncapped))
+    {
+	// [crispy] don't center vertically during lowering and raising states
+	if (psp->state->misc1 ||
+	    psp->state->action.acp3 == (actionf_p3)A_Lower ||
+	    psp->state->action.acp3 == (actionf_p3)A_Raise)
+	{
+	}
+	else
+	// [crispy] not attacking means idle
+	if (!player->attackdown ||
+	    crispy->centerweapon == CENTERWEAPON_BOB)
+	{
+		angle_t angle = (128 * leveltime) & FINEMASK;
+		psp->sx2 = FRACUNIT + FixedMul(player->bob2, finecosine[angle]);
+		angle &= FINEANGLES / 2 - 1;
+		psp->sy2 = WEAPONTOP + FixedMul(player->bob2, finesine[angle]);
+	}
+	else
+	// [crispy] center the weapon sprite horizontally and push up vertically
+	if (crispy->centerweapon == CENTERWEAPON_CENTER)
+	{
+		psp->sx2 = FRACUNIT;
+		psp->sy2 = WEAPONTOP;
+	}
+    }
+
+	player->psprites[ps_flash].sx2 = psp->sx2;
+	player->psprites[ps_flash].sy2 = psp->sy2;
 }
 
 

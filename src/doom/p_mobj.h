@@ -186,13 +186,26 @@ typedef enum
     //  in death match mode (e.g. key cards).
     MF_NOTDMATCH    	= 0x2000000,
 
+    // [crispy] spawned by icon of sin
+    MF_SPAWNED_BY_ICON = 0x4000000,
+
     // Player sprites in multiplayer modes are modified
     //  using an internal color lookup table for re-indexing.
     // If 0x4 0x8 or 0xc,
     //  use a translation table for player colormaps
     MF_TRANSLATION  	= 0xc000000,
     // Hmm ???.
-    MF_TRANSSHIFT	= 26
+    // [crispy] Turns MF_TRANSLATION into player index and vice versa
+    MF_TRANSSHIFT	= 26,
+
+    // [NS] Beta projectile bouncing.
+    MF_BOUNCES		= 0x20000000,
+
+    // [crispy] randomly flip corpse, blood and death animation sprites
+    MF_FLIPPABLE        = 0x40000000,
+
+    // [crispy] translucent sprite
+    MF_TRANSLUCENT      = 0x80000000
 
 } mobjflag_t;
 
@@ -277,6 +290,16 @@ typedef struct mobj_s
     // Thing being chased/attacked for tracers.
     struct mobj_s*	tracer;	
     
+    // [AM] If true, ok to interpolate this tic.
+    int                 interp;
+
+    // [AM] Previous position of mobj before think.
+    //      Used to interpolate between positions.
+    fixed_t		oldx;
+    fixed_t		oldy;
+    fixed_t		oldz;
+    angle_t		oldangle;
+
 } mobj_t;
 
 

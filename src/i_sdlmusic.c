@@ -220,7 +220,7 @@ static boolean I_SDL_InitMusic(void)
     #endif
 
     // Initialize SDL_Mixer for MIDI music playback
-    Mix_Init(MIX_INIT_MID);
+    Mix_Init(MIX_INIT_MID | MIX_INIT_FLAC | MIX_INIT_OGG | MIX_INIT_MP3); // [crispy] initialize some more audio formats
 
     // Once initialization is complete, the temporary Timidity config
     // file can be removed.
@@ -346,13 +346,6 @@ static void I_SDL_UnRegisterSong(void *handle)
     }
 }
 
-// Determine whether memory block is a .mid file 
-
-static boolean IsMid(byte *mem, int len)
-{
-    return len > 4 && !memcmp(mem, "MThd", 4);
-}
-
 static boolean ConvertMus(byte *musdata, int len, const char *filename)
 {
     MEMFILE *instream;
@@ -392,9 +385,15 @@ static void *I_SDL_RegisterSong(void *data, int len)
     // MUS files begin with "MUS"
     // Reject anything which doesnt have this signature
 
-    filename = M_TempFile("doom.mid");
+    filename = M_TempFile("doom"); // [crispy] generic filename
 
+    // [crispy] Reverse Choco's logic from "if (MIDI)" to "if (not MUS)"
+    // MUS is the only format that requires conversion,
+    // let SDL_Mixer figure out the others
+/*
     if (IsMid(data, len) && len < MAXMIDLENGTH)
+*/
+    if (!IsMus(data, len)) // [crispy] MUS_HEADER_MAGIC
     {
         M_WriteFile(filename, data, len);
     }

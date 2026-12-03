@@ -228,6 +228,16 @@ typedef struct mobj_s
     short tid;                  // thing identifier
     byte special;               // special
     byte args[5];               // special arguments
+
+    // [AM] If true, ok to interpolate this tic.
+    int                 interp;
+
+    // [AM] Previous position of mobj before think.
+    //      Used to interpolate between positions.
+    fixed_t		oldx;
+    fixed_t		oldy;
+    fixed_t		oldz;
+    angle_t		oldangle;
 } mobj_t;
 
 // each sector has a degenmobj_t in it's center for sound origin purposes
@@ -283,6 +293,7 @@ typedef struct
 //#define       MF_TRANSLATION  0xc000000       // if 0x4 0x8 or 0xc, use a translation
 #define	MF_TRANSLATION	0x1c000000      // use a translation table (>>MF_TRANSHIFT)
 #define	MF_TRANSSHIFT	26      // table for player colormaps
+#define MF_TRANSLUCENT  0x80000000 // [crispy] translucent sprite
 
 
 // --- mobj.flags2 ---
@@ -362,6 +373,7 @@ typedef struct pspdef_s
     state_t *state;             // a NULL state means not active
     int tics;
     fixed_t sx, sy;
+    fixed_t sx2, sy2; // [crispy] variable weapon sprite bob
 } pspdef_t;
 
 /* Old Heretic key type
@@ -534,7 +546,7 @@ typedef struct player_s
     fixed_t bob;                // bounded/scaled total momentum
 
     int flyheight;
-    int lookdir;
+    int lookdir, oldlookdir;
     boolean centering;
     int health;                 // only used between levels, mo->health
     // is used during levels
@@ -573,13 +585,22 @@ typedef struct player_s
     int morphTics;              // player is a pig if > 0
     unsigned int jumpTics;      // delay the next jump for a moment
     unsigned int worldTimer;    // total time the player's been playing
+
+    // [AM] Previous position of viewz before think.
+    //      Used to interpolate between camera positions.
+    fixed_t		oldviewz;
+
+    // [crispy] variable player view bob
+    fixed_t bob2;
 } player_t;
 
 #define CF_NOCLIP		1
 #define	CF_GODMODE		2
 #define	CF_NOMOMENTUM	4       // not really a cheat, just a debug aid
+#define CF_SHOWFPS      8       // [crispy] "Cheat" to show FPS
 
-#define	SBARHEIGHT	39      // status bar height at bottom of screen
+#define ORIGSBARHEIGHT          39 // [crispy]
+#define	SBARHEIGHT	(ORIGSBARHEIGHT << crispy->hires)      // status bar height at bottom of screen
 
 void NET_SendFrags(player_t * player);
 
@@ -656,6 +677,7 @@ extern int Sky2Texture;
 extern gamestate_t gamestate;
 extern skill_t gameskill;
 //extern        boolean         respawnmonsters;
+extern int prev_episode;        // [crispy]
 extern int gameepisode;
 extern int gamemap;
 extern int prevmap;
@@ -676,6 +698,8 @@ extern mapthing_t playerstarts[MAX_PLAYER_STARTS][MAXPLAYERS];
 extern int maxplayers;
 
 extern int mouseSensitivity;
+extern int mouseSensitivity_x2; // [crispy]
+extern int mouseSensitivity_y; // [crispy]
 
 extern boolean precache;        // if true, load all graphics at level load
 
@@ -696,7 +720,11 @@ extern int testcontrols_mousespeed;
 extern int vanilla_savegame_limit;
 extern int vanilla_demo_limit;
 
+extern FILE *SavingFP; // [crispy] for usage in extsavg
+
 extern boolean usearti;
+
+extern int right_widget_h; // [crispy]
 
 
 /*
@@ -728,6 +756,7 @@ void H2_GameLoop(void);
 
 void H2_StartTitle(void);
 
+void H2_InitEpisode(bool forceinit); // [crispy]
 
 extern boolean artiskip;
 
@@ -825,6 +854,8 @@ void G_WorldDone(void);
 void G_BuildTiccmd(ticcmd_t *cmd, int maketic);
 void G_Ticker(void);
 boolean G_Responder(event_t * ev);
+void G_FastResponder(void); // [crispy]
+void G_PrepTiccmd(void); // [crispy]
 
 void G_ScreenShot(void);
 
@@ -841,6 +872,12 @@ extern boolean gamekeydown[NUMKEYS];
 #define HXS_VERSION_TEXT_LENGTH 16
 #define HXS_DESCRIPTION_LENGTH 24
 
+// [crispy] support up to 8 pages of savegames
+#define SAVES_PER_PAGE 6
+#define SAVEPAGE_MAX 7
+
+extern int savepage; // [crispy]
+
 extern char *SavePath;
 
 void SV_SaveGame(int slot, const char *description);
@@ -853,6 +890,7 @@ void SV_UpdateRebornSlot(void);
 void SV_ClearRebornSlot(void);
 boolean SV_RebornSlotAvailable(void);
 int SV_GetRebornSlot(void);
+void SV_ClearSaveSlot(int slot); // [crispy]
 
 //-----
 //PLAY
@@ -865,7 +903,11 @@ void P_Ticker(void);
 // can call G_PlayerExited
 // carries out all thinking of monsters and players
 
+// [crispy] (re-)create BLOCKMAP if necessary
+void P_CreateBlockMap(void);
+
 void P_SetupLevel(int episode, int map, int playermask, skill_t skill);
+void InitMapInfo(void); 
 // called by W_Ticker
 
 void P_Init(void);
@@ -1075,6 +1117,8 @@ void F_StartFinale(void);
 //----------------------
 // STATUS BAR (SB_bar.c)
 //----------------------
+
+#define CURPOS_MAX 6 // [crispy] 7 total artifact frames
 
 extern int inv_ptr;
 extern int curpos;

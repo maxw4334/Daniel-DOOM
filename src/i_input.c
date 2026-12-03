@@ -25,8 +25,12 @@
 #include "doomtype.h"
 #include "d_event.h"
 #include "i_input.h"
+#include "i_timer.h" // [crispy]
 #include "m_argv.h"
 #include "m_config.h"
+#include "m_fixed.h" // [crispy]
+
+#include "crispy.h"
 
 static const int scancode_translate_table[] = SCANCODE_TO_KEYS_ARRAY;
 
@@ -82,7 +86,7 @@ static unsigned int mouse_button_state = 0;
 // Disallow mouse and joystick movement to cause forward/backward
 // motion.  Specified with the '-novert' command line parameter.
 // This is an int to allow saving to config file
-int novert = 0;
+int novert = 1; // [crispy]
 
 // If true, keyboard mapping is ignored, like in Vanilla Doom.
 // The sensible thing to do is to disable this if you have a non-US
@@ -100,6 +104,12 @@ int vanilla_keyboard_mapping = true;
 // by mouse_acceleration to increase the speed.
 float mouse_acceleration = 2.0;
 int mouse_threshold = 10;
+// [crispy]
+float mouse_acceleration_y = 1.0;
+int mouse_threshold_y = 0;
+int mouse_y_invert = 0;
+
+int runcentering = 1; // [crispy]
 
 // Translates the SDL key to a value of the type found in doomkeys.h
 static int TranslateKey(SDL_Keysym *sym)
@@ -415,14 +425,116 @@ void I_HandleMouseEvent(SDL_Event *sdlevent)
     }
 }
 
-static int AccelerateMouse(int val)
+// [crispy] Adjustable mouse accel threshold when running uncapped.
+static float x_threshold;
+static float y_threshold;
+
+// [crispy] Track the last gametic's worth of mouse movement in ring buffers.
+// Each element is a bin for the mouse movement recorded in that millisecond.
+// The running total is used to determine if mouse acceleration should be
+// applied.
+
+#define MOUSE_BUFFER_SIZE 32
+#define MOUSE_BUFFER_DEPTH_MS 28
+
+typedef struct
+{
+    int values[MOUSE_BUFFER_SIZE];
+    int head;
+    int tail;
+    int size;
+    int total;
+} mousebuffer_t;
+
+static mousebuffer_t mousex;
+static mousebuffer_t mousey;
+
+static void ResetMouseBuffer(mousebuffer_t *buf)
+{
+    buf->head = buf->tail = buf->size = buf->total = 0;
+}
+
+static void UpdateMouseBuffer(mousebuffer_t *buf, int value, int delta_ms)
+{
+    for (int i = 0; i < delta_ms; i++)
+    {
+        if (buf->size == MOUSE_BUFFER_DEPTH_MS)
+        {
+            buf->tail = (buf->tail + 1) & (MOUSE_BUFFER_SIZE - 1);
+            buf->total -= buf->values[buf->tail];
+        }
+        else
+        {
+            buf->size++;
+        }
+        buf->head = (buf->head + 1) & (MOUSE_BUFFER_SIZE - 1);
+        buf->values[buf->head] = 0;
+    }
+
+    buf->total += value;
+    buf->values[buf->head] += value;
+}
+
+static void UpdateMouseAccel(int x, int y)
+{
+    static uint64_t last_read;
+    const uint64_t current_read = I_GetTimeMS();
+    uint64_t delta_t;
+
+    delta_t = current_read - last_read;
+    last_read = current_read;
+
+    if (!crispy->uncapped)
+    {
+        x_threshold = mouse_threshold;
+        y_threshold = mouse_threshold_y;
+        mousex.total = x;
+        mousey.total = y;
+    }
+    else if (delta_t > MOUSE_BUFFER_DEPTH_MS)
+    {
+        ResetMouseBuffer(&mousex);
+        ResetMouseBuffer(&mousey);
+        UpdateMouseBuffer(&mousex, x, 1);
+        UpdateMouseBuffer(&mousey, y, 1);
+        x_threshold = mouse_threshold;
+        y_threshold = mouse_threshold_y;
+    }
+    else
+    {
+        UpdateMouseBuffer(&mousex, x, delta_t);
+        UpdateMouseBuffer(&mousey, y, delta_t);
+        x_threshold = mouse_threshold * delta_t * TICRATE / 1000.0;
+        y_threshold = mouse_threshold_y * delta_t * TICRATE / 1000.0;
+    }
+
+}
+
+// [crispy] Change to double
+double I_AccelerateMouse(int val)
 {
     if (val < 0)
-        return -AccelerateMouse(-val);
+        return -I_AccelerateMouse(-val);
 
-    if (val > mouse_threshold)
+    if (abs(mousex.total) > mouse_threshold)
     {
-        return (int)((val - mouse_threshold) * mouse_acceleration + mouse_threshold);
+        return (val - x_threshold) * mouse_acceleration + x_threshold;
+    }
+    else
+    {
+        return val;
+    }
+}
+
+// [crispy] Change to double
+double I_AccelerateMouseY(int val)
+{
+    if (val < 0)
+        return -I_AccelerateMouseY(-val);
+
+    if (abs(mousey.total) > mouse_threshold_y)
+    {
+        return (val - y_threshold) * mouse_acceleration_y + y_threshold;
     }
     else
     {
@@ -441,16 +553,17 @@ void I_ReadMouse(void)
     event_t ev;
 
     SDL_GetRelativeMouseState(&x, &y);
+    UpdateMouseAccel(x, y); // [crispy]
 
     if (x != 0 || y != 0) 
     {
         ev.type = ev_mouse;
         ev.data1 = mouse_button_state;
-        ev.data2 = AccelerateMouse(x);
+        ev.data2 = x;
 
-        if (!novert)
+        if (true || !novert) // [crispy] moved to src/*/g_game.c
         {
-            ev.data3 = -AccelerateMouse(y);
+            ev.data3 = -y; // [crispy]
         }
         else
         {
@@ -463,6 +576,36 @@ void I_ReadMouse(void)
     }
 }
 
+void I_ReadMouseUncapped(void)
+{
+    int x, y;
+
+    SDL_GetRelativeMouseState(&x, &y);
+    UpdateMouseAccel(x, y);
+
+    if (x != 0 || y != 0)
+    {
+        fastmouse.data2 = x;
+
+        if (true || !novert) // [crispy] moved to src/*/g_game.c
+        {
+            fastmouse.data3 = -y; // [crispy]
+        }
+        else
+        {
+            fastmouse.data3 = 0;
+        }
+
+        newfastmouse = true;
+    }
+}
+
+// [crispy]
+void I_BindStrifeInputVariables(void)
+{
+    M_BindIntVariable("runcentering",              &runcentering);
+}
+
 // Bind all variables controlling input options.
 void I_BindInputVariables(void)
 {
@@ -470,4 +613,7 @@ void I_BindInputVariables(void)
     M_BindIntVariable("mouse_threshold",           &mouse_threshold);
     M_BindIntVariable("vanilla_keyboard_mapping",  &vanilla_keyboard_mapping);
     M_BindIntVariable("novert",                    &novert);
+    M_BindFloatVariable("mouse_acceleration_y",    &mouse_acceleration_y); // [crispy]
+    M_BindIntVariable("mouse_threshold_y",         &mouse_threshold_y); // [crispy]
+    M_BindIntVariable("mouse_y_invert",            &mouse_y_invert); // [crispy]
 }

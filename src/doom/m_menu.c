@@ -20,6 +20,7 @@
 
 #include <stdlib.h>
 #include <ctype.h>
+#include <time.h> // [crispy] strftime, localtime
 
 
 #include "doomdef.h"
@@ -51,6 +52,7 @@
 #include "m_controls.h"
 #include "p_saveg.h"
 #include "p_setup.h"
+#include "p_extsaveg.h" // [crispy] savewadfilename
 
 #include "s_sound.h"
 
@@ -60,12 +62,18 @@
 #include "sounds.h"
 
 #include "m_menu.h"
+#include "m_crispy.h" // [crispy] Crispness menu
 
+#include "v_trans.h" // [crispy] colored "invert mouse" message
+
+#include "d_pwad.h" // [crispy] kex secret level
 
 //
 // defaulted values
 //
 int			mouseSensitivity = 5;
+int			mouseSensitivity_x2 = 5; // [crispy] mouse sensitivity menu
+int			mouseSensitivity_y = 5; // [crispy] mouse sensitivity menu
 
 // Show messages has default, 0 = off, 1 = on
 int			showMessages = 1;
@@ -73,7 +81,7 @@ int			showMessages = 1;
 
 // Blocky mode, has default, 0 = high, 1 = normal
 int			detailLevel = 0;
-int			screenblocks = 9;
+int			screenblocks = 10; // [crispy] increased
 
 // temp for screenblocks (0-9)
 int			screenSize;
@@ -96,12 +104,26 @@ boolean			messageNeedsInput;
 
 void    (*messageRoutine)(int response);
 
-char gammamsg[5][26] =
+// [crispy] intermediate gamma levels
+char gammamsg[5+13][26+2] =
 {
+    GAMMALVL050,
+    GAMMALVL055,
+    GAMMALVL060,
+    GAMMALVL065,
+    GAMMALVL070,
+    GAMMALVL075,
+    GAMMALVL080,
+    GAMMALVL085,
+    GAMMALVL090,
     GAMMALVL0,
+    GAMMALVL05,
     GAMMALVL1,
+    GAMMALVL15,
     GAMMALVL2,
+    GAMMALVL25,
     GAMMALVL3,
+    GAMMALVL35,
     GAMMALVL4
 };
 
@@ -113,17 +135,31 @@ static boolean          joypadSave = false; // was the save action initiated by 
 // old save description before edit
 char			saveOldString[SAVESTRINGSIZE];  
 
+// [crispy] for entering numeric values
+#define NUMERIC_ENTRY_NUMDIGITS 3
+boolean numeric_enter;
+int numeric_entry;
+static char numeric_entry_str[NUMERIC_ENTRY_NUMDIGITS + 1];
+static int numeric_entry_index;
+
 boolean			inhelpscreens;
 boolean			menuactive;
 
 #define SKULLXOFF		-32
 #define LINEHEIGHT		16
+#define CRISPY_LINEHEIGHT	10 // [crispy] Crispness menu
 
 char			savegamestrings[10][SAVESTRINGSIZE];
+
+// [FG] support up to 8 pages of savegames
+int savepage = 0;
+static const int savepage_max = 7;
 
 char	endstring[160];
 
 static boolean opldev;
+
+extern boolean speedkeydown (void);
 
 //
 // MENU TYPEDEFS
@@ -131,17 +167,22 @@ static boolean opldev;
 typedef struct
 {
     // 0 = no cursor here, 1 = ok, 2 = arrows ok
+    // [crispy] 3 = arrows ok, no mouse x
+    // [crispy] 4 = arrows ok, enter for numeric entry, no mouse x
     short	status;
     
     char	name[10];
     
     // choice = menu item #.
-    // if status = 2,
+    // if status = 2 or 3,
     //   choice=0:leftarrow,1:rightarrow
+    // [crispy] if status = 4,
+    //   choice=0:leftarrow,1:rightarrow,2:enter
     void	(*routine)(int choice);
     
     // hotkey in menu
     char	alphaKey;			
+    const char	*alttext; // [crispy] alternative text for menu items
 } menuitem_t;
 
 
@@ -155,6 +196,7 @@ typedef struct menu_s
     short		x;
     short		y;		// x,y of menu
     short		lastOn;		// last item user was on in menu
+    short		lumps_missing;	// [crispy] indicate missing menu graphics lumps
 } menu_t;
 
 short		itemOn;			// menu item skull is on
@@ -184,10 +226,14 @@ static void M_QuitDOOM(int choice);
 
 static void M_ChangeMessages(int choice);
 static void M_ChangeSensitivity(int choice);
+static void M_ChangeSensitivity_x2(int choice); // [crispy] mouse sensitivity menu
+static void M_ChangeSensitivity_y(int choice); // [crispy] mouse sensitivity menu
+static void M_MouseInvert(int choice); // [crispy] mouse sensitivity menu
 static void M_SfxVol(int choice);
 static void M_MusicVol(int choice);
 static void M_ChangeDetail(int choice);
 static void M_SizeDisplay(int choice);
+static void M_Mouse(int choice); // [crispy] mouse sensitivity menu
 static void M_Sound(int choice);
 
 static void M_FinishReadThis(int choice);
@@ -203,6 +249,7 @@ static void M_DrawReadThis2(void);
 static void M_DrawNewGame(void);
 static void M_DrawEpisode(void);
 static void M_DrawOptions(void);
+static void M_DrawMouse(void); // [crispy] mouse sensitivity menu
 static void M_DrawSound(void);
 static void M_DrawLoad(void);
 static void M_DrawSave(void);
@@ -211,11 +258,19 @@ static void M_DrawSaveLoadBorder(int x,int y);
 static void M_SetupNextMenu(menu_t *menudef);
 static void M_DrawThermo(int x,int y,int thermWidth,int thermDot);
 static void M_WriteText(int x, int y, const char *string);
-static int  M_StringWidth(const char *string);
+int  M_StringWidth(const char *string); // [crispy] un-static
 static int  M_StringHeight(const char *string);
 static void M_StartMessage(const char *string, void *routine, boolean input);
 static void M_ClearMenus (void);
 
+// [crispy] Crispness menu
+static void M_CrispnessCur(int choice);
+static void M_CrispnessNext(int choice);
+static void M_CrispnessPrev(int choice);
+static void M_DrawCrispness1(void);
+static void M_DrawCrispness2(void);
+static void M_DrawCrispness3(void);
+static void M_DrawCrispness4(void);
 
 
 
@@ -264,6 +319,8 @@ enum
     ep2,
     ep3,
     ep4,
+    ep5, // [crispy] Sigil
+    ep6, // [crispy] Sigil II
     ep_end
 } episodes_e;
 
@@ -273,6 +330,18 @@ menuitem_t EpisodeMenu[]=
     {1,"M_EPI2", M_Episode,'t'},
     {1,"M_EPI3", M_Episode,'i'},
     {1,"M_EPI4", M_Episode,'t'}
+   ,{1,"M_EPI5", M_Episode,'s'} // [crispy] Sigil
+   ,{1,"M_EPI6", M_Episode,'s'} // [crispy] Sigil II
+};
+
+// [crispy] have Sigil II but not Sigil
+menuitem_t EpisodeMenuSII[]=
+{
+    {1,"M_EPI1", M_Episode,'k'},
+    {1,"M_EPI2", M_Episode,'t'},
+    {1,"M_EPI3", M_Episode,'i'},
+    {1,"M_EPI4", M_Episode,'t'}
+   ,{1,"M_EPI6", M_Episode,'s'} // [crispy] Sigil II
 };
 
 menu_t  EpiDef =
@@ -300,11 +369,11 @@ enum
 
 menuitem_t NewGameMenu[]=
 {
-    {1,"M_JKILL",	M_ChooseSkill, 'i'},
-    {1,"M_ROUGH",	M_ChooseSkill, 'h'},
-    {1,"M_HURT",	M_ChooseSkill, 'h'},
-    {1,"M_ULTRA",	M_ChooseSkill, 'u'},
-    {1,"M_NMARE",	M_ChooseSkill, 'n'}
+    {1,"M_JKILL",	M_ChooseSkill, 'i', "I'm too young to die."},
+    {1,"M_ROUGH",	M_ChooseSkill, 'h', "Hey, not too rough!."},
+    {1,"M_HURT",	M_ChooseSkill, 'h', "Hurt me plenty."},
+    {1,"M_ULTRA",	M_ChooseSkill, 'u', "Ultra-Violence."},
+    {1,"M_NMARE",	M_ChooseSkill, 'n', "Nightmare!"}
 };
 
 menu_t  NewDef =
@@ -330,21 +399,21 @@ enum
     scrnsize,
     option_empty1,
     mousesens,
-    option_empty2,
     soundvol,
+    crispness, // [crispy] Crispness menu
     opt_end
 } options_e;
 
 menuitem_t OptionsMenu[]=
 {
-    {1,"M_ENDGAM",	M_EndGame,'e'},
-    {1,"M_MESSG",	M_ChangeMessages,'m'},
-    {1,"M_DETAIL",	M_ChangeDetail,'g'},
-    {2,"M_SCRNSZ",	M_SizeDisplay,'s'},
+    {1,"M_ENDGAM",	M_EndGame,'e', "End Game"},
+    {3,"M_MESSG",	M_ChangeMessages,'m', "Messages: "},
+    {3,"M_DETAIL",	M_ChangeDetail,'g', "Graphic Detail: "},
+    {2,"M_SCRNSZ",	M_SizeDisplay,'s', "Screen Size"},
     {-1,"",0,'\0'},
-    {2,"M_MSENS",	M_ChangeSensitivity,'m'},
-    {-1,"",0,'\0'},
-    {1,"M_SVOL",	M_Sound,'s'}
+    {1,"M_MSENS",	M_Mouse,'m', "Mouse Sensitivity"}, // [crispy] mouse sensitivity menu
+    {1,"M_SVOL",	M_Sound,'s', "Sound Volume"},
+    {1,"M_CRISPY",	M_CrispnessCur,'c', "Crispness"} // [crispy] Crispness menu
 };
 
 menu_t  OptionsDef =
@@ -356,6 +425,266 @@ menu_t  OptionsDef =
     60,37,
     0
 };
+
+// [crispy] mouse sensitivity menu
+enum
+{
+    mouse_horiz,
+    mouse_empty1,
+    mouse_horiz2,
+    mouse_empty2,
+    mouse_vert,
+    mouse_empty3,
+    mouse_invert,
+    mouse_end
+} mouse_e;
+
+static menuitem_t MouseMenu[]=
+{
+    {2,"",	M_ChangeSensitivity,'h'},
+    {-1,"",0,'\0'},
+    {2,"",	M_ChangeSensitivity_x2,'s'},
+    {-1,"",0,'\0'},
+    {2,"",	M_ChangeSensitivity_y,'v'},
+    {-1,"",0,'\0'},
+    {3,"",	M_MouseInvert,'i'},
+};
+
+static menu_t  MouseDef =
+{
+    mouse_end,
+    &OptionsDef,
+    MouseMenu,
+    M_DrawMouse,
+    80,64,
+    0
+};
+
+// [crispy] Crispness menu
+enum
+{
+    crispness_sep_rendering,
+    crispness_hires,
+    crispness_widescreen,
+    crispness_uncapped,
+    crispness_fpslimit,
+    crispness_vsync,
+    crispness_smoothscaling,
+    crispness_sep_rendering_,
+
+    crispness_sep_visual,
+    crispness_coloredhud,
+    crispness_translucency,
+    crispness_smoothlight,
+    crispness_brightmaps,
+    crispness_coloredblood,
+    crispness_flipcorpses,
+    crispness_sep_visual_,
+
+    crispness1_next,
+    crispness1_prev,
+    crispness1_end
+} crispness1_e;
+
+static menuitem_t Crispness1Menu[]=
+{
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleHires,'h'},
+    {3,"",	M_CrispyToggleWidescreen,'w'},
+    {3,"",	M_CrispyToggleUncapped,'u'},
+    {4,"",	M_CrispyToggleFpsLimit,'f'},
+    {3,"",	M_CrispyToggleVsync,'v'},
+    {3,"",	M_CrispyToggleSmoothScaling,'s'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleColoredhud,'c'},
+    {3,"",	M_CrispyToggleTranslucency,'e'},
+    {3,"",	M_CrispyToggleSmoothLighting,'s'},
+    {3,"",	M_CrispyToggleBrightmaps,'b'},
+    {3,"",	M_CrispyToggleColoredblood,'c'},
+    {3,"",	M_CrispyToggleFlipcorpses,'r'},
+    {-1,"",0,'\0'},
+    {1,"",	M_CrispnessNext,'n'},
+    {1,"",	M_CrispnessPrev,'p'},
+};
+
+static menu_t  Crispness1Def =
+{
+    crispness1_end,
+    &OptionsDef,
+    Crispness1Menu,
+    M_DrawCrispness1,
+    48,18,
+    1
+};
+
+enum
+{
+    crispness_sep_audible,
+    crispness_soundfull,
+    crispness_soundfix,
+    crispness_sndchannels,
+    crispness_soundmono,
+    crispness_sep_audible_,
+
+    crispness_sep_navigational,
+    crispness_extautomap,
+    crispness_smoothmap,
+    crispness_automapstats,
+    crispness_statsformat,
+    crispness_leveltime,
+    crispness_playercoords,
+    crispness_secretmessage,
+    crispness_sep_navigational_,
+
+    crispness2_next,
+    crispness2_prev,
+    crispness2_end
+} crispness2_e;
+
+static menuitem_t Crispness2Menu[]=
+{
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleFullsounds,'p'},
+    {3,"",	M_CrispyToggleSoundfixes,'m'},
+    {3,"",	M_CrispyToggleSndChannels,'s'},
+    {3,"",	M_CrispyToggleSoundMono,'m'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleExtAutomap,'e'},
+    {3,"",	M_CrispyToggleSmoothMap,'m'},
+    {3,"",	M_CrispyToggleAutomapstats,'s'},
+    {3,"",	M_CrispyToggleStatsFormat,'f'},
+    {3,"",	M_CrispyToggleLeveltime,'l'},
+    {3,"",	M_CrispyTogglePlayerCoords,'p'},
+    {3,"",	M_CrispyToggleSecretmessage,'s'},
+    {-1,"",0,'\0'},
+    {1,"",	M_CrispnessNext,'n'},
+    {1,"",	M_CrispnessPrev,'p'},
+};
+
+static menu_t  Crispness2Def =
+{
+    crispness2_end,
+    &OptionsDef,
+    Crispness2Menu,
+    M_DrawCrispness2,
+    48,18,
+    1
+};
+
+enum
+{
+    crispness_sep_tactical,
+    crispness_freelook,
+    crispness_mouselook,
+    crispness_bobfactor,
+    crispness_centerweapon,
+    crispness_pitch,
+    crispness_neghealth,
+    crispness_defaultskill,
+    crispness_sep_tactical_,
+
+    crispness_sep_crosshair,
+    crispness_crosshair,
+    crispness_crosshairtype,
+    crispness_crosshairhealth,
+    crispness_crosshairtarget,
+    crispness_sep_crosshair_,
+
+    crispness3_next,
+    crispness3_prev,
+    crispness3_end
+} crispness3_e;
+
+static menuitem_t Crispness3Menu[]=
+{
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleFreelook,'a'},
+    {3,"",	M_CrispyToggleMouseLook,'p'},
+    {3,"",	M_CrispyToggleBobfactor,'p'},
+    {3,"",	M_CrispyToggleCenterweapon,'c'},
+    {3,"",	M_CrispyTogglePitch,'w'},
+    {3,"",	M_CrispyToggleNeghealth,'n'},
+    {3,"",	M_CrispyToggleDefaultSkill,'d'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleCrosshair,'d'},
+    {3,"",	M_CrispyToggleCrosshairtype,'c'},
+    {3,"",	M_CrispyToggleCrosshairHealth,'c'},
+    {3,"",	M_CrispyToggleCrosshairTarget,'h'},
+    {-1,"",0,'\0'},
+    {1,"",	M_CrispnessNext,'n'},
+    {1,"",	M_CrispnessPrev,'p'},
+};
+
+static menu_t  Crispness3Def =
+{
+    crispness3_end,
+    &OptionsDef,
+    Crispness3Menu,
+    M_DrawCrispness3,
+    48,18,
+    1
+};
+
+enum
+{
+    crispness_sep_physical,
+    crispness_freeaim,
+    crispness_jumping,
+    crispness_overunder,
+    crispness_sep_physical_,
+
+    crispness_sep_demos,
+    crispness_demotimer,
+    crispness_demotimerdir,
+    crispness_demobar,
+    crispness_demousetimer,
+    crispness_sep_demos_,
+
+    crispness4_next,
+    crispness4_prev,
+    crispness4_end
+} crispness4_e;
+
+
+static menuitem_t Crispness4Menu[]=
+{
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleFreeaim,'v'},
+    {3,"",	M_CrispyToggleJumping,'a'},
+    {3,"",	M_CrispyToggleOverunder,'w'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleDemoTimer,'v'},
+    {3,"",	M_CrispyToggleDemoTimerDir,'a'},
+    {3,"",	M_CrispyToggleDemoBar,'w'},
+    {3,"",	M_CrispyToggleDemoUseTimer,'u'},
+    {-1,"",0,'\0'},
+    {1,"",	M_CrispnessNext,'n'},
+    {1,"",	M_CrispnessPrev,'p'},
+};
+
+static menu_t  Crispness4Def =
+{
+    crispness4_end,
+    &OptionsDef,
+    Crispness4Menu,
+    M_DrawCrispness4,
+    48,18,
+    1
+};
+
+static menu_t *CrispnessMenus[] =
+{
+	&Crispness1Def,
+	&Crispness2Def,
+	&Crispness3Def,
+	&Crispness4Def,
+};
+
+static int crispness_cur;
 
 //
 // Read This! MENU 1 & 2
@@ -443,6 +772,8 @@ enum
     load4,
     load5,
     load6,
+    load7, // [crispy] up to 8 savegames
+    load8, // [crispy] up to 8 savegames
     load_end
 } load_e;
 
@@ -453,7 +784,9 @@ menuitem_t LoadMenu[]=
     {1,"", M_LoadSelect,'3'},
     {1,"", M_LoadSelect,'4'},
     {1,"", M_LoadSelect,'5'},
-    {1,"", M_LoadSelect,'6'}
+    {1,"", M_LoadSelect,'6'},
+    {1,"", M_LoadSelect,'7'}, // [crispy] up to 8 savegames
+    {1,"", M_LoadSelect,'8'}  // [crispy] up to 8 savegames
 };
 
 menu_t  LoadDef =
@@ -476,7 +809,9 @@ menuitem_t SaveMenu[]=
     {1,"", M_SaveSelect,'3'},
     {1,"", M_SaveSelect,'4'},
     {1,"", M_SaveSelect,'5'},
-    {1,"", M_SaveSelect,'6'}
+    {1,"", M_SaveSelect,'6'},
+    {1,"", M_SaveSelect,'7'}, // [crispy] up to 8 savegames
+    {1,"", M_SaveSelect,'8'}  // [crispy] up to 8 savegames
 };
 
 menu_t  SaveDef =
@@ -518,15 +853,56 @@ void M_ReadSaveStrings(void)
     }
 }
 
+// [FG] support up to 8 pages of savegames
+static void M_DrawSaveLoadBottomLine(void)
+{
+  char pagestr[16];
+  const int y = 152;
+
+  dp_translation = cr[CR_GOLD];
+
+  if (savepage > 0)
+    M_WriteText(LoadDef.x, y, "< PGUP");
+  if (savepage < savepage_max)
+    M_WriteText(LoadDef.x+(SAVESTRINGSIZE-6)*8, y, "PGDN >");
+
+  M_snprintf(pagestr, sizeof(pagestr), "page %d/%d", savepage + 1, savepage_max + 1);
+  M_WriteText(ORIGWIDTH/2-M_StringWidth(pagestr)/2, y, pagestr);
+
+  // [crispy] print "modified" (or created initially) time of savegame file
+  if (LoadMenu[itemOn].status)
+  {
+    struct stat st;
+    char filedate[32];
+
+    if (M_stat(P_SaveGameFile(itemOn), &st) == 0)
+    {
+// [FG] suppress the most useless compiler warning ever
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-y2k"
+#endif
+    strftime(filedate, sizeof(filedate), "%x %X", localtime(&st.st_mtime));
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+    M_WriteText(ORIGWIDTH/2-M_StringWidth(filedate)/2, y + 8, filedate);
+    }
+  }
+
+  dp_translation = NULL;
+}
+
 
 //
 // M_LoadGame & Cie.
 //
+static int LoadDef_x = 72, LoadDef_y = 28;
 void M_DrawLoad(void)
 {
     int             i;
 	
-    V_DrawPatchDirect(72, 28, 
+    V_DrawPatchDirect(LoadDef_x, LoadDef_y,
                       W_CacheLumpName(DEH_String("M_LOADG"), PU_CACHE));
 
     for (i = 0;i < load_end; i++)
@@ -534,6 +910,8 @@ void M_DrawLoad(void)
 	M_DrawSaveLoadBorder(LoadDef.x,LoadDef.y+LINEHEIGHT*i);
 	M_WriteText(LoadDef.x,LoadDef.y+LINEHEIGHT*i,savegamestrings[i]);
     }
+
+  M_DrawSaveLoadBottomLine();
 }
 
 
@@ -570,8 +948,14 @@ void M_LoadSelect(int choice)
 	
     M_StringCopy(name, P_SaveGameFile(choice), sizeof(name));
 
+    // [crispy] save the last game you loaded
+    SaveDef.lastOn = choice;
     G_LoadGame (name);
     M_ClearMenus ();
+
+    // [crispy] allow quickload before quicksave
+    if (quickSaveSlot == -2)
+	quickSaveSlot = choice;
 }
 
 //
@@ -579,7 +963,8 @@ void M_LoadSelect(int choice)
 //
 void M_LoadGame (int choice)
 {
-    if (netgame)
+    // [crispy] allow loading game while multiplayer demo playback
+    if (netgame && !demoplayback)
     {
 	M_StartMessage(DEH_String(LOADNET),NULL,false);
 	return;
@@ -593,11 +978,12 @@ void M_LoadGame (int choice)
 //
 //  M_SaveGame & Cie.
 //
+static int SaveDef_x = 72, SaveDef_y = 28;
 void M_DrawSave(void)
 {
     int             i;
 	
-    V_DrawPatchDirect(72, 28, W_CacheLumpName(DEH_String("M_SAVEG"), PU_CACHE));
+    V_DrawPatchDirect(SaveDef_x, SaveDef_y, W_CacheLumpName(DEH_String("M_SAVEG"), PU_CACHE));
     for (i = 0;i < load_end; i++)
     {
 	M_DrawSaveLoadBorder(LoadDef.x,LoadDef.y+LINEHEIGHT*i);
@@ -609,6 +995,8 @@ void M_DrawSave(void)
 	i = M_StringWidth(savegamestrings[saveSlot]);
 	M_WriteText(LoadDef.x + i,LoadDef.y+LINEHEIGHT*saveSlot,"_");
     }
+
+  M_DrawSaveLoadBottomLine();
 }
 
 //
@@ -655,6 +1043,28 @@ static void SetDefaultSaveName(int slot)
     joypadSave = false;
 }
 
+// [crispy] override savegame name if it already starts with a map identifier
+static boolean StartsWithMapIdentifier (char *str)
+{
+    M_ForceUppercase(str);
+
+    if (strlen(str) >= 4 &&
+        str[0] == 'E' && isdigit(str[1]) &&
+        str[2] == 'M' && isdigit(str[3]))
+    {
+        return true;
+    }
+
+    if (strlen(str) >= 5 &&
+        str[0] == 'M' && str[1] == 'A' && str[2] == 'P' &&
+        isdigit(str[3]) && isdigit(str[4]))
+    {
+        return true;
+    }
+
+    return false;
+}
+
 //
 // User wants to save. Start string input for M_Responder
 //
@@ -665,6 +1075,9 @@ void M_SaveSelect(int choice)
     // we are going to be intercepting all chars
     saveStringEnter = 1;
 
+    // [crispy] load the last game you saved
+    LoadDef.lastOn = choice;
+
     // We need to turn on text input:
     x = LoadDef.x - 11;
     y = LoadDef.y + choice * LINEHEIGHT - 4;
@@ -672,11 +1085,13 @@ void M_SaveSelect(int choice)
 
     saveSlot = choice;
     M_StringCopy(saveOldString,savegamestrings[choice], SAVESTRINGSIZE);
-    if (!strcmp(savegamestrings[choice], EMPTYSTRING))
+    if (!strcmp(savegamestrings[choice], EMPTYSTRING) ||
+        // [crispy] override savegame name if it already starts with a map identifier
+        StartsWithMapIdentifier(savegamestrings[choice]))
     {
         savegamestrings[choice][0] = 0;
 
-        if (joypadSave)
+        if (joypadSave || true) // [crispy] always prefill empty savegame slot names
         {
             SetDefaultSaveName(choice);
         }
@@ -707,14 +1122,13 @@ void M_SaveGame (int choice)
 //
 //      M_QuickSave
 //
-static char tempstring[90];
 
 void M_QuickSaveResponse(int key)
 {
     if (key == key_menu_confirm)
     {
 	M_DoSave(quickSaveSlot);
-	S_StartSound(NULL,sfx_swtchx);
+	S_StartSoundOptional(NULL, sfx_mnucls, sfx_swtchx); // [NS] Optional menu sounds.
     }
 }
 
@@ -722,7 +1136,7 @@ void M_QuickSave(void)
 {
     if (!usergame)
     {
-	S_StartSound(NULL,sfx_oof);
+	S_StartSoundOptional(NULL, sfx_mnuerr, sfx_oof); // [NS] Optional menu sounds.
 	return;
     }
 
@@ -737,9 +1151,7 @@ void M_QuickSave(void)
 	quickSaveSlot = -2;	// means to pick a slot now
 	return;
     }
-    DEH_snprintf(tempstring, sizeof(tempstring),
-                 QSPROMPT, savegamestrings[quickSaveSlot]);
-    M_StartMessage(tempstring, M_QuickSaveResponse, true);
+    M_QuickSaveResponse(key_menu_confirm);
 }
 
 
@@ -752,14 +1164,15 @@ void M_QuickLoadResponse(int key)
     if (key == key_menu_confirm)
     {
 	M_LoadSelect(quickSaveSlot);
-	S_StartSound(NULL,sfx_swtchx);
+	S_StartSoundOptional(NULL, sfx_mnucls, sfx_swtchx); // [NS] Optional menu sounds.
     }
 }
 
 
 void M_QuickLoad(void)
 {
-    if (netgame)
+    // [crispy] allow quickloading game while multiplayer demo playback
+    if (netgame && !demoplayback)
     {
 	M_StartMessage(DEH_String(QLOADNET),NULL,false);
 	return;
@@ -767,12 +1180,14 @@ void M_QuickLoad(void)
 	
     if (quickSaveSlot < 0)
     {
-	M_StartMessage(DEH_String(QSAVESPOT),NULL,false);
+	// [crispy] allow quickload before quicksave
+	M_StartControlPanel();
+	M_ReadSaveStrings();
+	M_SetupNextMenu(&LoadDef);
+	quickSaveSlot = -2;
 	return;
     }
-    DEH_snprintf(tempstring, sizeof(tempstring),
-                 QLPROMPT, savegamestrings[quickSaveSlot]);
-    M_StartMessage(tempstring, M_QuickLoadResponse, true);
+    M_QuickLoadResponse(key_menu_confirm);
 }
 
 
@@ -786,7 +1201,7 @@ void M_DrawReadThis1(void)
 {
     inhelpscreens = true;
 
-    V_DrawPatchDirect(0, 0, W_CacheLumpName(DEH_String("HELP2"), PU_CACHE));
+    V_DrawPatchFullScreen(W_CacheLumpName(DEH_String("HELP2"), PU_CACHE), false);
 }
 
 
@@ -801,14 +1216,14 @@ void M_DrawReadThis2(void)
     // We only ever draw the second page if this is 
     // gameversion == exe_doom_1_9 and gamemode == registered
 
-    V_DrawPatchDirect(0, 0, W_CacheLumpName(DEH_String("HELP1"), PU_CACHE));
+    V_DrawPatchFullScreen(W_CacheLumpName(DEH_String("HELP1"), PU_CACHE), false);
 }
 
 void M_DrawReadThisCommercial(void)
 {
     inhelpscreens = true;
 
-    V_DrawPatchDirect(0, 0, W_CacheLumpName(DEH_String("HELP"), PU_CACHE));
+    V_DrawPatchFullScreen(W_CacheLumpName(DEH_String("HELP"), PU_CACHE), false);
 }
 
 
@@ -873,6 +1288,9 @@ void M_MusicVol(int choice)
 //
 void M_DrawMainMenu(void)
 {
+    // [crispy] force status bar refresh
+    inhelpscreens = true;
+
     V_DrawPatchDirect(94, 2,
                       W_CacheLumpName(DEH_String("M_DOOM"), PU_CACHE));
 }
@@ -885,12 +1303,21 @@ void M_DrawMainMenu(void)
 //
 void M_DrawNewGame(void)
 {
+    // [crispy] force status bar refresh
+    inhelpscreens = true;
+
     V_DrawPatchDirect(96, 14, W_CacheLumpName(DEH_String("M_NEWG"), PU_CACHE));
     V_DrawPatchDirect(54, 38, W_CacheLumpName(DEH_String("M_SKILL"), PU_CACHE));
 }
 
 void M_NewGame(int choice)
 {
+    // [crispy] forbid New Game while recording a demo
+    if (demorecording)
+    {
+	return;
+    }
+
     if (netgame && !demoplayback)
     {
 	M_StartMessage(DEH_String(NEWGAME),NULL,false);
@@ -899,7 +1326,7 @@ void M_NewGame(int choice)
 	
     // Chex Quest disabled the episode select screen, as did Doom II.
 
-    if (gamemode == commercial || gameversion == exe_chex)
+    if ((gamemode == commercial && !crispy->havenerve && !crispy->havemaster) || gameversion == exe_chex) // [crispy] NRFTL / The Master Levels
 	M_SetupNextMenu(&NewDef);
     else
 	M_SetupNextMenu(&EpiDef);
@@ -913,12 +1340,22 @@ int     epi;
 
 void M_DrawEpisode(void)
 {
+    // [crispy] force status bar refresh
+    inhelpscreens = true;
+
+    if (W_CheckNumForName(DEH_String("M_EPISOD")) != -1)
     V_DrawPatchDirect(54, 38, W_CacheLumpName(DEH_String("M_EPISOD"), PU_CACHE));
+    else
+    {
+      M_WriteText(54, 38, "Which Episode?");
+      EpiDef.lumps_missing = 1;
+    }
 }
 
 void M_VerifyNightmare(int key)
 {
-    if (key != key_menu_confirm)
+    // [crispy] allow to confirm by pressing Enter key
+    if (key != key_menu_confirm && key != key_menu_forward)
 	return;
 		
     G_DeferedInitNew(nightmare,epi+1,1);
@@ -948,6 +1385,9 @@ void M_Episode(int choice)
     }
 
     epi = choice;
+    // [crispy] have Sigil II loaded but not Sigil
+    if (epi == 4 && crispy->haved1e6 && !crispy->haved1e5)
+        epi = 5;
     M_SetupNextMenu(&NewDef);
 }
 
@@ -964,19 +1404,268 @@ void M_DrawOptions(void)
     V_DrawPatchDirect(108, 15, W_CacheLumpName(DEH_String("M_OPTTTL"),
                                                PU_CACHE));
 	
+    if (OptionsDef.lumps_missing == -1)
+    {
     V_DrawPatchDirect(OptionsDef.x + 175, OptionsDef.y + LINEHEIGHT * detail,
 		      W_CacheLumpName(DEH_String(detailNames[detailLevel]),
 			              PU_CACHE));
+    }
+    else
+    if (OptionsDef.lumps_missing > 0)
+    {
+    M_WriteText(OptionsDef.x + M_StringWidth("Graphic Detail: "),
+                OptionsDef.y + LINEHEIGHT * detail + 8 - (M_StringHeight("HighLow")/2),
+                detailLevel ? "Low" : "High");
+    }
 
+    if (OptionsDef.lumps_missing == -1)
+    {
     V_DrawPatchDirect(OptionsDef.x + 120, OptionsDef.y + LINEHEIGHT * messages,
                       W_CacheLumpName(DEH_String(msgNames[showMessages]),
                                       PU_CACHE));
+    }
+    else
+    if (OptionsDef.lumps_missing > 0)
+    {
+    M_WriteText(OptionsDef.x + M_StringWidth("Messages: "),
+                OptionsDef.y + LINEHEIGHT * messages + 8 - (M_StringHeight("OnOff")/2),
+                showMessages ? "On" : "Off");
+    }
 
+// [crispy] mouse sensitivity menu
+/*
     M_DrawThermo(OptionsDef.x, OptionsDef.y + LINEHEIGHT * (mousesens + 1),
 		 10, mouseSensitivity);
+*/
 
     M_DrawThermo(OptionsDef.x,OptionsDef.y+LINEHEIGHT*(scrnsize+1),
-		 9,screenSize);
+		 9 + (crispy->widescreen ? 6 : 3),screenSize); // [crispy] Crispy HUD
+}
+
+// [crispy] mouse sensitivity menu
+static void M_DrawMouse(void)
+{
+    char mouse_menu_text[48];
+
+    V_DrawPatchDirect (60, LoadDef_y, W_CacheLumpName(DEH_String("M_MSENS"), PU_CACHE));
+
+    M_WriteText(MouseDef.x, MouseDef.y + LINEHEIGHT * mouse_horiz + 6,
+                "HORIZONTAL: TURN");
+
+    M_DrawThermo(MouseDef.x, MouseDef.y + LINEHEIGHT * mouse_empty1,
+		 21, mouseSensitivity);
+
+    M_WriteText(MouseDef.x, MouseDef.y + LINEHEIGHT * mouse_horiz2 + 6,
+                "HORIZONTAL: STRAFE");
+
+    M_DrawThermo(MouseDef.x, MouseDef.y + LINEHEIGHT * mouse_empty2,
+		 21, mouseSensitivity_x2);
+
+    M_WriteText(MouseDef.x, MouseDef.y + LINEHEIGHT * mouse_vert + 6,
+                "VERTICAL");
+
+    M_DrawThermo(MouseDef.x, MouseDef.y + LINEHEIGHT * mouse_empty3,
+		 21, mouseSensitivity_y);
+
+    M_snprintf(mouse_menu_text, sizeof(mouse_menu_text),
+               "%sInvert Vertical Axis: %s%s", crstr[CR_NONE],
+               mouse_y_invert ? crstr[CR_GREEN] : crstr[CR_DARK],
+               mouse_y_invert ? "On" : "Off");
+    M_WriteText(MouseDef.x, MouseDef.y + LINEHEIGHT * mouse_invert + 6,
+                mouse_menu_text);
+
+    dp_translation = NULL;
+}
+
+// [crispy] Crispness menu
+#include "m_background.h"
+static void M_DrawCrispnessBackground(void)
+{
+	const byte *src = crispness_background;
+	pixel_t *dest;
+
+	// [NS] Try to load the background from a lump.
+	int lump = W_CheckNumForName("CRISPYBG");
+	if (lump != -1 && W_LumpLength(lump) >= 64*64)
+	{
+		src = W_CacheLumpNum(lump, PU_CACHE);
+	}
+	dest = I_VideoBuffer;
+
+	V_FillFlat(0, SCREENHEIGHT, 0, SCREENWIDTH, src, dest);
+
+	inhelpscreens = true;
+}
+
+static char crispy_menu_text[48];
+
+static void M_DrawCrispnessHeader(const char *item)
+{
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%s%s", crstr[CR_GOLD], item);
+    M_WriteText(ORIGWIDTH/2 - M_StringWidth(item) / 2, 6, crispy_menu_text);
+}
+
+static void M_DrawCrispnessSeparator(int y, const char *item)
+{
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%s%s", crstr[CR_GOLD], item);
+    M_WriteText(currentMenu->x - 8, currentMenu->y + CRISPY_LINEHEIGHT * y, crispy_menu_text);
+}
+
+static void M_DrawCrispnessItem(int y, const char *item, int feat, boolean cond)
+{
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%s%s: %s%s", cond ? crstr[CR_NONE] : crstr[CR_DARK], item,
+               cond ? (feat ? crstr[CR_GREEN] : crstr[CR_DARK]) : crstr[CR_DARK],
+               cond && feat ? "On" : "Off");
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * y, crispy_menu_text);
+}
+
+static void M_DrawCrispnessMultiItem(int y, const char *item, multiitem_t *multiitem, int feat, boolean cond)
+{
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%s%s: %s%s", cond ? crstr[CR_NONE] : crstr[CR_DARK], item,
+               cond ? (feat ? crstr[CR_GREEN] : crstr[CR_DARK]) : crstr[CR_DARK],
+               cond && feat ? multiitem[feat].name : multiitem[0].name);
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * y, crispy_menu_text);
+}
+
+static void M_DrawCrispnessNumericItem(int y, const char *item, int feat, const char *zero, boolean cond, const char *disabled)
+{
+    char number[NUMERIC_ENTRY_NUMDIGITS + 2];
+    const int size = NUMERIC_ENTRY_NUMDIGITS + 2;
+
+    if (numeric_enter)
+    {
+        M_snprintf(number, size, "%s_", numeric_entry_str);
+    }
+    else
+    {
+        M_snprintf(number, size, "%d", feat);
+    }
+
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%s%s: %s%s", cond ? crstr[CR_NONE] : crstr[CR_DARK], item,
+               cond ? (feat || numeric_enter ? crstr[CR_GREEN] : crstr[CR_DARK]) : crstr[CR_DARK],
+               cond ? (feat || numeric_enter ? number : zero) : disabled);
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * y, crispy_menu_text);
+}
+
+static void M_DrawCrispnessGoto(int y, const char *item)
+{
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%s%s", crstr[CR_GOLD], item);
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * y, crispy_menu_text);
+}
+
+static void M_DrawCrispness1(void)
+{
+    M_DrawCrispnessBackground();
+
+    M_DrawCrispnessHeader("Crispness 1/4");
+
+    M_DrawCrispnessSeparator(crispness_sep_rendering, "Rendering");
+    M_DrawCrispnessItem(crispness_hires, "High Resolution Rendering", crispy->hires, true);
+    M_DrawCrispnessMultiItem(crispness_widescreen, "Aspect Ratio", multiitem_widescreen, crispy->widescreen, aspect_ratio_correct == 1);
+    M_DrawCrispnessItem(crispness_uncapped, "Uncapped Framerate", crispy->uncapped, true);
+    M_DrawCrispnessNumericItem(crispness_fpslimit, "Framerate Limit", crispy->fpslimit, "None", crispy->uncapped, "35");
+    M_DrawCrispnessItem(crispness_vsync, "Enable VSync", crispy->vsync, !force_software_renderer);
+    M_DrawCrispnessItem(crispness_smoothscaling, "Smooth Pixel Scaling", smooth_pixel_scaling, !force_software_renderer);
+
+    M_DrawCrispnessSeparator(crispness_sep_visual, "Visual");
+    M_DrawCrispnessMultiItem(crispness_coloredhud, "Colorize HUD Elements", multiitem_coloredhud, crispy->coloredhud, true);
+    M_DrawCrispnessMultiItem(crispness_translucency, "Enable Translucency", multiitem_translucency, crispy->translucency, true);
+    M_DrawCrispnessItem(crispness_smoothlight, "Smooth Diminishing Lighting", crispy->smoothlight, true);
+    M_DrawCrispnessMultiItem(crispness_brightmaps, "Apply Brightmaps to", multiitem_brightmaps, crispy->brightmaps, true);
+    M_DrawCrispnessMultiItem(crispness_coloredblood, "Colored Blood", multiitem_coloredblood, crispy->coloredblood, gameversion != exe_chex);
+    M_DrawCrispnessItem(crispness_flipcorpses, "Randomly Mirrored Corpses", crispy->flipcorpses, gameversion != exe_chex);
+
+    M_DrawCrispnessGoto(crispness1_next, "Next Page >");
+    M_DrawCrispnessGoto(crispness1_prev, "< Last Page");
+
+    dp_translation = NULL;
+}
+
+static void M_DrawCrispness2(void)
+{
+    M_DrawCrispnessBackground();
+
+    M_DrawCrispnessHeader("Crispness 2/4");
+
+    M_DrawCrispnessSeparator(crispness_sep_audible, "Audible");
+    M_DrawCrispnessItem(crispness_soundfull, "Play sounds in full length", crispy->soundfull, true);
+    M_DrawCrispnessItem(crispness_soundfix, "Misc. Sound Fixes", crispy->soundfix, true);
+    M_DrawCrispnessMultiItem(crispness_sndchannels, "Sound Channels", multiitem_sndchannels, snd_channels >> 4, snd_sfxdevice != SNDDEVICE_PCSPEAKER);
+    M_DrawCrispnessItem(crispness_soundmono, "Mono SFX", crispy->soundmono, true);
+
+    M_DrawCrispnessSeparator(crispness_sep_navigational, "Navigational");
+    M_DrawCrispnessItem(crispness_extautomap, "Extended Automap colors", crispy->extautomap, true);
+    M_DrawCrispnessItem(crispness_smoothmap, "Smooth automap lines", crispy->smoothmap, true);
+    M_DrawCrispnessMultiItem(crispness_automapstats, "Show Level Stats", multiitem_widgets, crispy->automapstats, true);
+    M_DrawCrispnessMultiItem(crispness_statsformat, "Level Stats Format", multiitem_statsformat, crispy->statsformat, crispy->automapstats);
+    M_DrawCrispnessMultiItem(crispness_leveltime, "Show Level Time", multiitem_widgets, crispy->leveltime, true);
+    M_DrawCrispnessMultiItem(crispness_playercoords, "Show Player Coords", multiitem_widgets, crispy->playercoords, true);
+    M_DrawCrispnessMultiItem(crispness_secretmessage, "Report Revealed Secrets", multiitem_secretmessage, crispy->secretmessage, true);
+
+    M_DrawCrispnessGoto(crispness2_next, "Next Page >");
+    M_DrawCrispnessGoto(crispness2_prev, "< Prev Page");
+
+    dp_translation = NULL;
+}
+
+static void M_DrawCrispness3(void)
+{
+    M_DrawCrispnessBackground();
+
+    M_DrawCrispnessHeader("Crispness 3/4");
+
+    M_DrawCrispnessSeparator(crispness_sep_tactical, "Tactical");
+
+    M_DrawCrispnessMultiItem(crispness_freelook, "Allow Free Look", multiitem_freelook, crispy->freelook, true);
+    M_DrawCrispnessItem(crispness_mouselook, "Permanent Mouse Look", crispy->mouselook, true);
+    M_DrawCrispnessMultiItem(crispness_bobfactor, "Player View/Weapon Bobbing", multiitem_bobfactor, crispy->bobfactor, true);
+    M_DrawCrispnessMultiItem(crispness_centerweapon, "Weapon Attack Alignment", multiitem_centerweapon, crispy->centerweapon, crispy->bobfactor != BOBFACTOR_OFF);
+    M_DrawCrispnessItem(crispness_pitch, "Weapon Recoil Pitch", crispy->pitch, true);
+    M_DrawCrispnessItem(crispness_neghealth, "Negative Player Health", crispy->neghealth, true);
+    M_DrawCrispnessMultiItem(crispness_defaultskill, "Default Difficulty", multiitem_difficulties, crispy->defaultskill, true);
+
+    M_DrawCrispnessSeparator(crispness_sep_crosshair, "Crosshair");
+
+    M_DrawCrispnessMultiItem(crispness_crosshair, "Draw Crosshair", multiitem_crosshair, crispy->crosshair, true);
+    M_DrawCrispnessMultiItem(crispness_crosshairtype, "Crosshair Shape", multiitem_crosshairtype, crispy->crosshairtype + 1, crispy->crosshair);
+    M_DrawCrispnessItem(crispness_crosshairhealth, "Color indicates Health", crispy->crosshairhealth, crispy->crosshair);
+    M_DrawCrispnessItem(crispness_crosshairtarget, "Highlight on target", crispy->crosshairtarget, crispy->crosshair);
+
+    M_DrawCrispnessGoto(crispness3_next, "Next Page >");
+    M_DrawCrispnessGoto(crispness3_prev, "< Prev Page");
+
+    dp_translation = NULL;
+}
+
+static void M_DrawCrispness4(void)
+{
+    M_DrawCrispnessBackground();
+
+    M_DrawCrispnessHeader("Crispness 4/4");
+
+    M_DrawCrispnessSeparator(crispness_sep_physical, "Physical");
+
+    M_DrawCrispnessMultiItem(crispness_freeaim, "Vertical Aiming", multiitem_freeaim, crispy->freeaim, crispy->singleplayer);
+    M_DrawCrispnessMultiItem(crispness_jumping, "Allow Jumping", multiitem_jump, crispy->jump, crispy->singleplayer);
+    M_DrawCrispnessItem(crispness_overunder, "Walk over/under Monsters", crispy->overunder, crispy->singleplayer);
+
+    M_DrawCrispnessSeparator(crispness_sep_demos, "Demos");
+
+    M_DrawCrispnessMultiItem(crispness_demotimer, "Show Demo Timer", multiitem_demotimer, crispy->demotimer, true);
+    M_DrawCrispnessMultiItem(crispness_demotimerdir, "Playback Timer Direction", multiitem_demotimerdir, crispy->demotimerdir + 1, crispy->demotimer & DEMOTIMER_PLAYBACK);
+    M_DrawCrispnessItem(crispness_demobar, "Show Demo Progress Bar", crispy->demobar, true);
+    M_DrawCrispnessItem(crispness_demousetimer, "\"Use\" Button Timer", crispy->btusetimer, true);
+
+    M_DrawCrispnessGoto(crispness4_next, "First Page >");
+    M_DrawCrispnessGoto(crispness4_prev, "< Prev Page");
+
+    dp_translation = NULL;
 }
 
 void M_Options(int choice)
@@ -984,6 +1673,48 @@ void M_Options(int choice)
     M_SetupNextMenu(&OptionsDef);
 }
 
+// [crispy] correctly handle inverted y-axis
+static void M_Mouse(int choice)
+{
+    if (mouseSensitivity_y < 0)
+    {
+        mouseSensitivity_y = -mouseSensitivity_y;
+        mouse_y_invert = 1;
+    }
+
+    if (mouse_acceleration_y < 0)
+    {
+        mouse_acceleration_y = -mouse_acceleration_y;
+        mouse_y_invert = 1;
+    }
+
+    M_SetupNextMenu(&MouseDef);
+}
+
+static void M_CrispnessCur(int choice)
+{
+    M_SetupNextMenu(CrispnessMenus[crispness_cur]);
+}
+
+static void M_CrispnessNext(int choice)
+{
+    if (++crispness_cur > arrlen(CrispnessMenus) - 1)
+    {
+	crispness_cur = 0;
+    }
+
+    M_CrispnessCur(0);
+}
+
+static void M_CrispnessPrev(int choice)
+{
+    if (--crispness_cur < 0)
+    {
+	crispness_cur = arrlen(CrispnessMenus) - 1;
+    }
+
+    M_CrispnessCur(0);
+}
 
 
 //
@@ -1009,9 +1740,16 @@ void M_ChangeMessages(int choice)
 //
 void M_EndGameResponse(int key)
 {
-    if (key != key_menu_confirm)
+    // [crispy] allow to confirm by pressing Enter key
+    if (key != key_menu_confirm && key != key_menu_forward)
 	return;
 		
+    // [crispy] killough 5/26/98: make endgame quit if recording or playing back demo
+    if (demorecording || singledemo)
+	G_CheckDemoStatus();
+
+    // [crispy] clear quicksave slot
+    quickSaveSlot = -1;
     currentMenu->lastOn = itemOn;
     M_ClearMenus ();
     D_StartTitle ();
@@ -1022,7 +1760,7 @@ void M_EndGame(int choice)
     choice = 0;
     if (!usergame)
     {
-	S_StartSound(NULL,sfx_oof);
+	S_StartSoundOptional(NULL, sfx_mnuerr, sfx_oof); // [NS] Optional menu sounds.
 	return;
     }
 	
@@ -1093,9 +1831,13 @@ int     quitsounds2[8] =
 
 void M_QuitResponse(int key)
 {
-    if (key != key_menu_confirm)
+    extern int show_endoom;
+
+    // [crispy] allow to confirm by pressing Enter key
+    if (key != key_menu_confirm && key != key_menu_forward)
 	return;
-    if (!netgame)
+    // [crispy] play quit sound only if the ENDOOM screen is also shown
+    if (!netgame && show_endoom)
     {
 	if (gamemode == commercial)
 	    S_StartSound(NULL,quitsounds2[(gametic>>2)&7]);
@@ -1130,6 +1872,10 @@ static const char *M_SelectEndMessage(void)
 
 void M_QuitDOOM(int choice)
 {
+    // [crispy] fast exit if "run" key is held down
+    if (speedkeydown())
+	I_Quit();
+
     DEH_snprintf(endstring, sizeof(endstring), "%s\n\n" DOSY,
                  DEH_String(M_SelectEndMessage()));
 
@@ -1148,13 +1894,47 @@ void M_ChangeSensitivity(int choice)
 	    mouseSensitivity--;
 	break;
       case 1:
-	if (mouseSensitivity < 9)
+	if (mouseSensitivity < 255) // [crispy] extended range
 	    mouseSensitivity++;
 	break;
     }
 }
 
+void M_ChangeSensitivity_x2(int choice)
+{
+    switch(choice)
+    {
+      case 0:
+	if (mouseSensitivity_x2)
+	    mouseSensitivity_x2--;
+	break;
+      case 1:
+	if (mouseSensitivity_x2 < 255) // [crispy] extended range
+	    mouseSensitivity_x2++;
+	break;
+    }
+}
 
+static void M_ChangeSensitivity_y(int choice)
+{
+    switch(choice)
+    {
+      case 0:
+	if (mouseSensitivity_y)
+	    mouseSensitivity_y--;
+	break;
+      case 1:
+	if (mouseSensitivity_y < 255) // [crispy] extended range
+	    mouseSensitivity_y++;
+	break;
+    }
+}
+
+static void M_MouseInvert(int choice)
+{
+    choice = 0;
+    mouse_y_invert = !mouse_y_invert;
+}
 
 
 void M_ChangeDetail(int choice)
@@ -1185,10 +1965,16 @@ void M_SizeDisplay(int choice)
 	}
 	break;
       case 1:
-	if (screenSize < 8)
+	if (screenSize < 8 + (crispy->widescreen ? 6 : 3)) // [crispy] Crispy HUD
 	{
 	    screenblocks++;
 	    screenSize++;
+	}
+	// [crispy] reset to fullscreen HUD
+	else
+	{
+	    screenblocks = 11;
+	    screenSize = 8;
 	}
 	break;
     }
@@ -1212,6 +1998,12 @@ M_DrawThermo
 {
     int		xx;
     int		i;
+    char	num[4];
+
+    if (!thermDot)
+    {
+        dp_translation = cr[CR_DARK];
+    }
 
     xx = x;
     V_DrawPatchDirect(xx, y, W_CacheLumpName(DEH_String("M_THERML"), PU_CACHE));
@@ -1223,8 +2015,20 @@ M_DrawThermo
     }
     V_DrawPatchDirect(xx, y, W_CacheLumpName(DEH_String("M_THERMR"), PU_CACHE));
 
+    M_snprintf(num, 4, "%3d", thermDot);
+    M_WriteText(xx + 8, y + 3, num);
+
+    // [crispy] do not crash anymore if value exceeds thermometer range
+    if (thermDot >= thermWidth)
+    {
+        thermDot = thermWidth - 1;
+        dp_translation = cr[CR_DARK];
+    }
+
     V_DrawPatchDirect((x + 8) + thermDot * 8, y,
 		      W_CacheLumpName(DEH_String("M_THERMO"), PU_CACHE));
+
+    dp_translation = NULL;
 }
 
 
@@ -1240,6 +2044,11 @@ M_StartMessage
     messageRoutine = routine;
     messageNeedsInput = input;
     menuactive = true;
+    // [crispy] entering menus while recording demos pauses the game
+    if (demorecording && !paused)
+    {
+        sendpause = true;
+    }
     return;
 }
 
@@ -1255,6 +2064,16 @@ int M_StringWidth(const char *string)
 	
     for (i = 0;i < strlen(string);i++)
     {
+	// [crispy] correctly center colorized strings
+	if (string[i] == cr_esc)
+	{
+	    if (string[i+1] >= '0' && string[i+1] <= '0' + CRMAX - 1)
+	    {
+		i++;
+		continue;
+	    }
+	}
+
 	c = toupper(string[i]) - HU_FONTSTART;
 	if (c < 0 || c >= HU_FONTSIZE)
 	    w += 4;
@@ -1316,6 +2135,16 @@ M_WriteText
 	    cy += 12;
 	    continue;
 	}
+	// [crispy] support multi-colored text
+	if (c == cr_esc)
+	{
+	    if (*ch >= '0' && *ch <= '0' + CRMAX - 1)
+	    {
+		c = *ch++;
+		dp_translation = cr[(int) (c - '0')];
+		continue;
+	    }
+	}
 		
 	c = toupper(c) - HU_FONTSTART;
 	if (c < 0 || c>= HU_FONTSIZE)
@@ -1325,7 +2154,7 @@ M_WriteText
 	}
 		
 	w = SHORT (hu_font[c]->width);
-	if (cx+w > SCREENWIDTH)
+	if (cx+w > ORIGWIDTH)
 	    break;
 	V_DrawPatchDirect(cx, cy, hu_font[c]);
 	cx+=w;
@@ -1339,6 +2168,140 @@ static boolean IsNullKey(int key)
 {
     return key == KEY_PAUSE || key == KEY_CAPSLOCK
         || key == KEY_SCRLCK || key == KEY_NUMLOCK;
+}
+
+// [crispy] reload current level / go to next level
+// adapted from prboom-plus/src/e6y.c:369-449
+static int G_ReloadLevel(void)
+{
+  int result = false;
+
+  if (gamestate == GS_LEVEL)
+  {
+    // [crispy] restart demos from the map they were started
+    if (demorecording)
+    {
+      gamemap = startmap;
+    }
+    G_DeferedInitNew(gameskill, gameepisode, gamemap);
+    result = true;
+  }
+
+  return result;
+}
+
+static int G_GotoNextLevel(void)
+{
+  byte doom_next[6][9] = {
+    {12, 13, 19, 15, 16, 17, 18, 21, 14},
+    {22, 23, 24, 25, 29, 27, 28, 31, 26},
+    {32, 33, 34, 35, 36, 39, 38, 41, 37},
+    {42, 49, 44, 45, 46, 47, 48, 51, 43},
+    {52, 53, 54, 55, 56, 59, 58, 61, 57},
+    {62, 63, 69, 65, 66, 67, 68, 11, 64},
+  };
+  byte doom2_next[33] = {
+     2,  3,  4,  5,  6,  7,  8,  9, 10, 11,
+    12, 13, 14, 15, 31, 17, 18, 19, 20, 21,
+    22, 23, 24, 25, 26, 27, 28, 29, 30, 1,
+    32, 16, 3
+  };
+  byte nerve_next[9] = {
+    2, 3, 4, 9, 6, 7, 8, 1, 5
+  };
+
+  int changed = false;
+
+    if (gamemode == commercial)
+    {
+      if (crispy->havemap33)
+        doom2_next[1] = 33;
+
+      if (W_CheckNumForName("map31") < 0)
+        doom2_next[14] = 16;
+
+      if (gamemission == pack_hacx)
+      {
+        doom2_next[30] = 16;
+        doom2_next[20] = 1;
+      }
+
+      if (gamemission == pack_master)
+      {
+        doom2_next[1] = 3;
+        doom2_next[14] = 16;
+        doom2_next[20] = 1;
+        if (D_CheckMasterlevelKex())
+        {
+            // [crispy] kex secret detour
+            doom2_next[17] = 21;
+            doom2_next[20] = 19;
+            doom2_next[18] = 20;
+            doom2_next[19] = 1;
+        }
+      }
+    }
+    else
+    {
+      if (gamemode == shareware)
+        doom_next[0][7] = 11;
+
+      if (gamemode == registered)
+        doom_next[2][7] = 11;
+
+      // [crispy] Sigil and Sigil II
+      if (!crispy->haved1e5 && !crispy->haved1e6)
+        doom_next[3][7] = 11;
+      else if (!crispy->haved1e5 && crispy->haved1e6)
+        doom_next[3][7] = 61;
+      else if (crispy->haved1e5 && !crispy->haved1e6)
+        doom_next[4][7] = 11;
+
+      if (gameversion == exe_chex)
+      {
+        doom_next[0][2] = 14;
+        doom_next[0][4] = 11;
+      }
+    }
+
+  if (gamestate == GS_LEVEL)
+  {
+    int epsd, map;
+
+    if (gamemode == commercial)
+    {
+      epsd = gameepisode;
+      if (gamemission == pack_nerve)
+        map = nerve_next[gamemap-1];
+      else
+        map = doom2_next[gamemap-1];
+    }
+    else
+    {
+      epsd = doom_next[gameepisode-1][gamemap-1] / 10;
+      map = doom_next[gameepisode-1][gamemap-1] % 10;
+    }
+
+    // [crispy] special-casing for E1M10 "Sewers" support
+    if (crispy->havee1m10 && gameepisode == 1)
+    {
+	if (gamemap == 1)
+	{
+	    map = 10;
+	}
+	else
+	if (gamemap == 10)
+	{
+	    epsd = 1;
+	    map = 2;
+	}
+    }
+
+    G_DeferedInitNew(gameskill, epsd, map);
+    changed = true;
+  }
+
+  return changed;
 }
 
 //
@@ -1358,6 +2321,7 @@ boolean M_Responder (event_t* ev)
     static  int     lasty = 0;
     static  int     mousex = 0;
     static  int     lastx = 0;
+    boolean mousextobutton = false;
     int dir;
 
     // In testcontrols mode, none of the function keys should do anything
@@ -1388,7 +2352,7 @@ boolean M_Responder (event_t* ev)
         }
         else
         {
-            S_StartSound(NULL,sfx_swtchn);
+            S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
             M_QuitDOOM(0);
         }
 
@@ -1495,7 +2459,11 @@ boolean M_Responder (event_t* ev)
     {
 	if (ev->type == ev_mouse && mousewait < I_GetTime() && menuactive)
 	{
+	    // [crispy] novert disables controlling the menus with the mouse
+	    if (!novert)
+	    {
 	    mousey += ev->data3;
+	    }
 	    if (mousey < lasty-30)
 	    {
 		key = key_menu_down;
@@ -1515,24 +2483,39 @@ boolean M_Responder (event_t* ev)
 		key = key_menu_left;
 		mousewait = I_GetTime() + 5;
 		mousex = lastx -= 30;
+		mousextobutton = true;
 	    }
 	    else if (mousex > lastx+30)
 	    {
 		key = key_menu_right;
 		mousewait = I_GetTime() + 5;
 		mousex = lastx += 30;
+		mousextobutton = true;
 	    }
 		
 	    if (ev->data1&1)
 	    {
 		key = key_menu_forward;
-		mousewait = I_GetTime() + 15;
+		mousewait = I_GetTime() + 5;
 	    }
 			
 	    if (ev->data1&2)
 	    {
 		key = key_menu_back;
-		mousewait = I_GetTime() + 15;
+		mousewait = I_GetTime() + 5;
+	    }
+
+	    // [crispy] scroll menus with mouse wheel
+	    if (mousebprevweapon >= 0 && ev->data1 & (1 << mousebprevweapon))
+	    {
+		key = key_menu_down;
+		mousewait = I_GetTime() + 1;
+	    }
+	    else
+	    if (mousebnextweapon >= 0 && ev->data1 & (1 << mousebnextweapon))
+	    {
+		key = key_menu_up;
+		mousewait = I_GetTime() + 1;
 	    }
 	}
 	else
@@ -1618,33 +2601,106 @@ boolean M_Responder (event_t* ev)
 	return true;
     }
 
+    // [crispy] Enter numeric value
+    if (numeric_enter)
+    {
+        switch(key)
+        {
+            case KEY_BACKSPACE:
+                if (numeric_entry_index > 0)
+                {
+                    numeric_entry_index--;
+                    numeric_entry_str[numeric_entry_index] = '\0';
+                }
+                break;
+            case KEY_ESCAPE:
+                numeric_enter = false;
+                I_StopTextInput();
+                break;
+            case KEY_ENTER:
+                if (numeric_entry_str[0] != '\0')
+                {
+                    numeric_entry = atoi(numeric_entry_str);
+                    currentMenu->menuitems[itemOn].routine(2);
+                }
+                else
+                {
+                    numeric_enter = false;
+                    I_StopTextInput();
+                }
+                break;
+            default:
+                if (ev->type != ev_keydown)
+                {
+                    break;
+                }
+
+                if (vanilla_keyboard_mapping)
+                {
+                    ch = ev->data1;
+                }
+                else
+                {
+                    ch = ev->data3;
+                }
+
+                if (ch >= '0' && ch <= '9' &&
+                        numeric_entry_index < NUMERIC_ENTRY_NUMDIGITS)
+                {
+                    numeric_entry_str[numeric_entry_index++] = ch;
+                    numeric_entry_str[numeric_entry_index] = '\0';
+                }
+                else
+                {
+                    break;
+                }
+        }
+        return true;
+    }
+
     // Take care of any messages that need input
     if (messageToPrint)
     {
 	if (messageNeedsInput)
         {
             if (key != ' ' && key != KEY_ESCAPE
-             && key != key_menu_confirm && key != key_menu_abort)
+             && key != key_menu_confirm && key != key_menu_abort
+             // [crispy] allow to confirm nightmare, end game and quit by pressing Enter key
+             && key != key_menu_forward)
             {
                 return false;
             }
 	}
 
 	menuactive = messageLastMenuActive;
-	messageToPrint = 0;
 	if (messageRoutine)
 	    messageRoutine(key);
 
+	// [crispy] stay in menu
+	if (messageToPrint < 2)
+	{
 	menuactive = false;
-	S_StartSound(NULL,sfx_swtchx);
+	}
+	messageToPrint = 0; // [crispy] moved here
+	S_StartSoundOptional(NULL, sfx_mnucls, sfx_swtchx); // [NS] Optional menu sounds.
 	return true;
     }
 
     if ((devparm && key == key_menu_help) ||
-        (key != 0 && key == key_menu_screenshot))
+        (key != 0 && (key == key_menu_screenshot || key == key_menu_cleanscreenshot)))
     {
-	G_ScreenShot ();
-	return true;
+        if (key == key_menu_cleanscreenshot)
+        {
+            // [crispy] take screen shot without weapons and HUD
+            crispy->screenshot = 2;
+        }
+        else
+        {
+            // [crispy] take a normal screenshot
+            crispy->screenshot = 1;
+        }
+        G_ScreenShot ();
+        return true;
     }
 
     // F-Keys
@@ -1655,7 +2711,7 @@ boolean M_Responder (event_t* ev)
 	    if (automapactive || chat_on)
 		return false;
 	    M_SizeDisplay(0);
-	    S_StartSound(NULL,sfx_stnmov);
+	    S_StartSoundOptional(NULL, sfx_mnusli, sfx_stnmov); // [NS] Optional menu sounds.
 	    return true;
 	}
         else if (key == key_menu_incscreen) // Screen size up
@@ -1663,7 +2719,7 @@ boolean M_Responder (event_t* ev)
 	    if (automapactive || chat_on)
 		return false;
 	    M_SizeDisplay(1);
-	    S_StartSound(NULL,sfx_stnmov);
+	    S_StartSoundOptional(NULL, sfx_mnusli, sfx_stnmov); // [NS] Optional menu sounds.
 	    return true;
 	}
         else if (key == key_menu_help)     // Help key
@@ -1676,20 +2732,20 @@ boolean M_Responder (event_t* ev)
 	      currentMenu = &ReadDef1;
 
 	    itemOn = 0;
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
 	    return true;
 	}
         else if (key == key_menu_save)     // Save
         {
 	    M_StartControlPanel();
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
 	    M_SaveGame(0);
 	    return true;
         }
         else if (key == key_menu_load)     // Load
         {
 	    M_StartControlPanel();
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
 	    M_LoadGame(0);
 	    return true;
         }
@@ -1697,55 +2753,100 @@ boolean M_Responder (event_t* ev)
         {
 	    M_StartControlPanel ();
 	    currentMenu = &SoundDef;
-	    itemOn = sfx_vol;
-	    S_StartSound(NULL,sfx_swtchn);
+	    itemOn = currentMenu->lastOn; // [crispy] remember cursor position
+	    S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
 	    return true;
 	}
         else if (key == key_menu_detail)   // Detail toggle
         {
 	    M_ChangeDetail(0);
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnusli, sfx_swtchn); // [NS] Optional menu sounds.
 	    return true;
         }
         else if (key == key_menu_qsave)    // Quicksave
         {
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
 	    M_QuickSave();
 	    return true;
         }
         else if (key == key_menu_endgame)  // End game
         {
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
 	    M_EndGame(0);
 	    return true;
         }
         else if (key == key_menu_messages) // Toggle messages
         {
 	    M_ChangeMessages(0);
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnusli, sfx_swtchn); // [NS] Optional menu sounds.
 	    return true;
         }
         else if (key == key_menu_qload)    // Quickload
         {
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
 	    M_QuickLoad();
 	    return true;
         }
         else if (key == key_menu_quit)     // Quit DOOM
         {
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
 	    M_QuitDOOM(0);
 	    return true;
         }
         else if (key == key_menu_gamma)    // gamma toggle
         {
-	    usegamma++;
-	    if (usegamma > 4)
-		usegamma = 0;
-	    players[consoleplayer].message = DEH_String(gammamsg[usegamma]);
+	    crispy->gamma++;
+	    if (crispy->gamma > 4+13) // [crispy] intermediate gamma levels
+		crispy->gamma = 0;
+	    players[consoleplayer].message = DEH_String(gammamsg[crispy->gamma]);
+#ifndef CRISPY_TRUECOLOR
             I_SetPalette (W_CacheLumpName (DEH_String("PLAYPAL"),PU_CACHE));
+#else
+            {
+		I_SetPalette (0);
+		R_InitColormaps();
+		inhelpscreens = true;
+		R_FillBackScreen();
+		viewactive = false;
+            }
+#endif
 	    return true;
 	}
+        // [crispy] those two can be considered as shortcuts for the IDCLEV cheat
+        // and should be treated as such, i.e. add "if (!netgame)"
+        // hovewer, allow while multiplayer demos
+        else if ((!netgame || netdemo) && key != 0 && key == key_menu_reloadlevel)
+        {
+	    if (demoplayback)         
+	    {
+		if (crispy->demowarp)
+		{
+		// [crispy] enable screen render back before replaying
+		nodrawers = false;
+		singletics = false;
+		}
+		// [crispy] replay demo lump or file
+		G_DoPlayDemo();
+		return true;
+	    }
+	    else
+	    if (G_ReloadLevel())
+		return true;
+        }
+        else if ((!netgame || netdemo) && key != 0 && key == key_menu_nextlevel)
+        {
+	    if (demoplayback)
+	    {
+		// [crispy] go to next level
+		demo_gotonextlvl = true;
+		G_DemoGotoNextLevel(true);
+		return true;
+	    }
+	    else
+	    if (G_GotoNextLevel())
+		return true;
+        }
+
     }
 
     // Pop-up menu?
@@ -1754,7 +2855,7 @@ boolean M_Responder (event_t* ev)
 	if (key == key_menu_activate)
 	{
 	    M_StartControlPanel ();
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
 	    return true;
 	}
 	return false;
@@ -1771,7 +2872,7 @@ boolean M_Responder (event_t* ev)
 	    if (itemOn+1 > currentMenu->numitems-1)
 		itemOn = 0;
 	    else itemOn++;
-	    S_StartSound(NULL,sfx_pstop);
+	    S_StartSoundOptional(NULL, sfx_mnumov, sfx_pstop); // [NS] Optional menu sounds.
 	} while(currentMenu->menuitems[itemOn].status==-1);
 
 	return true;
@@ -1785,7 +2886,7 @@ boolean M_Responder (event_t* ev)
 	    if (!itemOn)
 		itemOn = currentMenu->numitems-1;
 	    else itemOn--;
-	    S_StartSound(NULL,sfx_pstop);
+	    S_StartSoundOptional(NULL, sfx_mnumov, sfx_pstop); // [NS] Optional menu sounds.
 	} while(currentMenu->menuitems[itemOn].status==-1);
 
 	return true;
@@ -1795,11 +2896,26 @@ boolean M_Responder (event_t* ev)
         // Slide slider left
 
 	if (currentMenu->menuitems[itemOn].routine &&
-	    currentMenu->menuitems[itemOn].status == 2)
+	    currentMenu->menuitems[itemOn].status)
 	{
-	    S_StartSound(NULL,sfx_stnmov);
-	    currentMenu->menuitems[itemOn].routine(0);
-	}
+            if (currentMenu->menuitems[itemOn].status == 2)
+            {
+                S_StartSoundOptional(NULL, sfx_mnusli, sfx_stnmov); // [NS] Optional menu sounds.
+                currentMenu->menuitems[itemOn].routine(0);
+            }
+            // [crispy] LR non-slider
+            else if (currentMenu->menuitems[itemOn].status == 3 && !mousextobutton)
+            {
+                S_StartSoundOptional(NULL, sfx_mnuact, sfx_pistol); // [NS] Optional menu sounds.
+                currentMenu->menuitems[itemOn].routine(0);
+            }
+            // [crispy] Numeric entry
+            else if (currentMenu->menuitems[itemOn].status == 4 && !mousextobutton)
+            {
+                S_StartSoundOptional(NULL, sfx_mnusli, sfx_stnmov); // [NS] Optional menu sounds.
+                currentMenu->menuitems[itemOn].routine(0);
+            }
+        }
 	return true;
     }
     else if (key == key_menu_right)
@@ -1807,11 +2923,26 @@ boolean M_Responder (event_t* ev)
         // Slide slider right
 
 	if (currentMenu->menuitems[itemOn].routine &&
-	    currentMenu->menuitems[itemOn].status == 2)
+	    currentMenu->menuitems[itemOn].status)
 	{
-	    S_StartSound(NULL,sfx_stnmov);
-	    currentMenu->menuitems[itemOn].routine(1);
-	}
+            if (currentMenu->menuitems[itemOn].status == 2)
+            {
+                S_StartSoundOptional(NULL, sfx_mnusli, sfx_stnmov); // [NS] Optional menu sounds.
+                currentMenu->menuitems[itemOn].routine(1);
+            }
+            // [crispy] LR non-slider
+            else if (currentMenu->menuitems[itemOn].status == 3 && !mousextobutton)
+            {
+                S_StartSoundOptional(NULL, sfx_mnuact, sfx_pistol); // [NS] Optional menu sounds.
+                currentMenu->menuitems[itemOn].routine(1);
+            }
+            // [crispy] Numeric entry
+            else if (currentMenu->menuitems[itemOn].status == 4 && !mousextobutton)
+            {
+                S_StartSoundOptional(NULL, sfx_mnusli, sfx_stnmov); // [NS] Optional menu sounds.
+                currentMenu->menuitems[itemOn].routine(1);
+            }
+        }
 	return true;
     }
     else if (key == key_menu_forward)
@@ -1825,12 +2956,24 @@ boolean M_Responder (event_t* ev)
 	    if (currentMenu->menuitems[itemOn].status == 2)
 	    {
 		currentMenu->menuitems[itemOn].routine(1);      // right arrow
-		S_StartSound(NULL,sfx_stnmov);
+		S_StartSoundOptional(NULL, sfx_mnusli, sfx_stnmov); // [NS] Optional menu sounds.
 	    }
+            else if (currentMenu->menuitems[itemOn].status == 3)
+            {
+                currentMenu->menuitems[itemOn].routine(1); // right arrow
+                S_StartSoundOptional(NULL, sfx_mnuact, sfx_pistol); // [NS] Optional menu sounds.
+            }
+            else if (currentMenu->menuitems[itemOn].status == 4) // [crispy]
+            {
+                currentMenu->menuitems[itemOn].routine(2); // enter key
+                numeric_entry_index = 0;
+                numeric_entry_str[0] = '\0';
+                S_StartSoundOptional(NULL, sfx_mnuact, sfx_pistol);
+            }
 	    else
 	    {
 		currentMenu->menuitems[itemOn].routine(itemOn);
-		S_StartSound(NULL,sfx_pistol);
+		S_StartSoundOptional(NULL, sfx_mnuact, sfx_pistol); // [NS] Optional menu sounds.
 	    }
 	}
 	return true;
@@ -1841,7 +2984,7 @@ boolean M_Responder (event_t* ev)
 
 	currentMenu->lastOn = itemOn;
 	M_ClearMenus ();
-	S_StartSound(NULL,sfx_swtchx);
+	S_StartSoundOptional(NULL, sfx_mnucls, sfx_swtchx); // [NS] Optional menu sounds.
 	return true;
     }
     else if (key == key_menu_back)
@@ -1853,9 +2996,69 @@ boolean M_Responder (event_t* ev)
 	{
 	    currentMenu = currentMenu->prevMenu;
 	    itemOn = currentMenu->lastOn;
-	    S_StartSound(NULL,sfx_swtchn);
+	    S_StartSoundOptional(NULL, sfx_mnubak, sfx_swtchn); // [NS] Optional menu sounds.
 	}
 	return true;
+    }
+    // [crispy] delete a savegame
+    else if (key == key_menu_del)
+    {
+	if (currentMenu == &LoadDef || currentMenu == &SaveDef)
+	{
+	    if (LoadMenu[itemOn].status)
+	    {
+		currentMenu->lastOn = itemOn;
+		M_ConfirmDeleteGame();
+		return true;
+	    }
+	    else
+	    {
+		S_StartSoundOptional(NULL, sfx_mnuerr, sfx_oof); // [NS] Optional menu sounds.
+	    }
+	}
+    }
+    // [crispy] next/prev Crispness menu
+    else if (key == KEY_PGUP)
+    {
+	currentMenu->lastOn = itemOn;
+	if (currentMenu == CrispnessMenus[crispness_cur])
+	{
+	    M_CrispnessPrev(0);
+	    S_StartSoundOptional(NULL, sfx_mnuact, sfx_swtchn); // [NS] Optional menu sounds.
+	    return true;
+	}
+	else if (currentMenu == &LoadDef || currentMenu == &SaveDef)
+	{
+	    if (savepage > 0)
+	    {
+		savepage--;
+		quickSaveSlot = -1;
+		M_ReadSaveStrings();
+		S_StartSoundOptional(NULL, sfx_mnumov, sfx_pstop);
+	    }
+	    return true;
+	}
+    }
+    else if (key == KEY_PGDN)
+    {
+	currentMenu->lastOn = itemOn;
+	if (currentMenu == CrispnessMenus[crispness_cur])
+	{
+	    M_CrispnessNext(0);
+	    S_StartSoundOptional(NULL, sfx_mnuact, sfx_swtchn); // [NS] Optional menu sounds.
+	    return true;
+	}
+	else if (currentMenu == &LoadDef || currentMenu == &SaveDef)
+	{
+	    if (savepage < savepage_max)
+	    {
+		savepage++;
+		quickSaveSlot = -1;
+		M_ReadSaveStrings();
+		S_StartSoundOptional(NULL, sfx_mnumov, sfx_pstop);
+	    }
+	    return true;
+	}
     }
 
     // Keyboard shortcut?
@@ -1869,7 +3072,7 @@ boolean M_Responder (event_t* ev)
 	    if (currentMenu->menuitems[i].alphaKey == ch)
 	    {
 		itemOn = i;
-		S_StartSound(NULL,sfx_pstop);
+		S_StartSoundOptional(NULL, sfx_mnumov, sfx_pstop); // [NS] Optional menu sounds.
 		return true;
 	    }
         }
@@ -1879,7 +3082,7 @@ boolean M_Responder (event_t* ev)
 	    if (currentMenu->menuitems[i].alphaKey == ch)
 	    {
 		itemOn = i;
-		S_StartSound(NULL,sfx_pstop);
+		S_StartSoundOptional(NULL, sfx_mnumov, sfx_pstop); // [NS] Optional menu sounds.
 		return true;
 	    }
         }
@@ -1898,6 +3101,10 @@ void M_StartControlPanel (void)
     // intro might call this repeatedly
     if (menuactive)
 	return;
+
+    // [crispy] entering menus while recording demos pauses the game
+    if (demorecording && !paused)
+        sendpause = true;
     
     menuactive = 1;
     currentMenu = &MainDef;         // JDC
@@ -1957,8 +3164,14 @@ void M_Drawer (void)
     // Horiz. & Vertically center string and print it.
     if (messageToPrint)
     {
+	// [crispy] draw a background for important questions
+	if (messageToPrint == 2)
+	{
+	    M_DrawCrispnessBackground();
+	}
+
 	start = 0;
-	y = SCREENHEIGHT/2 - M_StringHeight(messageString) / 2;
+	y = ORIGHEIGHT/2 - M_StringHeight(messageString) / 2;
 	while (messageString[start] != '\0')
 	{
 	    boolean foundnewline = false;
@@ -1986,8 +3199,8 @@ void M_Drawer (void)
                 start += strlen(string);
             }
 
-	    x = SCREENWIDTH/2 - M_StringWidth(string) / 2;
-	    M_WriteText(x, y, string);
+	    x = ORIGWIDTH/2 - M_StringWidth(string) / 2;
+	    M_WriteText(x > 0 ? x : 0, y, string); // [crispy] prevent negative x-coords
 	    y += SHORT(hu_font[0]->height);
 	}
 
@@ -2010,19 +3223,44 @@ void M_Drawer (void)
     y = currentMenu->y;
     max = currentMenu->numitems;
 
+    // [crispy] check current menu for missing menu graphics lumps - only once
+    if (currentMenu->lumps_missing == 0)
+    {
+        for (i = 0; i < max; i++)
+            if (currentMenu->menuitems[i].name[0])
+                if (W_CheckNumForName(currentMenu->menuitems[i].name) < 0)
+                    currentMenu->lumps_missing++;
+
+        // [crispy] no lump missing, no need to check again
+        if (currentMenu->lumps_missing == 0)
+            currentMenu->lumps_missing = -1;
+    }
+
     for (i=0;i<max;i++)
     {
+        const char *alttext = currentMenu->menuitems[i].alttext;
         name = DEH_String(currentMenu->menuitems[i].name);
 
-	if (name[0] && W_CheckNumForName(name) > 0)
+	if (name[0] && (W_CheckNumForName(name) > 0 || alttext))
 	{
+	    if (W_CheckNumForName(name) > 0 && currentMenu->lumps_missing == -1)
 	    V_DrawPatchDirect (x, y, W_CacheLumpName(name, PU_CACHE));
+	    else if (alttext)
+		M_WriteText(x, y+8-(M_StringHeight(alttext)/2), alttext);
 	}
 	y += LINEHEIGHT;
     }
 
     
     // DRAW SKULL
+    if (currentMenu == CrispnessMenus[crispness_cur])
+    {
+	char item[4];
+	M_snprintf(item, sizeof(item), "%s>", whichSkull ? crstr[CR_NONE] : crstr[CR_DARK]);
+	M_WriteText(currentMenu->x - 8, currentMenu->y + CRISPY_LINEHEIGHT * itemOn, item);
+	dp_translation = NULL;
+    }
+    else
     V_DrawPatchDirect(x + SKULLXOFF, currentMenu->y - 5 + itemOn*LINEHEIGHT,
 		      W_CacheLumpName(DEH_String(skullName[whichSkull]),
 				      PU_CACHE));
@@ -2035,6 +3273,11 @@ void M_Drawer (void)
 void M_ClearMenus (void)
 {
     menuactive = 0;
+
+    // [crispy] entering menus while recording demos pauses the game
+    if (demorecording && paused)
+        sendpause = true;
+
     // if (!netgame && usergame && paused)
     //       sendpause = true;
 }
@@ -2064,6 +3307,14 @@ void M_Ticker (void)
     }
 }
 
+// [crispy]
+void M_SetDefaultDifficulty (void)
+{
+    // HMP (or skill #2) being the default, had to be placed at index 0 when drawn in the menu,
+    // so all difficulties 'real' positions had to be scaled by -2, hence +2 being added
+    // below in order to get the correct skill index when getting it from the skill enum.
+    NewDef.lastOn = ((crispy->defaultskill) + SKILL_HMP ) % NUM_SKILLS;
+}
 
 //
 // M_Init
@@ -2081,6 +3332,8 @@ void M_Init (void)
     messageLastMenuActive = menuactive;
     quickSaveSlot = -1;
 
+    M_SetDefaultDifficulty(); // [crispy] pre-select default difficulty
+
     // Here we could catch other version dependencies,
     //  like HELP1/2, and four episodes.
 
@@ -2095,6 +3348,8 @@ void M_Init (void)
     if (gameversion >= exe_final && gameversion <= exe_final2)
     {
         ReadDef2.routine = M_DrawReadThisCommercial;
+        // [crispy] rearrange Skull in Final Doom HELP screen
+        ReadDef2.y -= 10;
     }
 
     if (gamemode == commercial)
@@ -2109,6 +3364,20 @@ void M_Init (void)
         ReadMenu1[rdthsempty1].routine = M_FinishReadThis;
     }
 
+    // [crispy] Sigil
+    if (!crispy->haved1e5 && !crispy->haved1e6)
+    {
+        EpiDef.numitems = 4;
+    }
+    else if (crispy->haved1e5 != crispy->haved1e6)
+    {
+        EpiDef.numitems = 5;
+        if (crispy->haved1e6)
+        {
+            EpiDef.menuitems = EpisodeMenuSII;
+        }
+    }
+
     // Versions of doom.exe before the Ultimate Doom release only had
     // three episodes; if we're emulating one of those then don't try
     // to show episode four. If we are, then do show episode four
@@ -2121,8 +3390,223 @@ void M_Init (void)
     else if (gameversion == exe_chex)
     {
         EpiDef.numitems = 1;
+        // [crispy] never show the Episode menu
+        NewDef.prevMenu = &MainDef;
+    }
+
+    // [crispy] NRFTL / The Master Levels
+    if (crispy->havenerve || crispy->havemaster)
+    {
+        int i, j;
+
+        NewDef.prevMenu = &EpiDef;
+        EpisodeMenu[0].alphaKey = gamevariant == freedm ||
+                                  gamevariant == freedoom ?
+                                 'f' :
+                                 'h';
+        EpisodeMenu[0].alttext = gamevariant == freedm ?
+                                 "FreeDM" :
+                                 gamevariant == freedoom ?
+                                 "Freedoom: Phase 2" :
+                                 "Hell on Earth";
+        EpiDef.numitems = 1;
+
+        if (crispy->havenerve)
+        {
+            EpisodeMenu[EpiDef.numitems].alphaKey = 'n';
+            EpisodeMenu[EpiDef.numitems].alttext = "No Rest for the Living";
+            EpiDef.numitems++;
+
+            i = W_CheckNumForName("M_EPI1");
+            j = W_CheckNumForName("M_EPI2");
+
+            // [crispy] render the episode menu with the HUD font ...
+            // ... if the graphics are not available
+            if (i != -1 && j != -1)
+            {
+                // ... or if the graphics are both from an IWAD
+                if (W_IsIWADLump(lumpinfo[i]) && W_IsIWADLump(lumpinfo[j]))
+                {
+                    const patch_t *pi, *pj;
+
+                    pi = W_CacheLumpNum(i, PU_CACHE);
+                    pj = W_CacheLumpNum(j, PU_CACHE);
+
+                    // ... and if the patch width for "Hell on Earth"
+                    //     is longer than "No Rest for the Living"
+                    if (SHORT(pi->width) > SHORT(pj->width))
+                    {
+                        EpiDef.lumps_missing = 1;
+                    }
+                }
+            }
+            else
+            {
+                EpiDef.lumps_missing = 1;
+            }
+        }
+
+        if (crispy->havemaster)
+        {
+            EpisodeMenu[EpiDef.numitems].alphaKey = 't';
+            EpisodeMenu[EpiDef.numitems].alttext = "The Master Levels";
+            EpiDef.numitems++;
+
+            i = W_CheckNumForName(EpiDef.numitems == 3 ? "M_EPI3" : "M_EPI2");
+
+            // [crispy] render the episode menu with the HUD font
+            // if the graphics are not available or not from a PWAD
+            if (i == -1 || W_IsIWADLump(lumpinfo[i]))
+            {
+                EpiDef.lumps_missing = 1;
+            }
+        }
+    }
+
+    // [crispy] rearrange Load Game and Save Game menus
+    {
+	const patch_t *patchl, *patchs, *patchm;
+	short captionheight, vstep;
+
+	patchl = W_CacheLumpName(DEH_String("M_LOADG"), PU_CACHE);
+	patchs = W_CacheLumpName(DEH_String("M_SAVEG"), PU_CACHE);
+	patchm = W_CacheLumpName(DEH_String("M_LSLEFT"), PU_CACHE);
+
+	LoadDef_x = (ORIGWIDTH - SHORT(patchl->width)) / 2 + SHORT(patchl->leftoffset);
+	SaveDef_x = (ORIGWIDTH - SHORT(patchs->width)) / 2 + SHORT(patchs->leftoffset);
+	LoadDef.x = SaveDef.x = (ORIGWIDTH - 24 * 8) / 2 + SHORT(patchm->leftoffset); // [crispy] see M_DrawSaveLoadBorder()
+
+	captionheight = MAX(SHORT(patchl->height), SHORT(patchs->height));
+
+	vstep = ORIGHEIGHT - 32; // [crispy] ST_HEIGHT
+	vstep -= captionheight;
+	vstep -= (load_end - 1) * LINEHEIGHT + SHORT(patchm->height);
+	vstep /= 3;
+
+	if (vstep > 0)
+	{
+		LoadDef_y = vstep + captionheight - SHORT(patchl->height) + SHORT(patchl->topoffset);
+		SaveDef_y = vstep + captionheight - SHORT(patchs->height) + SHORT(patchs->topoffset);
+		LoadDef.y = SaveDef.y = vstep + captionheight + vstep + SHORT(patchm->topoffset) - 15; // [crispy] moved up, so savegame date/time may appear above status bar
+		MouseDef.y = LoadDef.y;
+	}
+    }
+
+    // [crispy] remove DOS reference from the game quit confirmation dialogs
+    if (!M_ParmExists("-nodeh"))
+    {
+	const char *string;
+	char *replace;
+
+	// [crispy] "i wouldn't leave if i were you.\ndos is much worse."
+	string = doom1_endmsg[3];
+	if (!DEH_HasStringReplacement(string))
+	{
+		replace = M_StringReplace(string, "dos", crispy->platform);
+		DEH_AddStringReplacement(string, replace);
+		free(replace);
+	}
+
+	// [crispy] "you're trying to say you like dos\nbetter than me, right?"
+	string = doom1_endmsg[4];
+	if (!DEH_HasStringReplacement(string))
+	{
+		replace = M_StringReplace(string, "dos", crispy->platform);
+		DEH_AddStringReplacement(string, replace);
+		free(replace);
+	}
+
+	// [crispy] "don't go now, there's a \ndimensional shambler waiting\nat the dos prompt!"
+	string = doom2_endmsg[2];
+	if (!DEH_HasStringReplacement(string))
+	{
+		replace = M_StringReplace(string, "dos", "command");
+		DEH_AddStringReplacement(string, replace);
+		free(replace);
+	}
     }
 
     opldev = M_CheckParm("-opldev") > 0;
 }
 
+// [crispy] extended savegames
+static char *savegwarning;
+static void M_ForceLoadGameResponse(int key)
+{
+	free(savegwarning);
+	free(savewadfilename);
+
+	if (key != key_menu_confirm || !savemaplumpinfo)
+	{
+		// [crispy] no need to end game anymore when denied to load savegame
+		//M_EndGameResponse(key_menu_confirm);
+		savewadfilename = NULL;
+
+		// [crispy] reload Load Game menu
+		M_StartControlPanel();
+		M_LoadGame(0);
+		return;
+	}
+
+	savewadfilename = (char *)W_WadNameForLump(savemaplumpinfo);
+	gameaction = ga_loadgame;
+}
+
+void M_ForceLoadGame()
+{
+	savegwarning =
+	savemaplumpinfo ?
+	M_StringJoin("This savegame requires the file\n",
+	             crstr[CR_GOLD], savewadfilename, crstr[CR_NONE], "\n",
+	             "to restore ", crstr[CR_GOLD], savemaplumpinfo->name, crstr[CR_NONE], " .\n\n",
+	             "Continue to restore from\n",
+	             crstr[CR_GOLD], W_WadNameForLump(savemaplumpinfo), crstr[CR_NONE], " ?\n\n",
+	             PRESSYN, NULL) :
+	M_StringJoin("This savegame requires the file\n",
+	             crstr[CR_GOLD], savewadfilename, crstr[CR_NONE], "\n",
+	             "to restore a map that is\n",
+	             "currently not available!\n\n",
+	             PRESSKEY, NULL) ;
+
+	M_StartMessage(savegwarning, M_ForceLoadGameResponse, savemaplumpinfo != NULL);
+	messageToPrint = 2;
+	S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
+}
+
+static void M_ConfirmDeleteGameResponse (int key)
+{
+	free(savegwarning);
+
+	if (key == key_menu_confirm)
+	{
+		char name[256];
+
+		M_StringCopy(name, P_SaveGameFile(itemOn), sizeof(name));
+		remove(name);
+
+		if (itemOn == quickSaveSlot)
+			quickSaveSlot = -1;
+
+		M_ReadSaveStrings();
+	}
+}
+
+void M_ConfirmDeleteGame ()
+{
+	savegwarning =
+	M_StringJoin("delete savegame\n\n",
+	             crstr[CR_GOLD], savegamestrings[itemOn], crstr[CR_NONE], " ?\n\n",
+	             PRESSYN, NULL);
+
+	M_StartMessage(savegwarning, M_ConfirmDeleteGameResponse, true);
+	messageToPrint = 2;
+	S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
+}
+
+// [crispy] indicate game version mismatch
+void M_LoadGameVerMismatch ()
+{
+	M_StartMessage("Game Version Mismatch\n\n"PRESSKEY, NULL, false);
+	messageToPrint = 2;
+	S_StartSoundOptional(NULL, sfx_mnuopn, sfx_swtchn); // [NS] Optional menu sounds.
+}

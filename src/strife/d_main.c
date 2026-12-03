@@ -48,6 +48,7 @@
 #include "f_finale.h"
 #include "f_wipe.h"
 
+#include "a11y.h" // [crispy] A11Y
 #include "m_argv.h"
 #include "m_config.h"
 #include "m_controls.h"
@@ -139,7 +140,7 @@ boolean         isdemoversion;
 
 int             show_endoom = 1;
 int             show_diskicon = 1;
-int             graphical_startup = 1;
+int             graphical_startup = 0;
 static boolean  using_text_startup;
 
 // If true, startup has completed and the main game loop has started.
@@ -153,6 +154,9 @@ static int comport = 0;
 
 // fraggle 06/03/11 [STRIFE]: Multiplayer nickname?
 char *nickname = NULL;
+
+// [crispy] track screen wipe
+boolean screenwipe;
 
 void D_ConnectNetGame(void);
 void D_CheckNetGame(void);
@@ -219,6 +223,20 @@ void D_Display (void)
 
     redrawsbar = false;
     
+    if (crispy->uncapped)
+    {
+        I_UpdateFracTic();
+
+        // [crispy] When appropriate, let automap responder have mouse movement
+        // events for mouse panning.
+        if (!(automapactive && !crispy->automapoverlay && !followplayer))
+        {
+            I_StartDisplay();
+            G_FastResponder();
+            G_PrepTiccmd();
+        }
+    }
+
     // change the view size if needed
     if (setsizeneeded)
     {
@@ -230,6 +248,7 @@ void D_Display (void)
     // save the current screen if about to wipe
     if (gamestate != wipegamestate)
     {
+        screenwipe = true; // [crispy]
         wipe = true;
         wipe_StartScreen(0, 0, SCREENWIDTH, SCREENHEIGHT);
     }
@@ -245,15 +264,19 @@ void D_Display (void)
     case GS_LEVEL:
         if (!gametic)
             break;
-        if (automapactive)
+        if (automapactive && !crispy->automapoverlay)
+        {
+            // [crispy] update automap while playing
+            R_RenderPlayerView (&players[displayplayer]);
             AM_Drawer ();
-        if (wipe || (viewheight != 200 && fullscreen) )
+        }
+        if (wipe || (viewheight != SCREENHEIGHT && fullscreen) )
             redrawsbar = true;
         // haleyjd 08/29/10: [STRIFE] Always redraw sbar if menu is/was active
         if (menuactivestate || (inhelpscreensstate && !inhelpscreens))
             redrawsbar = true;              // just put away the help screen
-        ST_Drawer (viewheight == 200, redrawsbar );
-        fullscreen = viewheight == 200;
+        ST_Drawer (viewheight == SCREENHEIGHT, redrawsbar );
+        fullscreen = viewheight == SCREENHEIGHT;
         break;
       
      // haleyjd 08/23/2010: [STRIFE] No intermission
@@ -279,12 +302,16 @@ void D_Display (void)
     I_UpdateNoBlit ();
 
     // draw the view directly
-    if (gamestate == GS_LEVEL && !automapactive && gametic)
+    if (gamestate == GS_LEVEL && (!automapactive || crispy->automapoverlay) && gametic)
         R_RenderPlayerView (&players[displayplayer]);
 
     // clean up border stuff
     if (gamestate != oldgamestate && gamestate != GS_LEVEL)
+#ifndef CRISPY_TRUECOLOR
         I_SetPalette (W_CacheLumpName (DEH_String("PLAYPAL"),PU_CACHE));
+#else
+        I_SetPalette (0);
+#endif
 
     // see if the border needs to be initially drawn
     if (gamestate == GS_LEVEL && oldgamestate != GS_LEVEL)
@@ -294,7 +321,7 @@ void D_Display (void)
     }
 
     // see if the border needs to be updated to the screen
-    if (gamestate == GS_LEVEL && !automapactive && scaledviewwidth != 320)
+    if (gamestate == GS_LEVEL && (!automapactive || crispy->automapoverlay) && scaledviewwidth != SCREENWIDTH)
     {
         if (menuactive || menuactivestate || !viewactivestate)
         {
@@ -324,6 +351,18 @@ void D_Display (void)
     // haleyjd 20120208: [STRIFE] Rogue moved this down to below border drawing
     if (gamestate == GS_LEVEL && gametic)
     {
+        // [crispy] in automap overlay mode, draw the automap and HUD on top of
+        // everything else (except for Strife popups and exit screen)
+        if (automapactive && crispy->automapoverlay)
+        {
+            AM_Drawer ();
+
+            // [crispy] force redraw of status bar and border
+            viewactivestate = false;
+            inhelpscreensstate = true;
+        }
+
+        SB_Translucent(TRANSLUCENT_HUD && (!automapactive || crispy->automapoverlay));
         HU_Drawer ();
         if(ST_DrawExternal()) 
             popupactivestate = true;
@@ -332,16 +371,29 @@ void D_Display (void)
             popupactivestate = false;
             menuactivestate = 1;
         }
+        SB_Translucent(false);
+    }
+
+    // [crispy] draw neither pause pic nor menu when taking a clean screenshot
+    if (gamestate == GS_LEVEL && crispy->screenshot == 2 && !wipe)
+    {
+        I_FinishUpdate();
+        if (crispy->post_rendering_hook)
+        {
+            crispy->post_rendering_hook();
+            crispy->post_rendering_hook = NULL;
+        }
+        return;
     }
 
     // draw pause pic
     if (paused)
     {
-        if (automapactive)
+        if (automapactive && !crispy->automapoverlay)
             y = 4;
         else
-            y = viewwindowy+4;
-        V_DrawPatchDirect(viewwindowx + (scaledviewwidth - 68) / 2, y,
+            y = (viewwindowy >> crispy->hires)+4;
+        V_DrawPatchDirect((viewwindowx >> crispy->hires) + ((scaledviewwidth >> crispy->hires) - 68) / 2 - WIDESCREENDELTA, y,
                           W_CacheLumpName (DEH_String("M_PAUSE"), PU_CACHE));
     }
 
@@ -355,6 +407,15 @@ void D_Display (void)
     if (!wipe)
     {
         I_FinishUpdate ();              // page flip or blit buffer
+
+        // [crispy] post-rendering function pointer to apply config changes
+        // that affect rendering and that are better applied after the current
+        // frame has finished rendering
+        if (crispy->post_rendering_hook)
+        {
+            crispy->post_rendering_hook();
+            crispy->post_rendering_hook = NULL;
+        }
         return;
     }
     
@@ -380,6 +441,8 @@ void D_Display (void)
         M_Drawer ();                            // menu is drawn even on top of wipes
         I_FinishUpdate ();                      // page flip or blit buffer
     } while (!done);
+
+    screenwipe = false; // [crispy]
 }
 
 //
@@ -408,6 +471,7 @@ void D_BindVariables(void)
 
     M_ApplyPlatformDefaults();
 
+    I_BindStrifeInputVariables(); // [crispy]
     I_BindInputVariables();
     I_BindVideoVariables();
     I_BindJoystickVariables();
@@ -443,12 +507,19 @@ void D_BindVariables(void)
     // * Added nickname, comport
 
     M_BindIntVariable("mouse_sensitivity",      &mouseSensitivity);
+    M_BindIntVariable("mouse_sensitivity_x2",   &mouseSensitivity_x2); // [crispy]
+    M_BindIntVariable("mouse_sensitivity_y",    &mouseSensitivity_y); // [crispy]
     M_BindIntVariable("sfx_volume",             &sfxVolume);
     M_BindIntVariable("music_volume",           &musicVolume);
     M_BindIntVariable("voice_volume",           &voiceVolume); 
     M_BindIntVariable("show_talk",              &dialogshowtext);
     M_BindIntVariable("screensize",             &screenblocks);
     M_BindIntVariable("snd_channels",           &snd_channels);
+    M_BindIntVariable("a11y_sector_lighting",   &a11y_sector_lighting); // [crispy]
+    M_BindIntVariable("a11y_extra_lighting",    &a11y_extra_lighting); // [crispy]
+    M_BindIntVariable("a11y_weapon_flash",      &a11y_weapon_flash); // [crispy]
+    M_BindIntVariable("a11y_palette_changes",   &a11y_palette_changes); // [crispy]
+    M_BindIntVariable("a11y_weapon_palette",    &a11y_weapon_palette); // [crispy]
     M_BindIntVariable("vanilla_savegame_limit", &vanilla_savegame_limit);
     M_BindIntVariable("vanilla_demo_limit",     &vanilla_demo_limit);
     M_BindIntVariable("show_endoom",            &show_endoom);
@@ -470,6 +541,35 @@ void D_BindVariables(void)
         M_snprintf(buf, sizeof(buf), "chatmacro%i", i);
         M_BindStringVariable(buf, &chat_macros[i]);
     }
+
+    // [crispy] bind "crispness" config variables
+    M_BindIntVariable("crispy_automapoverlay",  &crispy->automapoverlay);
+    M_BindIntVariable("crispy_automaprotate",   &crispy->automaprotate);
+    M_BindIntVariable("crispy_bobfactor",       &crispy->bobfactor);
+    M_BindIntVariable("crispy_centerweapon",    &crispy->centerweapon);
+    M_BindIntVariable("crispy_crosshair",       &crispy->crosshair);
+    M_BindIntVariable("crispy_crosshairhealth", &crispy->crosshairhealth);
+    M_BindIntVariable("crispy_defaultskill",    &crispy->defaultskill);
+    M_BindIntVariable("crispy_fpslimit",        &crispy->fpslimit);
+    M_BindIntVariable("crispy_freelook",        &crispy->freelook_hh);
+    M_BindIntVariable("crispy_gamma",           &crispy->gamma);
+    M_BindIntVariable("crispy_hires",           &crispy->hires);
+    M_BindIntVariable("crispy_leveltime",       &crispy->leveltime);
+    M_BindIntVariable("crispy_mouselook",       &crispy->mouselook);
+    M_BindIntVariable("crispy_playercoords",    &crispy->playercoords);
+    M_BindIntVariable("crispy_smoothlight",     &crispy->smoothlight);
+    M_BindIntVariable("crispy_smoothmap",       &crispy->smoothmap);
+    M_BindIntVariable("crispy_smoothscaling",   &smooth_pixel_scaling);
+    M_BindIntVariable("crispy_soundfix",        &crispy->soundfix);
+    M_BindIntVariable("crispy_soundfull",       &crispy->soundfull);
+    M_BindIntVariable("crispy_soundmono",       &crispy->soundmono);
+    M_BindIntVariable("crispy_translucency",    &crispy->translucency);
+#ifdef CRISPY_TRUECOLOR
+    M_BindIntVariable("crispy_truecolor",       &crispy->truecolor);
+#endif
+    M_BindIntVariable("crispy_uncapped",        &crispy->uncapped);
+    M_BindIntVariable("crispy_vsync",           &crispy->vsync);
+    M_BindIntVariable("crispy_widescreen",      &crispy->widescreen);
 }
 
 //
@@ -502,6 +602,15 @@ static boolean D_StartupGrabCallback(void)
     return false;
 }
 
+// [crispy]
+void EnableLoadingDisk(void)
+{
+    if (show_diskicon)
+    {
+        V_EnableLoadingDisk("STDISK", SCREENWIDTH - LOADING_DISK_W, 3);
+    }
+}
+
 //
 //  D_DoomLoop
 //
@@ -522,10 +631,7 @@ void D_DoomLoop (void)
         I_InitGraphics();
     }
 
-    if (show_diskicon)
-    {
-        V_EnableLoadingDisk("STDISK", SCREENWIDTH - LOADING_DISK_W, 3);
-    }
+    EnableLoadingDisk(); // [crispy]
     I_SetGrabMouseCallback(D_GrabMouseCallback);
 
     V_RestoreBuffer();
@@ -540,13 +646,19 @@ void D_DoomLoop (void)
 
     while (1)
     {
+        static int oldgametic;
+
         // frame syncronous IO operations
         I_StartFrame ();
 
         // process one or more tics
         TryRunTics (); // will run at least one tic
 
-        S_UpdateSounds (players[consoleplayer].mo);// move positional sounds
+        if (oldgametic < gametic)
+        {
+            S_UpdateSounds (players[consoleplayer].mo);// move positional sounds
+            oldgametic = gametic;
+        }
 
         // Update display, next frame, with current state.
         if (screenvisible)
@@ -585,7 +697,7 @@ void D_PageTicker (void)
 //
 void D_PageDrawer (void)
 {
-    V_DrawPatch (0, 0, W_CacheLumpName(pagename, PU_CACHE));
+    V_DrawPatchFullScreen (W_CacheLumpName(pagename, PU_CACHE), false);
 }
 
 
@@ -615,6 +727,9 @@ void D_DoAdvanceDemo (void)
     paused = false;
     gameaction = ga_nothing;
     
+    // [crispy] update the "singleplayer" variable
+    CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
+
     // villsa 09/12/10: [STRIFE] converted pagetics to ticrate
     switch (demosequence)
     {
@@ -742,6 +857,7 @@ void D_StartTitle (void)
 {
     gamestate = GS_DEMOSCREEN;
     gameaction = ga_nothing;
+    automapactive = false; // [crispy]
     demosequence = -2;
     D_AdvanceDemo ();
 }
@@ -1205,8 +1321,8 @@ boolean D_PatchClipCallback(patch_t *patch, int x, int y)
 {
     // note that offsets were already accounted for in V_DrawPatch
     return (x >= 0 && y >= 0 
-            && x + SHORT(patch->width) <= SCREENWIDTH 
-            && y + SHORT(patch->height) <= SCREENHEIGHT);
+            && x + SHORT(patch->width) <= (SCREENWIDTH >> crispy->hires)
+            && y + SHORT(patch->height) <= (SCREENHEIGHT >> crispy->hires));
 }
 
 //
@@ -1263,7 +1379,8 @@ static void D_IntroBackground(void)
 
     // Draw a 95-pixel rect from STARTUP0 starting at y=57 to (0,41) on the
     // screen (this was a memcpy directly to 0xA3340 in low DOS memory)
-    V_DrawBlock(0, 41, 320, 95, rawgfx_startup0 + (320*57));
+    // [crispy] use scaled function
+    V_DrawScaledBlock(0, 41, 320, 95, rawgfx_startup0 + (320*57));
 }
 
 //
@@ -1393,7 +1510,8 @@ static void D_DrawIntroSequence(void)
         // Draw the laser
         // Blitted 16 bytes for 16 rows starting at 705280 + laserpos
         // (705280 - 0xA0000) / 320 == 156
-        V_DrawBlock(laserpos, 156, 16, 16, rawgfx_startlz[laserpos % 2]);
+        // [crispy] use scaled function
+        V_DrawScaledBlock(laserpos, 156, 16, 16, rawgfx_startlz[laserpos % 2]);
 
         // Robot position
         robotpos = laserpos % 5 - 2;
@@ -1401,12 +1519,14 @@ static void D_DrawIntroSequence(void)
         // Draw the robot
         // Blitted 48 bytes for 48 rows starting at 699534 + (320*robotpos)
         // 699534 - 0xA0000 == 44174, which % 320 == 14, / 320 == 138
-        V_DrawBlock(14, 138 + robotpos, 48, 48, rawgfx_startbot);
+        // [crispy] use scaled function
+        V_DrawScaledBlock(14, 138 + robotpos, 48, 48, rawgfx_startbot);
 
         // Draw the peasant
         // Blitted 32 bytes for 64 rows starting at 699142
         // 699142 - 0xA0000 == 43782, which % 320 == 262, / 320 == 136
-        V_DrawBlock(262, 136, 32, 64, rawgfx_startp[laserpos % 4]);
+        // [crispy] use scaled function
+        V_DrawScaledBlock(262, 136, 32, 64, rawgfx_startp[laserpos % 4]);
 
         I_FinishUpdate();
     }
@@ -1456,7 +1576,8 @@ void D_IntroTick(void)
         // that without this one-time limitation, the sound is far too loud.
         if(!didsound)
         {
-            S_StartSound(NULL, sfx_psdtha);
+            if (graphical_startup) // [crispy]
+                S_StartSound(NULL, sfx_psdtha);
             didsound = true;
         }
     }
@@ -1473,6 +1594,8 @@ static void G_CheckDemoStatusAtExit (void)
 {
     G_CheckDemoStatus();
 }
+
+static const char *const loadparms[] = {"-file", "-merge", NULL}; // [crispy]
 
 //
 // D_DoomMain
@@ -1601,10 +1724,10 @@ void D_DoomMain (void)
     // @category obscure
     // @vanilla
     //
-    // Flip player gun sprites (broken).
+    // Flip player gun sprites.
     //
 
-    flipparm = M_CheckParm ("-flip");
+    flipparm = M_CheckParm("-flip") || M_CheckParm("-flipweapons"); // [crispy]
 
     //!
     // @category game
@@ -1632,6 +1755,15 @@ void D_DoomMain (void)
     //
 
     fastparm = M_CheckParm ("-fast");
+
+    //!
+    // @category game
+    //
+    // Double ammo pickup rate. This option is not allowed when recording a
+    // demo, playing back a demo or when starting a network game.
+    //
+
+    crispy->moreammo = M_ParmExists("-doubleammo");
 
     I_DisplayFPSDots(devparm);
 
@@ -1722,6 +1854,9 @@ void D_DoomMain (void)
     D_BindVariables();
     M_LoadDefaults();
 
+    // [crispy] show exit screen only if showing ENDOOM
+    show_exitscreen = show_endoom;
+
     // Save configuration at exit.
     I_AtExit(M_SaveDefaults, false);
 
@@ -1751,7 +1886,7 @@ void D_DoomMain (void)
     if (!M_ParmExists("-noautoload"))
     {
         char *autoload_dir;
-        autoload_dir = M_GetAutoloadDir("strife1.wad");
+        autoload_dir = M_GetAutoloadDir("strife1.wad", true);
         if (autoload_dir != NULL)
         {
             DEH_AutoLoadPatches(autoload_dir);
@@ -1783,6 +1918,31 @@ void D_DoomMain (void)
 
     // Debug:
 //    W_PrintDirectory();
+
+    // [crispy] add wad files from autoload PWAD directories
+
+    if (!M_ParmExists("-noautoload") && gamemode != shareware)
+    {
+        int i;
+
+        for (i = 0; loadparms[i]; i++)
+        {
+            int p;
+            p = M_CheckParmWithArgs(loadparms[i], 1);
+            if (p)
+            {
+                while (++p != myargc && myargv[p][0] != '-')
+                {
+                    char *autoload_dir;
+                    if ((autoload_dir = M_GetAutoloadDir(M_BaseName(myargv[p]), false)))
+                    {
+                        W_AutoLoadWADs(autoload_dir);
+                        free(autoload_dir);
+                    }
+                }
+            }
+        }
+    }
 
     //!
     // @arg <demo>
@@ -1849,6 +2009,31 @@ void D_DoomMain (void)
 
     W_GenerateHashTable();
 
+    // [crispy] process .deh files from PWADs autoload directories
+
+    if (!M_ParmExists("-noautoload") && gamemode != shareware)
+    {
+        int i;
+
+        for (i = 0; loadparms[i]; i++)
+        {
+            int p;
+            p = M_CheckParmWithArgs(loadparms[i], 1);
+            if (p)
+            {
+                while (++p != myargc && myargv[p][0] != '-')
+                {
+                    char *autoload_dir;
+                    if ((autoload_dir = M_GetAutoloadDir(M_BaseName(myargv[p]), false)))
+                    {
+                        DEH_AutoLoadPatches(autoload_dir);
+                        free(autoload_dir);
+                    }
+                }
+            }
+        }
+    }
+
     InitGameVersion();
     InitTitleString();
     D_SetGameDescription();
@@ -1870,6 +2055,11 @@ void D_DoomMain (void)
     M_CreateSaveDirs(savegamedir);
 
     I_GraphicsCheckCommandLine();
+
+    // [crispy] Initialize and generate gamma-correction levels and
+    // colormaps/pal_color arrays before introduction sequence.
+    I_SetGammaTable();
+    R_InitColormaps();
 
     // haleyjd 20110206 [STRIFE] Startup the introduction sequence
     D_InitIntroSequence();
@@ -1910,7 +2100,10 @@ void D_DoomMain (void)
     D_IntroTick(); // [STRIFE]
     
     // get skill / episode / map from parms
-    startskill = sk_easy; // [STRIFE]: inits to sk_easy
+
+    // [crispy] set defaultskill (Strife default is SKILL_HNTR)
+    startskill = (crispy->defaultskill + SKILL_HNTR) % NUM_SKILLS;
+
     startepisode = 1;
     startmap = 1;
     autostart = false;
@@ -2043,6 +2236,8 @@ void D_DoomMain (void)
         startloadgame = -1;
     }
 
+// [crispy] disable meaningless warning, we always use "-merge" anyway
+#if 0
     if (W_CheckNumForName("SS_START") >= 0
      || W_CheckNumForName("FF_END") >= 0)
     {
@@ -2051,6 +2246,7 @@ void D_DoomMain (void)
                " floor textures.  You may want to use the '-merge' command\n"
                " line option instead of '-file'.\n");
     }
+#endif
 
     I_PrintStartupBanner(gamedescription);
     PrintDehackedBanners();

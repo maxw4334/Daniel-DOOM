@@ -704,7 +704,7 @@ void A_Chase(mobj_t *actor, player_t *player, pspdef_t *psp)
         actor->threshold--;
     }
 
-    if (gameskill == sk_nightmare)
+    if (gameskill == sk_nightmare || critical->fast)
     {                           // Monsters move faster in nightmare mode
         actor->tics -= actor->tics / 2;
         if (actor->tics < 3)
@@ -746,7 +746,7 @@ void A_Chase(mobj_t *actor, player_t *player, pspdef_t *psp)
     if (actor->flags & MF_JUSTATTACKED)
     {
         actor->flags &= ~MF_JUSTATTACKED;
-        if (gameskill != sk_nightmare)
+        if (gameskill != sk_nightmare && !critical->fast)
             P_NewChaseDir(actor);
         return;
     }
@@ -769,7 +769,7 @@ void A_Chase(mobj_t *actor, player_t *player, pspdef_t *psp)
 //
     if (actor->info->missilestate)
     {
-        if (gameskill < sk_nightmare && actor->movecount)
+        if (gameskill < sk_nightmare && actor->movecount && !critical->fast)
             goto nomissile;
         if (!P_CheckMissileRange(actor))
             goto nomissile;
@@ -1694,6 +1694,7 @@ void A_Explode(mobj_t *actor, player_t *player, pspdef_t *psp)
         case MT_SORCBALL3:
             distance = 255;
             damage = 255;
+            actor->flags |= MF_TRANSLUCENT; // [crispy]
             actor->args[0] = 1; // don't play bounce
             break;
         case MT_SORCFX1:       // Sorcerer spell 1
@@ -2035,7 +2036,7 @@ void A_SerpentChase(mobj_t *actor, player_t *player, pspdef_t *psp)
         actor->threshold--;
     }
 
-    if (gameskill == sk_nightmare)
+    if (gameskill == sk_nightmare || critical->fast)
     {                           // Monsters move faster in nightmare mode
         actor->tics -= actor->tics / 2;
         if (actor->tics < 3)
@@ -2077,7 +2078,7 @@ void A_SerpentChase(mobj_t *actor, player_t *player, pspdef_t *psp)
     if (actor->flags & MF_JUSTATTACKED)
     {
         actor->flags &= ~MF_JUSTATTACKED;
-        if (gameskill != sk_nightmare)
+        if (gameskill != sk_nightmare && !critical->fast)
             P_NewChaseDir(actor);
         return;
     }
@@ -2236,7 +2237,7 @@ void A_SerpentWalk(mobj_t *actor, player_t *player, pspdef_t *psp)
         actor->threshold--;
     }
 
-    if (gameskill == sk_nightmare)
+    if (gameskill == sk_nightmare || critical->fast)
     {                           // Monsters move faster in nightmare mode
         actor->tics -= actor->tics / 2;
         if (actor->tics < 3)
@@ -2278,7 +2279,7 @@ void A_SerpentWalk(mobj_t *actor, player_t *player, pspdef_t *psp)
     if (actor->flags & MF_JUSTATTACKED)
     {
         actor->flags &= ~MF_JUSTATTACKED;
-        if (gameskill != sk_nightmare)
+        if (gameskill != sk_nightmare && !critical->fast)
             P_NewChaseDir(actor);
         return;
     }
@@ -2923,14 +2924,27 @@ static void DragonSeek(mobj_t * actor, angle_t thresh, angle_t turnMax)
                                             actor->target->y);
             for (i = 0; i < 5; i++)
             {
+                int mo_x, mo_y;
                 if (!target->args[i])
                 {
                     continue;
                 }
                 search = -1;
                 mo = P_FindMobjFromTID(target->args[i], &search);
+                // [crispy] fix wyvern + porkalator bug
+                if (mo == NULL)
+                {
+                    fprintf(stderr, "DragonSeek: P_FindMobjFromTID() returned NULL mobj!\n");
+                    mo_x = 0;
+                    mo_y = 0;
+                }
+                else
+                {
+                    mo_x = mo->x;
+                    mo_y = mo->y;
+                }
                 angleToSpot = R_PointToAngle2(actor->x, actor->y,
-                                              mo->x, mo->y);
+                                              mo_x, mo_y);
                 if (abs((int) angleToSpot - (int) angleToTarget) < bestAngle)
                 {
                     bestAngle = abs((int) angleToSpot - (int) angleToTarget);
@@ -4603,7 +4617,7 @@ void A_FastChase(mobj_t *actor, player_t *player, pspdef_t *psp)
         actor->threshold--;
     }
 
-    if (gameskill == sk_nightmare)
+    if (gameskill == sk_nightmare || critical->fast)
     {                           // Monsters move faster in nightmare mode
         actor->tics -= actor->tics / 2;
         if (actor->tics < 3)
@@ -4645,7 +4659,7 @@ void A_FastChase(mobj_t *actor, player_t *player, pspdef_t *psp)
     if (actor->flags & MF_JUSTATTACKED)
     {
         actor->flags &= ~MF_JUSTATTACKED;
-        if (gameskill != sk_nightmare)
+        if (gameskill != sk_nightmare && !critical->fast)
             P_NewChaseDir(actor);
         return;
     }
@@ -4684,7 +4698,7 @@ void A_FastChase(mobj_t *actor, player_t *player, pspdef_t *psp)
 //
     if (actor->info->missilestate)
     {
-        if (gameskill < sk_nightmare && actor->movecount)
+        if (gameskill < sk_nightmare && actor->movecount && !critical->fast)
             goto nomissile;
         if (!P_CheckMissileRange(actor))
             goto nomissile;
@@ -4789,10 +4803,6 @@ void A_FreezeDeath(mobj_t *actor, player_t *player, pspdef_t *psp)
         actor->player->damagecount = 0;
         actor->player->poisoncount = 0;
         actor->player->bonuscount = 0;
-        if (actor->player == &players[consoleplayer])
-        {
-            SB_PaletteFlash(false);
-        }
     }
     else if (actor->flags & MF_COUNTKILL && actor->special)
     {

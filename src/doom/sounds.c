@@ -61,6 +61,38 @@ musicinfo_t S_music[] =
     MUSIC("e3m7"),
     MUSIC("e3m8"),
     MUSIC("e3m9"),
+    // [crispy] support dedicated music tracks for the 4th episode
+    MUSIC("e4m1"),
+    MUSIC("e4m2"),
+    MUSIC("e4m3"),
+    MUSIC("e4m4"),
+    MUSIC("e4m5"),
+    MUSIC("e4m6"),
+    MUSIC("e4m7"),
+    MUSIC("e4m8"),
+    MUSIC("e4m9"),
+    // [crispy] Sigil
+    MUSIC("e5m1"),
+    MUSIC("e5m2"),
+    MUSIC("e5m3"),
+    MUSIC("e5m4"),
+    MUSIC("e5m5"),
+    MUSIC("e5m6"),
+    MUSIC("e5m7"),
+    MUSIC("e5m8"),
+    MUSIC("e5m9"),
+    // [crispy] Sigil II
+    MUSIC("e6m1"),
+    MUSIC("e6m2"),
+    MUSIC("e6m3"),
+    MUSIC("e6m4"),
+    MUSIC("e6m5"),
+    MUSIC("e6m6"),
+    MUSIC("e6m7"),
+    MUSIC("e6m8"),
+    MUSIC("e6m9"),
+    MUSIC("sigint"),
+    MUSIC("sg2int"),
     MUSIC("inter"),
     MUSIC("intro"),
     MUSIC("bunny"),
@@ -100,7 +132,41 @@ musicinfo_t S_music[] =
     MUSIC("ultima"),
     MUSIC("read_m"),
     MUSIC("dm2ttl"),
-    MUSIC("dm2int") 
+    MUSIC("dm2int"),
+    // [crispy] NRFTL
+    MUSIC("nrftl1"),
+    MUSIC("nrftl2"),
+    MUSIC("nrftl3"),
+    MUSIC("nrftl4"),
+    MUSIC("nrftl5"),
+    MUSIC("nrftl6"),
+    MUSIC("nrftl7"),
+    MUSIC("nrftl8"),
+    MUSIC("nrftl9"),
+    // [crispy] MLK
+    MUSIC("mlk1"),
+    MUSIC("mlk2"),
+    MUSIC("mlk3"),
+    MUSIC("mlk4"),
+    MUSIC("mlk5"),
+    MUSIC("mlk6"),
+    MUSIC("mlk7"),
+    MUSIC("mlk8"),
+    MUSIC("mlk9"),
+    MUSIC("mlk10"),
+    MUSIC("mlk11"),
+    MUSIC("mlk12"),
+    MUSIC("mlk13"),
+    MUSIC("mlk14"),
+    MUSIC("mlk15"),
+    MUSIC("mlk16"),
+    MUSIC("mlk17"),
+    MUSIC("mlk18"),
+    MUSIC("mlk19"),
+    MUSIC("mlk20"),
+    MUSIC("mlk21"),
+    MUSIC(NULL),
+    MUSIC("musinfo")
 };
 
 
@@ -113,7 +179,7 @@ musicinfo_t S_music[] =
 #define SOUND_LINK(name, priority, link_id, pitch, volume) \
   { NULL, name, priority, &S_sfx[link_id], pitch, volume, 0, 0, -1, NULL }
 
-sfxinfo_t S_sfx[] =
+sfxinfo_t S_sfx[NUMSFX] =
 {
   // S_sfx[0] needs to be a dummy for odd reasons.
   SOUND("none",   0),
@@ -225,5 +291,31 @@ sfxinfo_t S_sfx[] =
   SOUND("skesit", 70),
   SOUND("skeatk", 70),
   SOUND("radio",  60),
+  // [crispy] additional BOOM and MBF states, sprites and code pointers
+  SOUND("dgsit",  98),
+  SOUND("dgatk",  70),
+  SOUND("dgact", 120),
+  SOUND("dgdth",  70),
+  SOUND("dgpain", 96),
+  // [crispy] play DSSECRET if available
+  SOUND("secret",  60),
+  // [NS] New optional sounds.
+  SOUND("pljump",  78),
+  SOUND("plland",  78),
+  SOUND("locked",  78),
+  SOUND("keyup",   78),
+  // [NS] Optional menu/intermission sounds.
+  SOUND("mnuopn",  60),
+  SOUND("mnucls",  60),
+  SOUND("mnuact",  60),
+  SOUND("mnubak",  60),
+  SOUND("mnumov",  60),
+  SOUND("mnusli",  60),
+  SOUND("mnuerr",  60),
+  SOUND("inttic",  60),
+  SOUND("inttot",  60),
+  SOUND("intnex",  60),
+  SOUND("intnet",  60),
+  SOUND("intdms",  60),
 };
 

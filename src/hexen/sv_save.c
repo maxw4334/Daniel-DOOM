@@ -22,6 +22,9 @@
 #include "m_misc.h"
 #include "i_swap.h"
 #include "p_local.h"
+#include "a11y.h"
+#include "p_mapformat.h"
+#include "sv_extsaveg.h" // [crispy] for extended savegame information
 
 // MACROS ------------------------------------------------------------------
 
@@ -116,7 +119,6 @@ static void RestoreSSThinker(thinker_t *sst);
 static void RestorePlatRaise(thinker_t *thinker);
 static void RestoreMoveCeiling(thinker_t *thinker);
 static void AssertSegment(gameArchiveSegment_t segType);
-static void ClearSaveSlot(int slot);
 static void CopySaveSlot(int sourceSlot, int destSlot);
 static void CopyFile(char *sourceName, char *destName);
 static boolean ExistingFile(char *name);
@@ -151,7 +153,7 @@ static mobj_t **MobjList;
 static mobj_t ***TargetPlayerAddrs;
 static int TargetPlayerCount;
 static boolean SavingPlayers;
-static FILE *SavingFP;
+FILE *SavingFP;
 
 // CODE --------------------------------------------------------------------
 
@@ -309,6 +311,10 @@ static void StreamIn_pspdef_t(pspdef_t *str)
     // fixed_t sx, sy;
     str->sx = SV_ReadLong();
     str->sy = SV_ReadLong();
+
+    // [crispy] variable weapon sprite bob
+    str->sx2 = str->sx;
+    str->sy2 = str->sy;
 }
 
 static void StreamOut_pspdef_t(pspdef_t *str)
@@ -367,6 +373,9 @@ static void StreamIn_player_t(player_t *str)
 
     // fixed_t bob;
     str->bob = SV_ReadLong();
+
+    // [crispy] variable player view bob
+    str->bob2 = str->bob;
 
     // int flyheight;
     str->flyheight = SV_ReadLong();
@@ -1423,6 +1432,9 @@ static void StreamIn_light_t(thinker_t *thinker)
 
     // int count;
     str->count = SV_ReadLong();
+
+    if (!a11y_sector_lighting && str->type >= LITE_GLOW) // [crispy] A11Y - maxlight among competing thinkers.
+        str->sector->rlightlevel = MAX(str->sector->rlightlevel, str->value1);
 }
 
 static void StreamOut_light_t(thinker_t *thinker)
@@ -1543,6 +1555,9 @@ static void StreamIn_phase_t(thinker_t *thinker)
 
     // int base;
     str->base = SV_ReadLong();
+
+    if (!a11y_sector_lighting) // [crispy] A11Y - maxlight among competing thinkers.
+        str->sector->rlightlevel = MAX(str->base + MAXPHASE, str->sector->rlightlevel);
 }
 
 static void StreamOut_phase_t(thinker_t *thinker)
@@ -1973,7 +1988,7 @@ void SV_SaveGame(int slot, const char *description)
     unsigned int i;
 
     // Open the output file
-    M_snprintf(fileName, sizeof(fileName), "%shex6.hxs", SavePath);
+    M_snprintf(fileName, sizeof(fileName), "%shex%d.hxs", SavePath, BASE_SLOT);
     SV_OpenWrite(fileName);
 
     // Write game save description
@@ -2007,6 +2022,9 @@ void SV_SaveGame(int slot, const char *description)
     // Place a termination marker
     SV_WriteLong(ASEG_END);
 
+    // [crispy] write extended savegame data for game
+    SV_WriteExtendedSaveGameData(EXTSAVEG_GAME);
+
     // Close the output file
     SV_Close();
 
@@ -2014,7 +2032,7 @@ void SV_SaveGame(int slot, const char *description)
     SV_SaveMap(true);           // true = save player info
 
     // Clear all save files at destination slot
-    ClearSaveSlot(slot);
+    SV_ClearSaveSlot(slot);
 
     // Copy base slot to destination slot
     CopySaveSlot(BASE_SLOT, slot);
@@ -2033,7 +2051,8 @@ void SV_SaveMap(boolean savePlayers)
     SavingPlayers = savePlayers;
 
     // Open the output file
-    M_snprintf(fileName, sizeof(fileName), "%shex6%02d.hxs", SavePath, gamemap);
+    M_snprintf(fileName, sizeof(fileName), "%shex%d%02d.hxs",
+                SavePath, BASE_SLOT, gamemap);
     SV_OpenWrite(fileName);
 
     // Place a header marker
@@ -2056,6 +2075,9 @@ void SV_SaveMap(boolean savePlayers)
     // Place a termination marker
     SV_WriteLong(ASEG_END);
 
+    // [crispy] write extended savegame data for map
+    SV_WriteExtendedSaveGameData(EXTSAVEG_MAP);
+
     // Close the output file
     SV_Close();
 }
@@ -2073,16 +2095,19 @@ void SV_LoadGame(int slot)
     char version_text[HXS_VERSION_TEXT_LENGTH];
     player_t playerBackup[MAXPLAYERS];
     mobj_t *mobj;
+    player_t *p; // [crispy]
+
+    p = &players[consoleplayer]; // [crispy]
 
     // Copy all needed save files to the base slot
     if (slot != BASE_SLOT)
     {
-        ClearSaveSlot(BASE_SLOT);
+        SV_ClearSaveSlot(BASE_SLOT);
         CopySaveSlot(slot, BASE_SLOT);
     }
 
     // Create the name
-    M_snprintf(fileName, sizeof(fileName), "%shex6.hxs", SavePath);
+    M_snprintf(fileName, sizeof(fileName), "%shex%d.hxs", SavePath, BASE_SLOT);
 
     // Load the file
     SV_OpenRead(fileName);
@@ -2103,6 +2128,7 @@ void SV_LoadGame(int slot)
 
     AssertSegment(ASEG_GAME_HEADER);
 
+    prev_episode = gameepisode; // [crispy]
     gameepisode = 1;
     gamemap = SV_ReadByte();
     gameskill = SV_ReadByte();
@@ -2124,6 +2150,12 @@ void SV_LoadGame(int slot)
 
     AssertSegment(ASEG_END);
 
+    // [crispy] read more extended savegame data for game
+    SV_ReadExtendedSaveGameData(EXTSAVEG_GAME);
+
+    // [crispy] re-init scripts and mapinfo to support multiple episodes
+    H2_InitEpisode(false);
+
     // Save player structs
     for (i = 0; i < maxplayers; i++)
     {
@@ -2141,14 +2173,23 @@ void SV_LoadGame(int slot)
     // Restore player structs
     inv_ptr = 0;
     curpos = 0;
+
     for (i = 0; i < maxplayers; i++)
     {
         mobj = players[i].mo;
         players[i] = playerBackup[i];
         players[i].mo = mobj;
-        if (i == consoleplayer)
+    }
+
+    // [crispy] point to active artifact after load
+    for (i = 0; i < p->inventorySlotNum; i++)
+    {
+        if (p->inventory[i].type == p->readyArtifact)
         {
-            players[i].readyArtifact = players[i].inventory[inv_ptr].type;
+            curpos = inv_ptr = i;
+            curpos = (curpos > CURPOS_MAX) ? CURPOS_MAX : curpos;
+            p->readyArtifact = p->inventory[inv_ptr].type;
+            break;
         }
     }
 
@@ -2166,7 +2207,7 @@ void SV_LoadGame(int slot)
 
 void SV_UpdateRebornSlot(void)
 {
-    ClearSaveSlot(REBORN_SLOT);
+    SV_ClearSaveSlot(REBORN_SLOT);
     CopySaveSlot(BASE_SLOT, REBORN_SLOT);
 }
 
@@ -2178,7 +2219,7 @@ void SV_UpdateRebornSlot(void)
 
 void SV_ClearRebornSlot(void)
 {
-    ClearSaveSlot(REBORN_SLOT);
+    SV_ClearSaveSlot(REBORN_SLOT);
 }
 
 //==========================================================================
@@ -2212,7 +2253,7 @@ void SV_MapTeleport(int map, int position)
         }
         else
         {                       // Entering new cluster - clear base slot
-            ClearSaveSlot(BASE_SLOT);
+            SV_ClearSaveSlot(BASE_SLOT);
         }
     }
 
@@ -2233,7 +2274,8 @@ void SV_MapTeleport(int map, int position)
     TargetPlayerAddrs = NULL;
 
     gamemap = map;
-    M_snprintf(fileName, sizeof(fileName), "%shex6%02d.hxs", SavePath, gamemap);
+    M_snprintf(fileName, sizeof(fileName),
+                "%shex%d%02d.hxs", SavePath, BASE_SLOT, gamemap);
     if (!deathmatch && ExistingFile(fileName))
     {                           // Unarchive map
         SV_LoadMap();
@@ -2404,7 +2446,8 @@ void SV_LoadMap(void)
     RemoveAllThinkers();
 
     // Create the name
-    M_snprintf(fileName, sizeof(fileName), "%shex6%02d.hxs", SavePath, gamemap);
+    M_snprintf(fileName, sizeof(fileName),
+                "%shex%d%02d.hxs", SavePath, BASE_SLOT, gamemap);
 
     // Load the file
     SV_OpenRead(fileName);
@@ -2424,6 +2467,9 @@ void SV_LoadMap(void)
 
     AssertSegment(ASEG_END);
 
+    // [crispy] read more extended savegame data for map
+    SV_ReadExtendedSaveGameData(EXTSAVEG_MAP);
+
     // Free mobj list and save buffer
     Z_Free(MobjList);
     SV_Close();
@@ -2437,7 +2483,7 @@ void SV_LoadMap(void)
 
 void SV_InitBaseSlot(void)
 {
-    ClearSaveSlot(BASE_SLOT);
+    SV_ClearSaveSlot(BASE_SLOT);
 }
 
 //==========================================================================
@@ -2530,7 +2576,7 @@ static void ArchiveWorld(void)
         SV_WriteByte(li->arg5);
         for (j = 0; j < 2; j++)
         {
-            if (li->sidenum[j] == -1)
+            if (li->sidenum[j] == NO_INDEX)
             {
                 continue;
             }
@@ -2561,16 +2607,28 @@ static void UnarchiveWorld(void)
     AssertSegment(ASEG_WORLD);
     for (i = 0, sec = sectors; i < numsectors; i++, sec++)
     {
+        // [crispy] add overflow guard for the flattranslation[] array
+        short floorpic, ceilingpic;
         sec->floorheight = SV_ReadWord() << FRACBITS;
         sec->ceilingheight = SV_ReadWord() << FRACBITS;
-        sec->floorpic = SV_ReadWord();
-        sec->ceilingpic = SV_ReadWord();
+        floorpic = SV_ReadWord();
+        ceilingpic = SV_ReadWord();
         sec->lightlevel = SV_ReadWord();
+        sec->rlightlevel = sec->lightlevel; // [crispy] A11Y
         sec->special = SV_ReadWord();
         sec->tag = SV_ReadWord();
         sec->seqType = SV_ReadWord();
         sec->specialdata = 0;
         sec->soundtarget = 0;
+        // [crispy] add overflow guard for the flattranslation[] array
+        if (floorpic >= 0 && floorpic < numflats)
+        {
+            sec->floorpic = floorpic;
+        }
+        if (ceilingpic >= 0 && ceilingpic < numflats)
+        {
+            sec->ceilingpic = ceilingpic;
+        }
     }
     for (i = 0, li = lines; i < numlines; i++, li++)
     {
@@ -2583,7 +2641,7 @@ static void UnarchiveWorld(void)
         li->arg5 = SV_ReadByte();
         for (j = 0; j < 2; j++)
         {
-            if (li->sidenum[j] == -1)
+            if (li->sidenum[j] == NO_INDEX)
             {
                 continue;
             }
@@ -2740,9 +2798,15 @@ static void SetMobjPtr(mobj_t **ptr, unsigned int archiveNum)
         TargetPlayerAddrs[TargetPlayerCount++] = ptr;
         *ptr = NULL;
     }
-    else
+    // [Dasperal] If the save is corrupted and the identity number is higher than the number of objects on the map restore it as a NULL pointer.
+    // This still potentially leaves complex objects broken but NULL is safer than garbage value.
+    else if(archiveNum < MobjCount)
     {
         *ptr = MobjList[archiveNum];
+    }
+    else
+    {
+        *ptr = NULL;
     }
 }
 
@@ -3210,10 +3274,10 @@ static void UnarchivePolyobjs(void)
         {
             I_Error("UnarchivePolyobjs: Invalid polyobj tag");
         }
-        PO_RotatePolyobj(polyobjs[i].tag, (angle_t) SV_ReadLong());
+        PO_RotatePolyobj(polyobjs[i].tag, (angle_t) SV_ReadLong(), false);
         deltaX = SV_ReadLong() - polyobjs[i].startSpot.x;
         deltaY = SV_ReadLong() - polyobjs[i].startSpot.y;
-        PO_MovePolyobj(polyobjs[i].tag, deltaX, deltaY);
+        PO_MovePolyobj(polyobjs[i].tag, deltaX, deltaY, false);
     }
 }
 
@@ -3234,13 +3298,13 @@ static void AssertSegment(gameArchiveSegment_t segType)
 
 //==========================================================================
 //
-// ClearSaveSlot
+// SV_ClearSaveSlot
 //
 // Deletes all save game files associated with a slot number.
 //
 //==========================================================================
 
-static void ClearSaveSlot(int slot)
+void SV_ClearSaveSlot(int slot)
 {
     int i;
     char fileName[100];

@@ -69,6 +69,13 @@ typedef struct
     fixed_t	x;
     fixed_t	y;
     
+// [crispy] remove slime trails
+// vertex coordinates *only* used in rendering that have been
+// moved towards the linedef associated with their seg by projecting them
+// using the law of cosines in p_setup.c:P_RemoveSlimeTrails();
+    fixed_t	r_x;
+    fixed_t	r_y;
+    boolean	moved;
 } vertex_t;
 
 
@@ -128,6 +135,36 @@ typedef	struct
     int			linecount;
     struct line_s**	lines;	// [linecount] size
     
+    // [crispy] WiggleFix: [kb] for R_FixWiggle()
+    int		cachedheight;
+    int		scaleindex;
+
+    // [crispy] add support for MBF sky tranfers
+    int		sky;
+
+    // [AM] Previous position of floor and ceiling before
+    //      think.  Used to interpolate between positions.
+    fixed_t	oldfloorheight;
+    fixed_t	oldceilingheight;
+
+    // [AM] Gametic when the old positions were recorded.
+    //      Has a dual purpose; it prevents movement thinkers
+    //      from storing old positions twice in a tic, and
+    //      prevents the renderer from attempting to interpolate
+    //      if old values were not updated recently.
+    int         oldgametic;
+
+    // [AM] Interpolated floor and ceiling height.
+    //      Calculated once per tic and used inside
+    //      the renderer.
+    fixed_t	interpfloorheight;
+    fixed_t	interpceilingheight;
+
+    // [crispy] revealed secrets
+    short	oldspecial;
+
+    // [crispy] A11Y light level used for rendering
+    short	rlightlevel;
 } sector_t;
 
 
@@ -154,6 +191,8 @@ typedef struct
     // Sector the SideDef is facing.
     sector_t*	sector;
     
+    // [crispy] smooth texture scrolling
+    fixed_t	basetextureoffset;
 } side_t;
 
 
@@ -183,13 +222,13 @@ typedef struct line_s
     fixed_t	dy;
 
     // Animation related.
-    short	flags;
+    unsigned short	flags; // [crispy] extended nodes
     short	special;
     short	tag;
 
     // Visual appearance: SideDefs.
-    //  sidenum[1] will be -1 if one sided
-    short	sidenum[2];			
+    //  sidenum[1] will be -1 (NO_INDEX) if one sided
+    unsigned short	sidenum[2]; // [crispy] extended nodes
 
     // Neat. Another bounding box, for the extent
     //  of the LineDef.
@@ -208,6 +247,9 @@ typedef struct line_s
 
     // thinker_t for reversable actions
     void*	specialdata;		
+
+    // [crispy] calculate sound origin of line to be its midpoint
+    degenmobj_t	soundorg;
 } line_t;
 
 
@@ -223,8 +265,8 @@ typedef struct line_s
 typedef struct subsector_s
 {
     sector_t*	sector;
-    short	numlines;
-    short	firstline;
+    int	numlines; // [crispy] extended nodes
+    int	firstline; // [crispy] extended nodes
     
 } subsector_t;
 
@@ -251,6 +293,9 @@ typedef struct
     sector_t*	frontsector;
     sector_t*	backsector;
     
+    uint32_t	length; // [crispy] fix long wall wobble
+    angle_t	r_angle; // [crispy] re-calculated angle used for rendering
+    int	fakecontrast;
 } seg_t;
 
 
@@ -270,7 +315,7 @@ typedef struct
     fixed_t	bbox[2][4];
 
     // If NF_SUBSECTOR its a subsector.
-    unsigned short children[2];
+    int children[2]; // [crispy] extended nodes
     
 } node_t;
 
@@ -324,9 +369,9 @@ typedef struct drawseg_s
     
     // Pointers to lists for sprite clipping,
     //  all three adjusted so [x1] is first value.
-    short*		sprtopclip;		
-    short*		sprbottomclip;	
-    short*		maskedtexturecol;
+    int*		sprtopclip; // [crispy] 32-bit integer math
+    int*		sprbottomclip; // [crispy] 32-bit integer math
+    int*		maskedtexturecol; // [crispy] 32-bit integer math
     
 } drawseg_t;
 
@@ -365,9 +410,16 @@ typedef struct vissprite_s
 
     // for color translation and shadow draw,
     //  maxbright frames as well
-    lighttable_t*	colormap;
+    // [crispy] brightmaps for select sprites
+    lighttable_t*	colormap[2];
+    const byte		*brightmap;
    
     int			mobjflags;
+    // [crispy] color translation table for blood colored by monster class
+    byte*			translation;
+#ifdef CRISPY_TRUECOLOR
+    const pixel_t	(*blendfunc)(const pixel_t fg, const pixel_t bg);
+#endif
     
 } vissprite_t;
 
@@ -392,13 +444,13 @@ typedef struct
     // If false use 0 for any position.
     // Note: as eight entries are available,
     //  we might as well insert the same name eight times.
-    boolean	rotate;
+    int	rotate; // [crispy] we use a value of 2 for 16 sprite rotations
 
     // Lump to use for view angles 0-7.
-    short	lump[8];
+    short	lump[16]; // [crispy] support 16 sprite rotations
 
     // Flip bit (1 = flip) to use for view angles 0-7.
-    byte	flip[8];
+    byte	flip[16]; // [crispy] support 16 sprite rotations
     
 } spriteframe_t;
 
@@ -430,18 +482,26 @@ typedef struct
   
   // leave pads for [minx-1]/[maxx+1]
   
-  byte		pad1;
+  unsigned int		pad1; // [crispy] hires / 32-bit integer math
   // Here lies the rub for all
   //  dynamic resize/change of resolution.
-  byte		top[SCREENWIDTH];
-  byte		pad2;
-  byte		pad3;
+  unsigned int		top[MAXWIDTH]; // [crispy] hires / 32-bit integer math
+  unsigned int		pad2; // [crispy] hires / 32-bit integer math
+  unsigned int		pad3; // [crispy] hires / 32-bit integer math
   // See above.
-  byte		bottom[SCREENWIDTH];
-  byte		pad4;
+  unsigned int		bottom[MAXWIDTH]; // [crispy] hires / 32-bit integer math
+  unsigned int		pad4; // [crispy] hires / 32-bit integer math
 
 } visplane_t;
 
+typedef struct
+{
+	char c;
+	char a[9];
+	int l, w, h;
+} laserpatch_t;
+extern laserpatch_t *laserpatch;
+#define NUM_CROSSHAIRTYPES 3
 
 
 

@@ -28,9 +28,17 @@
 // Size of statusbar.
 // Now sensitive for scaling.
 #define ST_HEIGHT	32
-#define ST_WIDTH	SCREENWIDTH
-#define ST_Y		(SCREENHEIGHT - ST_HEIGHT)
+#define ST_WIDTH	ORIGWIDTH
+#define ST_Y		(ORIGHEIGHT - ST_HEIGHT)
 
+// [crispy] in non-widescreen mode WIDESCREENDELTA is 0 anyway
+#define ST_WIDESCREENDELTA ((screenblocks >= CRISPY_HUD + 3 && (!automapactive || crispy->automapoverlay)) ? WIDESCREENDELTA : 0)
+
+#define CRISPY_HUD 12
+
+// [crispy] Demo Timer widget
+extern void ST_DrawDemoTimer (const int time);
+extern int defdemotics, deftotaldemotics;
 
 //
 // STATUS BAR
@@ -51,6 +59,8 @@ void ST_Start (void);
 // Called by startup code.
 void ST_Init (void);
 
+// [crispy] forcefully initialize the status bar backing screen
+extern void ST_refreshBackground(boolean force);
 
 
 extern pixel_t *st_backing_screen;
@@ -60,7 +70,7 @@ extern cheatseq_t cheat_ammo;
 extern cheatseq_t cheat_ammonokey;
 extern cheatseq_t cheat_noclip;
 extern cheatseq_t cheat_commercial_noclip;
-extern cheatseq_t cheat_powerup[7];
+extern cheatseq_t cheat_powerup[8]; // [crispy] idbehold0
 extern cheatseq_t cheat_choppers;
 extern cheatseq_t cheat_clev;
 extern cheatseq_t cheat_mypos;

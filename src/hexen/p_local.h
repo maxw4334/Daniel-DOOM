@@ -61,6 +61,8 @@
 #define MELEERANGE (64*FRACUNIT)
 #define MISSILERANGE (32*64*FRACUNIT)
 
+#define MAXPHASE 128 // [crispy] Max value out of the p_lights.c PhaseTable
+
 typedef enum
 {
     DI_EAST,
@@ -310,8 +312,8 @@ void P_RadiusAttack(mobj_t * spot, mobj_t * source, int damage, int distance,
 // ***** P_SETUP *****
 
 extern byte *rejectmatrix;      // for fast sight rejection
-extern short *blockmaplump;     // offsets in blockmap are from here
-extern short *blockmap;
+extern int32_t *blockmaplump;   // offsets in blockmap are from here // [crispy] BLOCKMAP limit
+extern int32_t *blockmap;       // [crispy] BLOCKMAP limit
 extern int bmapwidth, bmapheight;       // in mapblocks
 extern fixed_t bmaporgx, bmaporgy;      // origin of block map
 extern mobj_t **blocklinks;     // for thing chains
@@ -419,8 +421,9 @@ boolean EV_MovePoly(line_t * line, byte * args, boolean timesEight, boolean
                     overRide);
 boolean EV_OpenPolyDoor(line_t * line, byte * args, podoortype_t type);
 
-boolean PO_MovePolyobj(int num, int x, int y);
-boolean PO_RotatePolyobj(int num, angle_t angle);
+// [crispy] add interp parameter to allow suppression of interpolation
+boolean PO_MovePolyobj(int num, int x, int y, boolean interp);
+boolean PO_RotatePolyobj(int num, angle_t angle, boolean interp);
 void PO_Init(int lump);
 boolean PO_Busy(int polyobj);
 

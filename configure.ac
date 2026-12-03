@@ -1,14 +1,14 @@
-AC_INIT(Chocolate Doom, 3.1.1,
-        chocolate-doom-dev-list@chocolate-doom.org, chocolate-doom)
+AC_INIT(Crispy Doom, 7.2.0,
+        fabian@greffrath.com, crispy-doom)
 
 PACKAGE_SHORTNAME=${PACKAGE_NAME% Doom}
-PACKAGE_SHORTDESC="Conservative source port"
-PACKAGE_COPYRIGHT="Copyright (C) 1993-2025"
+PACKAGE_SHORTDESC="Limit-removing enhanced-resolution Doom source port"
+PACKAGE_COPYRIGHT="Copyright (C) 1993-2026"
 PACKAGE_LICENSE="GNU General Public License, version 2"
-PACKAGE_MAINTAINER="Simon Howard"
-PACKAGE_URL="https://www.chocolate-doom.org/"
-PACKAGE_RDNS="org.chocolate_doom"
-PACKAGE_BUGREPORT="https://github.com/chocolate-doom/chocolate-doom/issues"
+PACKAGE_MAINTAINER="Fabian Greffrath"
+PACKAGE_URL="http://fabiangreffrath.github.io/crispy-doom"
+PACKAGE_RDNS="io.github.fabiangreffrath"
+PACKAGE_BUGREPORT="https://github.com/fabiangreffrath/crispy-doom/issues"
 
 dnl Check for Emscripten environment so we can set necessary environment variables
 AC_ARG_ENABLE(
@@ -134,6 +134,24 @@ AS_IF([test "x$enable_icons" != xno], [
     ])
 ])
 
+# [Crispy] Check for zlib.
+AC_ARG_WITH([zlib],
+AS_HELP_STRING([--without-zlib],
+    [Build without zlib @<:@default=check@:>@]),
+[],
+[
+    [with_zlib=check]
+])
+AS_IF([test "x$with_zlib" != xno], [
+    PKG_CHECK_MODULES(LIBZ, zlib, [
+        AC_DEFINE([HAVE_LIBZ], [1], [zlib installed])
+    ], [
+        AS_IF([test "x$with_zlib" != xcheck], [AC_MSG_FAILURE(
+            [--with-zlib was given, but test for zlib failed])
+        ])
+    ])
+])
+
 # Check for memory pool debugging.
 AC_ARG_ENABLE([zpool],
 AS_HELP_STRING([--disable-zpool], [Disable memory pools for debugging])
@@ -196,10 +214,18 @@ AS_IF([test "x$with_fluidsynth" != xno] && [test "x$enable_sdl2mixer" != xno], [
     ])
 ])
 
+# [crispy] true-color rendering as a compile-time option
+AC_ARG_ENABLE([truecolor],
+AS_HELP_STRING([--enable-truecolor],
+    [true-color rendering (experimental) @<:@default=no@:>@]))
+AS_IF([test "x$enable_truecolor" = "xyes"], [
+    AC_DEFINE([CRISPY_TRUECOLOR], [1], [true-color rendering])
+])
+
 # TODO: We currently link everything against libraries that don't need it.
 # Use the specific library CFLAGS/LIBS variables instead of setting them here.
-CFLAGS="$CFLAGS $SDL_CFLAGS ${SAMPLERATE_CFLAGS:-} ${PNG_CFLAGS:-} ${FLUIDSYNTH_CFLAGS:-}"
-LDFLAGS="$LDFLAGS $SDL_LIBS ${SAMPLERATE_LIBS:-} ${PNG_LIBS:-} ${FLUIDSYNTH_LIBS:-}"
+CFLAGS="$CFLAGS $SDL_CFLAGS ${SAMPLERATE_CFLAGS:-} ${PNG_CFLAGS:-} ${FLUIDSYNTH_CFLAGS:-} ${LIBZ_CFLAGS:-}"
+LDFLAGS="$LDFLAGS $SDL_LIBS ${SAMPLERATE_LIBS:-} ${PNG_LIBS:-} ${FLUIDSYNTH_LIBS:-} ${LIBZ_LIBS:-}"
 case "$host" in
   *-*-mingw* | *-*-cygwin* | *-*-msvc* )
     LDFLAGS="$LDFLAGS -lwinmm -lshlwapi"
@@ -208,6 +234,9 @@ case "$host" in
 esac
 
 AC_CHECK_LIB(m, log)
+
+# [crispy] use stdlib's qsort() function for sorting the vissprites[] array
+AC_CHECK_FUNCS(qsort)
 
 AC_CHECK_HEADERS([dirent.h linux/kd.h dev/isa/spkrio.h dev/speaker/speaker.h])
 AC_CHECK_FUNCS(mmap ioperm)

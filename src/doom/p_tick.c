@@ -20,6 +20,7 @@
 
 #include "z_zone.h"
 #include "p_local.h"
+#include "s_musinfo.h" // [crispy] T_MAPMusic()
 
 #include "doomstat.h"
 
@@ -39,6 +40,7 @@ int	leveltime;
 // Both the head and tail of the thinker list.
 thinker_t	thinkercap;
 
+int init_thinkers_count = 0;
 
 //
 // P_InitThinkers
@@ -46,6 +48,7 @@ thinker_t	thinkercap;
 void P_InitThinkers (void)
 {
     thinkercap.prev = thinkercap.next  = &thinkercap;
+    ++init_thinkers_count;
 }
 
 
@@ -114,6 +117,9 @@ void P_RunThinkers (void)
 	}
 	currentthinker = nextthinker;
     }
+
+    // [crispy] support MUSINFO lump (dynamic music changing)
+    T_MusInfo();
 }
 
 

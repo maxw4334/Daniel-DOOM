@@ -44,10 +44,15 @@ extern fixed_t*		spriteoffset;
 extern fixed_t*		spritetopoffset;
 
 extern lighttable_t*	colormaps;
+extern lighttable_t*	pal_color;
 
 extern int		viewwidth;
 extern int		scaledviewwidth;
 extern int		viewheight;
+
+// [crispy] lookup table for horizontal screen coordinates
+extern int		flipscreenwidth[MAXWIDTH];
+extern int		*flipviewwidth;
 
 extern int		firstflat;
 
@@ -90,6 +95,15 @@ extern line_t*		lines;
 extern int		numsides;
 extern side_t*		sides;
 
+// [crispy]
+typedef struct localview_s
+{
+    angle_t oldticangle;
+    angle_t ticangle;
+    short ticangleturn;
+    double rawangle;
+    angle_t angle;
+} localview_t;
 
 //
 // POV data.
@@ -99,6 +113,7 @@ extern fixed_t		viewy;
 extern fixed_t		viewz;
 
 extern angle_t		viewangle;
+extern localview_t      localview; // [crispy]
 extern player_t*	viewplayer;
 
 
@@ -106,7 +121,7 @@ extern player_t*	viewplayer;
 extern angle_t		clipangle;
 
 extern int		viewangletox[FINEANGLES/2];
-extern angle_t		xtoviewangle[SCREENWIDTH+1];
+extern angle_t		xtoviewangle[MAXWIDTH+1];
 //extern fixed_t		finetangent[FINEANGLES/2];
 
 extern fixed_t		rw_distance;
