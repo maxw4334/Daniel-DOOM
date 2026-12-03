@@ -896,7 +896,9 @@ void I_SetModernGamepadDefaults(void)
     joystick_y_invert = 0;
     joystick_strafe_axis = SDL_CONTROLLER_AXIS_LEFTX;
     joystick_strafe_invert = 0;
-    joystick_look_axis = -1;
+    joystick_look_axis = SDL_CONTROLLER_AXIS_RIGHTY;
+    joystick_look_invert = 0;
+    joystick_look_dead_zone = 15;
     joystick_x_dead_zone = 15;
     joystick_y_dead_zone = 20;
     joystick_strafe_dead_zone = 20;
@@ -917,6 +919,18 @@ void I_SetModernGamepadDefaults(void)
     {
         *buttons[i].var = i;
         joystick_physical_buttons[i] = buttons[i].physical;
+    }
+}
+
+// Daniel DOOM: right stick up and down looks (with mouse look on).
+
+void I_SetGamepadLookDefaults(void)
+{
+    if (joystick_look_axis < 0)
+    {
+        joystick_look_axis = SDL_CONTROLLER_AXIS_RIGHTY;
+        joystick_look_invert = 0;
+        joystick_look_dead_zone = 15;
     }
 }
 

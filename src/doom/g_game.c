@@ -688,15 +688,9 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
             kbdlookctrl += ticdup;
         }
         else
-        if (joylook && joystick_look_sensitivity)
+        // [Daniel DOOM] analog look is handled with mouse look below
+        if (joylook && joystick_look_sensitivity && !use_analog)
         {
-            if (use_analog)
-            {
-                joylook = joylook * joystick_look_sensitivity / 10;
-                joylook = BETWEEN(-FRACUNIT, FRACUNIT, joylook);
-                look = -FixedMul(2, joylook);
-            }
-            else
             {
                 if (joylook < 0)
                 {
@@ -844,6 +838,19 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     {
         const double vert = CalcMouseVert(mousey);
         cmd->lookdir += mouse_y_invert ? CarryPitch(-vert) : CarryPitch(vert);
+    }
+
+    // [Daniel DOOM] right-stick look: a turn rate like the mouse's, with a
+    // squared response curve so small deflections aim finely.  Full
+    // deflection sweeps from level to straight up in about a third of a
+    // second.
+    if (joylook && joystick_look_sensitivity && use_analog
+     && (crispy->mouselook || crispy->freelook))
+    {
+        double v = (double) BETWEEN(-FRACUNIT, FRACUNIT, joylook) / FRACUNIT;
+
+        v = v * fabs(v) * joystick_look_sensitivity / 10.0;
+        cmd->lookdir += CarryPitch(-v * 64.0 * ticdup);
     }
     else
     if (!novert)

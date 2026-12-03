@@ -43,6 +43,7 @@
 #include "w_wad.h"
 #include "z_zone.h"
 #include "crispy.h"
+#include "i_glvideo.h" // [Daniel DOOM] I_GL_HOLE
 
 #include "config.h"
 #ifdef HAVE_LIBPNG
@@ -179,17 +180,21 @@ static const inline pixel_t drawpatchpx01 (const pixel_t dest, const pixel_t sou
 #else
 {return pal_color[dp_translation[source]];}
 #endif
+// [Daniel DOOM] Over the hardware renderer's 3D view the 2D layer holds
+// I_GL_HOLE, which blending would turn into a stray colour: draw opaque.
+#define OVER_GL_VIEW(dest) ((dest) == I_GL_HOLE && I_GL_Active())
 // (3) normal, translucent patch
 static const inline pixel_t drawpatchpx10 (const pixel_t dest, const pixel_t source)
 #ifndef CRISPY_TRUECOLOR
-{return tranmap[(dest<<8)+source];}
+{return OVER_GL_VIEW(dest) ? source : tranmap[(dest<<8)+source];}
 #else
 {return I_BlendOverTranmap(dest, pal_color[source]);}
 #endif
 // (4) color-translated, translucent patch
 static const inline pixel_t drawpatchpx11 (const pixel_t dest, const pixel_t source)
 #ifndef CRISPY_TRUECOLOR
-{return tranmap[(dest<<8)+dp_translation[source]];}
+{return OVER_GL_VIEW(dest) ? dp_translation[source]
+                           : tranmap[(dest<<8)+dp_translation[source]];}
 #else
 {return I_BlendOverTranmap(dest, pal_color[dp_translation[source]]);}
 #endif

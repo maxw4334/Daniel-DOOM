@@ -407,6 +407,8 @@ static const char * const chat_macro_defaults[10] =
 };
 
 
+extern int beta_original_font; // [Daniel DOOM] press release beta
+
 void D_BindVariables(void)
 {
     int i;
@@ -464,6 +466,7 @@ void D_BindVariables(void)
     }
 
     // [crispy] bind "crispness" config variables
+    M_BindIntVariable("beta_original_font",     &beta_original_font);
     M_BindIntVariable("crispy_automapoverlay",  &crispy->automapoverlay);
     M_BindIntVariable("crispy_automaprotate",   &crispy->automaprotate);
     M_BindIntVariable("crispy_automapstats",    &crispy->automapstats);
@@ -1635,6 +1638,12 @@ static const char *const loadparms[] = {"-file", "-merge", NULL};
 
 static lumpindex_t beta_numlumps;
 
+// The beta's own small font (STCFN*) is yellow and narrower than the
+// release one, and hard to read on the Crispness pages, whose colours are
+// made for the release font's red.  It is replaced by the release font
+// unless this is set.
+int beta_original_font = 0;
+
 static boolean IsAudioLump(const char *name)
 {
     return !strncasecmp(name, "DS", 2) || !strncasecmp(name, "DP", 2)
@@ -1667,6 +1676,10 @@ static boolean IsBorrowedLump(const char *name)
     int i;
 
     if (IsAudioLump(name))
+    {
+        return true;
+    }
+    if (!beta_original_font && !strncasecmp(name, "STCFN", 5))
     {
         return true;
     }
@@ -1959,13 +1972,21 @@ void D_DoomMain (void)
 
     // Daniel DOOM: move old configs (and fresh installs) to WASD, mouse
     // turning only, and the twin-stick gamepad layout.  Runs once.
-    if (M_UpgradeControls())
+    switch (M_UpgradeControls())
     {
-        extern int novert;
+        case 1:
+        {
+            extern int novert;
 
-        I_SetModernGamepadDefaults();
-        novert = 1;
-        printf("Controls set to the Daniel DOOM layout (WASD, mouse, gamepad).\n");
+            I_SetModernGamepadDefaults();
+            novert = 1;
+            printf("Controls set to the Daniel DOOM layout (WASD, mouse, gamepad).\n");
+            break;
+        }
+        case 2:
+            I_SetGamepadLookDefaults();
+            printf("Controls: mouse and right-stick look with direct aim turned on.\n");
+            break;
     }
 
     // Save configuration at exit.

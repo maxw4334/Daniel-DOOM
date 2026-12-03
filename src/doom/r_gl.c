@@ -133,7 +133,7 @@ static size_t vbo_size;
 
 typedef struct
 {
-    GLint viewpos, viewz, fwd, right, proj, zparams;
+    GLint viewpos, viewz, fwd, right, proj, pitch, zparams;
     GLint tex, colormap, palette, fixedrow, lightparams, alpha, shadow;
     GLint full, viewport, sky;
 } uniforms_t;
@@ -151,6 +151,7 @@ static const char world_vs[] =
     "uniform vec2 u_fwd;\n"
     "uniform vec2 u_right;\n"
     "uniform vec3 u_proj;\n"     // f_x, f_y, shear
+    "uniform vec2 u_pitch;\n"    // cos, sin of the view pitch
     "uniform vec2 u_zparams;\n"
     "uniform int u_full;\n"
     "out vec2 v_uv;\n"
@@ -168,8 +169,13 @@ static const char world_vs[] =
     "    float f = dot(d, u_fwd);\n"
     "    float r = dot(d, u_right);\n"
     "    float up = a_pos.z - u_viewz;\n"
-    "    gl_Position = vec4(u_proj.x * r, u_proj.y * up - u_proj.z * f,\n"
-    "                       u_zparams.x * f + u_zparams.y, f);\n"
+    // True perspective: rotate the view by the look pitch instead of
+    // shearing it as the software renderer does.  Lighting still uses the
+    // level distance f, as software does.
+    "    float vf = f * u_pitch.x + up * u_pitch.y;\n"
+    "    float vu = up * u_pitch.x - f * u_pitch.y;\n"
+    "    gl_Position = vec4(u_proj.x * r, u_proj.y * vu,\n"
+    "                       u_zparams.x * vf + u_zparams.y, vf);\n"
     "    v_uv = a_uv;\n"
     "    v_light = a_light;\n"
     "    v_depth = f;\n"
@@ -235,15 +241,20 @@ static const char sky_fs[] =
     "uniform sampler2D u_palette;\n"
     "uniform vec4 u_viewport;\n"
     "uniform vec3 u_proj;\n"
+    "uniform vec2 u_pitch;\n"
     // view angle (turns), texture mid, rows per unit of NDC y, fixed row
     "uniform vec4 u_sky;\n"
     "void main() {\n"
     "    vec2 ndc = (gl_FragCoord.xy - u_viewport.xy) / u_viewport.zw"
     " * 2.0 - 1.0;\n"
-    "    float a = u_sky.x - atan(ndc.x / u_proj.x) / 6.28318530718;\n"
+    // The pixel's view ray, turned back from the pitched view to level.
+    "    float vu = ndc.y / u_proj.y;\n"
+    "    float f = max(u_pitch.x - vu * u_pitch.y, 1e-3);\n"
+    "    float up = u_pitch.y + vu * u_pitch.x;\n"
+    "    float a = u_sky.x - atan(ndc.x / u_proj.x, f) / 6.28318530718;\n"
     "    ivec2 size = textureSize(u_tex, 0);\n"
     "    int col = int(floor(fract(a) * 1024.0)) % size.x;\n"
-    "    float v = u_sky.y - (ndc.y + u_proj.z) * u_sky.z;\n"
+    "    float v = u_sky.y - u_proj.y * (up / f) * u_sky.z;\n"
     "    int rowi = int(floor(v)) % size.y;\n"
     "    if (rowi < 0) rowi += size.y;\n"
     "    vec2 t = texelFetch(u_tex, ivec2(col, rowi), 0).rg;\n"
@@ -260,6 +271,7 @@ static void GetUniforms(GLuint prog, uniforms_t *u)
     u->fwd = qglGetUniformLocation(prog, "u_fwd");
     u->right = qglGetUniformLocation(prog, "u_right");
     u->proj = qglGetUniformLocation(prog, "u_proj");
+    u->pitch = qglGetUniformLocation(prog, "u_pitch");
     u->zparams = qglGetUniformLocation(prog, "u_zparams");
     u->tex = qglGetUniformLocation(prog, "u_tex");
     u->colormap = qglGetUniformLocation(prog, "u_colormap");
@@ -1088,12 +1100,14 @@ static void SetCommonUniforms(const uniforms_t *u, const int *vp)
     const float f_y = (float) scaledviewwidth_nonwide / viewheight;
     const float shear = (float) (centery - viewheight / 2)
                       / (viewheight / 2.0f);
+    const float pitch = atanf(shear / f_y);
 
     qglUniform2f(u->viewpos, view_x, view_y);
     qglUniform1f(u->viewz, view_z);
     qglUniform2f(u->fwd, view_cos, view_sin);
     qglUniform2f(u->right, view_sin, -view_cos);
     qglUniform3f(u->proj, f_x, f_y, shear);
+    qglUniform2f(u->pitch, cosf(pitch), sinf(pitch));
     qglUniform2f(u->zparams, (FAR_Z + NEAR_Z) / (FAR_Z - NEAR_Z),
                  -2.0f * FAR_Z * NEAR_Z / (FAR_Z - NEAR_Z));
     qglUniform1i(u->tex, 0);

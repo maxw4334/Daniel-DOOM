@@ -21,6 +21,7 @@
 
 #include "m_config.h"
 #include "m_misc.h"
+#include "crispy.h"
 
 //
 // Keyboard controls
@@ -534,13 +535,28 @@ void M_ApplyPlatformDefaults(void)
 // changes are left alone.
 //
 
-#define DANIEL_CONTROLS_VERSION 1
+#define DANIEL_CONTROLS_VERSION 2
 
 int M_UpgradeControls(void)
 {
     if (daniel_controls_version >= DANIEL_CONTROLS_VERSION)
     {
         return false;
+    }
+
+    // Version 2: up-and-down aiming for every game (mouse look, right
+    // stick look, direct aim, a crosshair).  The caller sets the stick.
+    crispy->mouselook = 1;
+    crispy->freeaim = FREEAIM_DIRECT;
+    if (!crispy->crosshair)
+    {
+        crispy->crosshair = CROSSHAIR_STATIC;
+    }
+
+    if (daniel_controls_version >= 1)
+    {
+        daniel_controls_version = DANIEL_CONTROLS_VERSION;
+        return 2;   // only the aiming changed
     }
 
     key_up = 'w';

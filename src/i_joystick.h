@@ -116,6 +116,7 @@ void I_UpdateJoystick(void);
 
 void I_BindJoystickVariables(void);
 void I_SetModernGamepadDefaults(void);
+void I_SetGamepadLookDefaults(void);
 
 #endif /* #ifndef __I_JOYSTICK__ */
 

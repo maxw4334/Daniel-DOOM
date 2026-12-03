@@ -857,6 +857,15 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(vid_hardware),
 
     //!
+    // @game doom
+    //
+    // Press release beta: 1 keeps the beta's own small yellow font, 0 uses
+    // the release IWAD's font.
+    //
+
+    CONFIG_VARIABLE_INT(beta_original_font),
+
+    //!
     // [Daniel DOOM] Hardware renderer: resolution of the frame as a
     // percentage of the window's (100 = native, 200 = supersampled).
     //
