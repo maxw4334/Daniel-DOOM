@@ -22,7 +22,7 @@ static const wchar_t *build_name[NBUILD] = {
     L"Alpha 0.5  (May 22, 1993)", L"Alpha 0.4  (April 2, 1993)", L"Alpha 0.3  (February 28, 1993)" };
 static const wchar_t *build_key[NBUILD] = { L"path05", L"path04", L"path03" };
 static const wchar_t *build_dir[NBUILD] = { L"0.5", L"0.4", L"0.3" };
-static const wchar_t *build_exe[NBUILD] = { L"daniel-doom-alpha05.exe", L"daniel-doom-alpha04.exe", NULL };
+static const wchar_t *build_exe[NBUILD] = { L"daniel-doom-alpha05.exe", L"daniel-doom-alpha04.exe", L"daniel-doom-alpha03.exe" };
 
 enum { ID_BUILD = 100, ID_LEVEL, ID_DISPLAY, ID_BROWSE, ID_PLAY, ID_TIMER };
 
@@ -90,14 +90,16 @@ static void refresh(void)
     for (int i = 0; i < nmaps[b]; i++) {
         wchar_t w[16];
         swprintf(w, 16, L"%hs", maps[b][i]);
+        /* 0.3: E1M4-E1M7 and E1M9 are copies of the empty menu room */
+        if (build_ver[b] == ALPHA_03 && strcmp(maps[b][i], "E1M1") && strcmp(maps[b][i], "E1M2")
+            && strcmp(maps[b][i], "E1M3") && strcmp(maps[b][i], "E1M8")) continue;
         SendMessageW(cb_level, CB_ADDSTRING, 0, (LPARAM)w);
-        if (!wcscmp(w, want)) sel = i + 1;
+        if (!wcscmp(w, want)) sel = (int)SendMessageW(cb_level, CB_GETCOUNT, 0, 0) - 1;
     }
     SendMessageW(cb_level, CB_SETCURSEL, sel, 0);
     EnableWindow(cb_level, datapath[b][0] != 0);
 
-    if (!build_exe[b]) status(L"0.3 runs on a different engine that isn't finished yet. 0.4 and 0.5 are playable.");
-    else if (!datapath[b][0]) status(L"Press Browse and pick the alpha's zip file (or its DOOM.WAD).");
+    if (!datapath[b][0]) status(L"Press Browse and pick the alpha's zip file (or its DOOM.WAD).");
     else status(L"Ready.");
     EnableWindow(GetDlgItem(hwnd, ID_PLAY), datapath[b][0] && build_exe[b]);
 }
@@ -215,12 +217,13 @@ static void browse(void)
                     L"Daniel DOOM Alphas", MB_ICONERROR);
         return;
     }
-    if (ver == ALPHA_04) {
+    if (ver == ALPHA_04 || ver == ALPHA_03) {
         wchar_t exe[MAX_PATH];
         swprintf(exe, MAX_PATH, L"%ls\\DOOM.EXE", dir);
         if (!file_exists(exe)) {
-            MessageBoxW(hwnd, L"Doom 0.4 also needs its DOOM.EXE in the same folder as DOOM.WAD.\n\n"
-                              L"The easiest way: pick doom0_4.zip itself.", L"Daniel DOOM Alphas", MB_ICONERROR);
+            MessageBoxW(hwnd, ver == ALPHA_04
+                        ? L"Doom 0.4 also needs its DOOM.EXE in the same folder as DOOM.WAD.\n\nThe easiest way: pick doom0_4.zip itself."
+                        : L"Doom 0.3 also needs its DOOM.EXE in the same folder as DOOM.WAD.\n\nThe easiest way: pick doom0_3.zip itself.", L"Daniel DOOM Alphas", MB_ICONERROR);
             return;
         }
     }
@@ -276,7 +279,7 @@ static void play(void)
     WritePrivateProfileStringW(L"launcher", L"build", num, ini);
     WritePrivateProfileStringW(L"launcher", L"display", full ? L"fullscreen" : L"window", ini);
 
-    swprintf(game_log, MAX_PATH, L"%ls\\daniel-doom-alpha%ls.log", home, build_ver[b] == ALPHA_05 ? L"05" : L"04");
+    swprintf(game_log, MAX_PATH, L"%ls\\daniel-doom-alpha%ls.log", home, build_ver[b] == ALPHA_05 ? L"05" : build_ver[b] == ALPHA_04 ? L"04" : L"03");
     SECURITY_ATTRIBUTES sa = { sizeof sa, NULL, TRUE };
     HANDLE log = CreateFileW(game_log, GENERIC_WRITE, FILE_SHARE_READ, &sa, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     STARTUPINFOW si = { sizeof si };
