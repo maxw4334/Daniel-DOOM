@@ -320,7 +320,7 @@ void SDL_Startup()
 	}
 
 	if (D_CheckParm("fullscreen"))
-		flags |= SDL_WINDOW_FULLSCREEN;
+		flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 
 	IO_InitGLContextAttribs();
 	window = SDL_CreateWindow("Doom 0.5", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, width, height, flags);
