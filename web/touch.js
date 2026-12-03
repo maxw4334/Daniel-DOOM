@@ -1,0 +1,177 @@
+// Daniel DOOM touch controls.
+//
+// Play mode: a floating analog stick on the left (move and strafe), swipes
+// on the right half turn, plus FIRE, USE, weapon, map and run buttons.
+// Menu mode (menu open, title, intermission, finale): a d-pad, OK and Y/N.
+// The engine says which mode applies (daniel_web_menumode).
+'use strict';
+
+(function () {
+  const KEY = {
+    up: 0xad, down: 0xaf, left: 0xac, right: 0xae, esc: 27, enter: 13,
+    tab: 9, fire: 0x80 + 0x1d, use: 32, shift: 0x80 + 0x36,
+    prevweapon: 91 /* [ */, nextweapon: 93 /* ] */, y: 121, n: 110,
+  };
+  const STICK_RADIUS = 60;
+
+  let started = false;
+  let stick = null;          // {id, x0, y0, dx, dy}
+  let turnTouches = {};      // id -> last x
+  let turnAccum = 0;
+  let running = false;
+  let lastMenuMode = -1;
+
+  function $(id) { return document.getElementById(id); }
+  function key(code, down) {
+    if (window.Module && Module._daniel_web_key) Module._daniel_web_key(code, down ? 1 : 0);
+  }
+  function isTouchDevice() {
+    return ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+  }
+
+  function holdButton(id, code) {
+    const el = $(id);
+    const press = (e) => { e.preventDefault(); el.classList.add('down'); key(code, true); };
+    const release = (e) => { e.preventDefault(); el.classList.remove('down'); key(code, false); };
+    el.addEventListener('touchstart', press, { passive: false });
+    el.addEventListener('touchend', release, { passive: false });
+    el.addEventListener('touchcancel', release, { passive: false });
+    el.addEventListener('mousedown', press);
+    el.addEventListener('mouseup', release);
+    el.addEventListener('mouseleave', (e) => { if (el.classList.contains('down')) release(e); });
+  }
+
+  function setupStick() {
+    const zone = $('stickzone');
+    const base = $('stickbase');
+    const knob = $('stickknob');
+    const place = (x, y) => {
+      const r = zone.getBoundingClientRect();
+      base.style.left = (x - r.left - 65) + 'px';
+      base.style.top = (y - r.top - 65) + 'px';
+      base.style.bottom = 'auto';
+    };
+    const knobAt = (dx, dy) => {
+      knob.style.left = (37 + dx) + 'px';
+      knob.style.top = (37 + dy) + 'px';
+    };
+    zone.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      if (stick) return;
+      const t = e.changedTouches[0];
+      stick = { id: t.identifier, x0: t.clientX, y0: t.clientY, dx: 0, dy: 0 };
+      place(t.clientX, t.clientY);
+      knobAt(0, 0);
+    }, { passive: false });
+    zone.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (!stick || t.identifier !== stick.id) continue;
+        let dx = t.clientX - stick.x0, dy = t.clientY - stick.y0;
+        const len = Math.hypot(dx, dy);
+        if (len > STICK_RADIUS) { dx *= STICK_RADIUS / len; dy *= STICK_RADIUS / len; }
+        stick.dx = dx; stick.dy = dy;
+        knobAt(dx, dy);
+      }
+    }, { passive: false });
+    const end = (e) => {
+      for (const t of e.changedTouches) {
+        if (stick && t.identifier === stick.id) {
+          stick = null;
+          knobAt(0, 0);
+        }
+      }
+    };
+    zone.addEventListener('touchend', end);
+    zone.addEventListener('touchcancel', end);
+  }
+
+  function setupTurn() {
+    const zone = $('turnzone');
+    zone.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) turnTouches[t.identifier] = t.clientX;
+    }, { passive: false });
+    zone.addEventListener('touchmove', (e) => {
+      e.preventDefault();
+      for (const t of e.changedTouches) {
+        if (!(t.identifier in turnTouches)) continue;
+        turnAccum += t.clientX - turnTouches[t.identifier];
+        turnTouches[t.identifier] = t.clientX;
+      }
+    }, { passive: false });
+    const end = (e) => { for (const t of e.changedTouches) delete turnTouches[t.identifier]; };
+    zone.addEventListener('touchend', end);
+    zone.addEventListener('touchcancel', end);
+  }
+
+  function frame() {
+    if (window.Module && Module._daniel_web_menumode) {
+      const menu = Module._daniel_web_menumode() ? 1 : 0;
+      if (menu !== lastMenuMode) {
+        $('play').hidden = !!menu;
+        $('menu').hidden = !menu;
+        lastMenuMode = menu;
+        if (menu && stick) { stick = null; }
+      }
+      if (!menu && Module._daniel_web_move) {
+        const sens = Number($('sens').value) / 8;
+        const fwd = stick ? Math.round(-stick.dy / STICK_RADIUS * 100) : 0;
+        const side = stick ? Math.round(stick.dx / STICK_RADIUS * 100) : 0;
+        // Device pixels to engine mouse units: a swipe across the turn
+        // zone is roughly half a turn at the default speed.
+        const turn = Math.round(turnAccum * sens * 4 * (window.devicePixelRatio || 1));
+        turnAccum = 0;
+        Module._daniel_web_move(fwd, side, turn);
+      }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function start() {
+    if (started) return;
+    started = true;
+    const lefty = $('lefty').checked;
+    document.body.classList.toggle('lefty', lefty);
+    if (isTouchDevice() || $('forcetouch').checked) $('touch').hidden = false;
+
+    setupStick();
+    setupTurn();
+    holdButton('b-fire', KEY.fire);
+    holdButton('b-use', KEY.use);
+    holdButton('b-prev', KEY.prevweapon);
+    holdButton('b-next', KEY.nextweapon);
+    holdButton('b-map', KEY.tab);
+    holdButton('b-esc', KEY.esc);
+    holdButton('m-up', KEY.up);
+    holdButton('m-down', KEY.down);
+    holdButton('m-left', KEY.left);
+    holdButton('m-right', KEY.right);
+    holdButton('m-ok', KEY.enter);
+    holdButton('m-yes', KEY.y);
+    holdButton('m-no', KEY.n);
+
+    const run = $('b-run');
+    run.addEventListener('click', (e) => {
+      e.preventDefault();
+      running = !running;
+      run.classList.toggle('on', running);
+      key(KEY.shift, running);
+    });
+
+    // Keep settings between visits.
+    for (const id of ['sens', 'lefty', 'forcetouch']) {
+      const el = $(id);
+      localStorage.setItem('dd-' + id, el.type === 'checkbox' ? el.checked : el.value);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  for (const id of ['sens', 'lefty', 'forcetouch']) {
+    const el = $(id), v = localStorage.getItem('dd-' + id);
+    if (v === null) continue;
+    if (el.type === 'checkbox') el.checked = v === 'true'; else el.value = v;
+  }
+
+  window.DanielTouch = { start };
+})();

@@ -25,7 +25,7 @@ add_library(textscreen STATIC
 target_include_directories(textscreen
                            INTERFACE "."
                            PRIVATE "../src/")
-if (DEFINED EMSCRIPTEN)
+if (EMSCRIPTEN_SDL_PORTS)
     set_target_properties(textscreen PROPERTIES COMPILE_FLAGS "-s USE_SDL=2")
     set_target_properties(textscreen PROPERTIES LINK_FLAGS "-s USE_SDL=2")
 else()

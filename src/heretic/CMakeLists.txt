@@ -60,7 +60,7 @@ add_library(heretic STATIC
 
 target_include_directories(heretic PRIVATE "../" "${CMAKE_CURRENT_BINARY_DIR}/../../")
 
-if (DEFINED EMSCRIPTEN)
+if (EMSCRIPTEN_SDL_PORTS)
     set(SDL_FLAGS "-s USE_SDL=2")
     if(ENABLE_SDL2_MIXER)
         set(SDL_FLAGS "${SDL_FLAGS} -s USE_SDL_MIXER=2")
