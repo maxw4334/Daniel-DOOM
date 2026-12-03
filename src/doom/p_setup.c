@@ -38,6 +38,7 @@
 
 #include "doomdef.h"
 #include "p_local.h"
+#include "p_beta.h"
 #include "p_rejectpad.h"
 
 #include "s_sound.h"
@@ -1331,6 +1332,11 @@ P_SetupLevel
 	P_LoadLineDefs_Hexen (lumpnum+ML_LINEDEFS);
     else
     P_LoadLineDefs (lumpnum+ML_LINEDEFS);
+
+    if (gamebeta)
+    {
+        P_BetaFillMissingTextures();
+    }
 
     // [crispy] (re-)create BLOCKMAP if necessary
     if (!crispy_validblockmap)

@@ -133,6 +133,12 @@ STlib_drawNum
         {
             return;
         }
+
+        // Daniel DOOM: the beta showed "994" (the n/a marker) for the fist.
+        if (gamebeta && num == 1994)
+        {
+            return;
+        }
     }
     // if non-number, do not draw it
     else if (num == 1994)
