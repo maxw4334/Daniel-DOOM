@@ -1526,7 +1526,10 @@ static void SetVideoMode(void)
             SDL_GetError());
         }
 
-        SDL_SetWindowMinimumSize(screen, SCREENWIDTH, actualheight);
+        // [Daniel DOOM] the minimum follows the 320x200 base size, not the
+        // rendering resolution, so 1280x800 and up still fit a window.
+        SDL_SetWindowMinimumSize(screen, SCREENWIDTH >> crispy->hires,
+                                 actualheight >> crispy->hires);
 
         I_InitWindowTitle();
         I_InitWindowIcon();

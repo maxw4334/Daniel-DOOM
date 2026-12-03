@@ -1947,6 +1947,12 @@ void D_DoomMain (void)
     D_BindVariables();
     M_LoadDefaults();
 
+    // [Daniel DOOM] crispy_hires is a resolution shift (0..MAXHIRES).
+    if (crispy->hires < 0 || crispy->hires > MAXHIRES)
+    {
+        crispy->hires = crispy->hires < 0 ? 0 : MAXHIRES;
+    }
+
     // Daniel DOOM: move old configs (and fresh installs) to WASD, mouse
     // turning only, and the twin-stick gamepad layout.  Runs once.
     if (M_UpgradeControls())

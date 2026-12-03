@@ -163,6 +163,15 @@ multiitem_t multiitem_widgets[NUM_WIDGETS] =
     {WIDGETS_STBAR, "status bar"},
 };
 
+// [Daniel DOOM] rendering resolution (crispy->hires); sizes are for 4:3.
+multiitem_t multiitem_resolution[NUM_RESOLUTIONS] =
+{
+    {0, "320x200"},
+    {1, "640x400"},
+    {2, "1280x800"},
+    {3, "2560x1600"},
+};
+
 multiitem_t multiitem_widescreen[NUM_RATIOS] =
 {
     {RATIO_ORIG, "Original"},
@@ -177,6 +186,8 @@ extern void EnableLoadingDisk (void);
 extern void P_SegLengths (boolean contrast_only);
 extern void R_InitLightTables (void);
 extern void I_ReInitGraphics (int reinit);
+
+static int hookchoice;
 
 static void ChangeSettingEnum(int *setting, int choice, int num_values)
 {
@@ -414,7 +425,8 @@ void M_CrispyToggleFullsounds(int choice)
 
 static void M_CrispyToggleHiresHook (void)
 {
-    crispy->hires = !crispy->hires;
+    // [Daniel DOOM] cycle through every resolution, not just on/off
+    ChangeSettingEnum(&crispy->hires, hookchoice, NUM_RESOLUTIONS);
 
     // [crispy] re-initialize framebuffers, textures and renderer
     I_ReInitGraphics(REINIT_FRAMEBUFFERS | REINIT_TEXTURES | REINIT_ASPECTRATIO);
@@ -430,7 +442,7 @@ static void M_CrispyToggleHiresHook (void)
 
 void M_CrispyToggleHires(int choice)
 {
-    choice = 0;
+    hookchoice = choice;
 
     crispy->post_rendering_hook = M_CrispyToggleHiresHook;
 }
@@ -599,7 +611,6 @@ void M_CrispyToggleVsync(int choice)
     crispy->post_rendering_hook = M_CrispyToggleVsyncHook;
 }
 
-static int hookchoice;
 static void M_CrispyToggleWidescreenHook (void)
 {
     ChangeSettingEnum(&crispy->widescreen, hookchoice, NUM_RATIOS);

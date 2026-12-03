@@ -30,8 +30,10 @@
 #define ORIGWIDTH  320 // [crispy]
 #define ORIGHEIGHT 200 // [crispy]
 
-#define MAXWIDTH  (ORIGWIDTH << 2) // [crispy]
-#define MAXHEIGHT (ORIGHEIGHT << 1) // [crispy]
+// [Daniel DOOM] crispy->hires is a shift: 0 = 320x200 ... 3 = 2560x1600
+#define MAXHIRES  3
+#define MAXWIDTH  (ORIGWIDTH << (MAXHIRES + 1)) // [crispy] room for 21:9
+#define MAXHEIGHT (ORIGHEIGHT << MAXHIRES) // [crispy]
 
 extern int SCREENWIDTH;
 extern int SCREENHEIGHT;
@@ -43,7 +45,7 @@ void I_ToggleVsync (void); // [crispy] calls native SDL vsync toggle
 // Screen height used when aspect_ratio_correct=true.
 
 #define ORIGHEIGHT_4_3 240 // [crispy]
-#define MAXHEIGHT_4_3 (ORIGHEIGHT_4_3 << 1) // [crispy]
+#define MAXHEIGHT_4_3 (ORIGHEIGHT_4_3 << MAXHIRES) // [crispy]
 
 extern int SCREENHEIGHT_4_3;
 
