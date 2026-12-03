@@ -153,8 +153,6 @@ typedef struct
 
 } sound_module_t;
 
-extern boolean snd_noaudiodata;
-
 void I_InitSound(GameMission_t mission);
 void I_ShutdownSound(void);
 int I_GetSfxLumpNum(sfxinfo_t *sfxinfo);
