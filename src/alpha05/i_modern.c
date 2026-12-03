@@ -239,6 +239,56 @@ static void ClosePad(void)
 	gamepad_present = 0;
 }
 
+// -fakepad (testing): a virtual SDL controller that walks forward, turns,
+// fires and presses buttons on its own, to run the controller code without
+// a real one.
+static SDL_Joystick* fakejoy;
+static int fakestep;
+
+static void FakePadAttach(void)
+{
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+	SDL_VirtualJoystickDesc d;
+	int idx;
+
+	SDL_zero(d);
+	d.version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION;
+	d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
+	d.naxes = SDL_CONTROLLER_AXIS_MAX;
+	d.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+	d.name = "Daniel DOOM test pad";
+	idx = SDL_JoystickAttachVirtualEx(&d);
+	if (idx >= 0)
+		fakejoy = SDL_JoystickOpen(idx);
+	printf("fakepad: %s\n", fakejoy ? "attached" : SDL_GetError());
+#endif
+}
+
+static void FakePadStep(void)
+{
+	int t, b;
+
+	if (!fakejoy)
+		return;
+	t = fakestep++;
+	if (t % 70 == 0)
+		printf("fakepad t=%d ly=%d rt=%d pad=%p inplay=%d ignore=%d menu=%d\n", t,
+			pad ? SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_LEFTY) : -1,
+			pad ? SDL_GameControllerGetAxis(pad, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) : -1,
+			(void*)pad, p_inplay, ignorekeyboard, menuDisplayed);
+	SDL_JoystickSetVirtualAxis(fakejoy, SDL_CONTROLLER_AXIS_LEFTY, (t / 70) & 1 ? -32768 : -20000);
+	SDL_JoystickSetVirtualAxis(fakejoy, SDL_CONTROLLER_AXIS_LEFTX, (t / 50) & 1 ? 20000 : -20000);
+	SDL_JoystickSetVirtualAxis(fakejoy, SDL_CONTROLLER_AXIS_RIGHTX, (t / 90) & 1 ? 32767 : -15000);
+	SDL_JoystickSetVirtualAxis(fakejoy, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, (t / 20) & 1 ? 32767 : 0);
+	SDL_JoystickSetVirtualAxis(fakejoy, SDL_CONTROLLER_AXIS_TRIGGERLEFT, (t / 33) & 1 ? 32767 : 0);
+	for (b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++)
+	{
+		// Start and Back now and then, everything else often
+		int period = b == SDL_CONTROLLER_BUTTON_START ? 1000000 : b == SDL_CONTROLLER_BUTTON_BACK ? 150 : 17 + b * 3;
+		SDL_JoystickSetVirtualButton(fakejoy, b, (t % period) < 3);
+	}
+}
+
 void IO_ModernInit(void)
 {
 	int i;
@@ -250,8 +300,12 @@ void IO_ModernInit(void)
 	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1");
 	SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1");
 	if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) == 0)
+	{
+		if (D_CheckParm("fakepad"))
+			FakePadAttach();
 		for (i = 0; i < SDL_NumJoysticks() && !pad; i++)
 			OpenPad(i);
+	}
 }
 
 static void Rumble(int low, int high, int ms)
@@ -460,12 +514,24 @@ int IO_ModernPlayerInput(void* cmdp, int frame, int unused)
 	if (!moderncontrols)
 		return 0;
 
+	FakePadStep();
 	PadMenuStick();
 	RumbleFeedback();
 
 	ext->turn = ext->side = 0;
 	cmd->buttons = wp_nochange << BT_WEAPONSHIFT;
 	cmd->xmove = cmd->ymove = 0;
+
+	// View (Back) toggles the automap, so it has to work while the automap
+	// is up, and the automap ignores everything else.
+	if (pad)
+	{
+		int back = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK);
+		if (back && !padback && !MenuMode())
+			lastpress = automapup || !bindings[act_automap][0] ? KEY_TAB_M : bindings[act_automap][0];
+		padback = back;
+	}
+
 	if (ignorekeyboard)
 	{
 		mouseacc = 0;
@@ -543,12 +609,6 @@ int IO_ModernPlayerInput(void* cmdp, int frame, int unused)
 				newweapon = NextWeapon(-1);
 			padnext = n;
 			padprev = p;
-			if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK) && !padback)
-				lastpress = bindings[act_automap][0] ? bindings[act_automap][0] : KEY_TAB_M;
-		}
-		if (pad)
-			padback = SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_BACK);
-		{
 		}
 	}
 

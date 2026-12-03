@@ -288,7 +288,13 @@ void R_DrawPlanes(void)
             if (((int)(stop - span_p) & 1) != 0)
                 IO_Error("R_DrawSectorPlanes: odd number of spans");
 
-            pointz = FixedDiv(deltaheight, yslope[mr_y]);
+            // Daniel DOOM: rows next to the horizon overflow 32 bits (all the
+            // more at high resolutions, where the slopes there are tiny) and
+            // could even come out at 0; work it out in 64 bits and clamp.
+            {
+                long long pz = ((long long)deltaheight << FRACBITS) / yslope[mr_y];
+                pointz = pz > 0x7fffffffLL ? 0x7fffffff : pz < -0x7fffffffLL ? -0x7fffffff : (fixed_t)pz;
+            }
             length = FixedDiv(pointz, cos45);
 
             mr_colormap = esectorscalelight[R_LightFromZ(pointz)];

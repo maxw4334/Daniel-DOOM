@@ -198,7 +198,13 @@ int R_LightFromZ(fixed_t z)
 {
 	//This occasionally (if your head pokes in the ceiling) produces an insane value from a negative input.
 	//This seems to be accurate behavior. 
-	int index = FixedMul(FixedDiv(yproject, z), vscalelight) >> LIGHTSCALESHIFT;
+	int index;
+
+	// Daniel DOOM: a plane row level with the eye can come out at z == 0
+	// (or overflow to it); that is as near as it gets, so full light.
+	if (z > -(1 << 14) && z < (1 << 14))
+		return z >= 0 ? MAXLIGHTSCALE - 1 : 0;
+	index = FixedMul(FixedDiv(yproject, z), vscalelight) >> LIGHTSCALESHIFT;
 
 	if (index >= MAXLIGHTSCALE)
 		index = MAXLIGHTSCALE-1;

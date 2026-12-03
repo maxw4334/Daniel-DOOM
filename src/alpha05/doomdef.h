@@ -147,9 +147,21 @@ inline fixed_t FixedMul(fixed_t a, fixed_t b)
 	return ((long long)a * b) >> FRACBITS;
 }
 
+// Daniel DOOM: 1993's idiv stopped the game when the answer didn't fit (or
+// b was 0); every answer that did fit is the same here.  The rest saturate,
+// as in the released game, instead of wrapping around or crashing.
 inline fixed_t FixedDiv(fixed_t a, fixed_t b)
 {
-	return ((long long)a << FRACBITS) / b;
+	long long q;
+
+	if (b == 0)
+		return a < 0 ? -0x7fffffff - 1 : 0x7fffffff;
+	q = ((long long)a << FRACBITS) / b;
+	if (q > 0x7fffffffLL)
+		return 0x7fffffff;
+	if (q < -0x7fffffffLL - 1)
+		return -0x7fffffff - 1;
+	return (fixed_t)q;
 }
 #endif
 

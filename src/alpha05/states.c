@@ -19,7 +19,7 @@
 #include "states.h"
 #include <stdlib.h>
 
-char* sprnames[NUMSPRITES] = {
+char* sprnames[NUMSPRITES + 1] = {   // NULL-terminated: R_InitSprites counts up to the NULL
 "TROO", "PSHO", "PBAY", "PRIF", "PMAC", "PLAY", "POSS", "SARG", "HEAD", "BOSS",
 "SHOT", "MGUN", "LAUN", "CSAW", "CLIP", "SHEL", "MISL", "STIM", "MEDI", "SOUL", 
 "BON1", "BON2", "BON3", "BON4", "ARM1", "ARM2", "POW1", "POW2", "POW3", "POW4", 

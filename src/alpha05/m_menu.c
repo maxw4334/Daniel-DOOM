@@ -1168,7 +1168,9 @@ void M_CheckInput(framecmd_t* cmd)
 				M_StartControlPanel();
 				cmd->keyscan = 0;
 			}
-			if (moderncontrols ? (cmd->keyscan == bindings[act_automap][0] || cmd->keyscan == bindings[act_automap][1])
+			// Daniel DOOM: with modern controls the automap key also closes it
+			// (P_RunAutoMap takes it once it gets past here).
+			if (moderncontrols ? !automapup && (cmd->keyscan == bindings[act_automap][0] || cmd->keyscan == bindings[act_automap][1])
 				: cmd->keyscan == KEY_A)
 			{
 				P_EnterAutoMap();

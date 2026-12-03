@@ -11,7 +11,7 @@ set(ALPHA05_SOURCES
     g_world.c
     hmap_c.c
     hmaphc_c.c
-    i_modern.c
+    i_modern.c d_crash.c
     i_sdl.c
     ir_sdl.c
     m_menu.c

@@ -51,10 +51,13 @@ void TimeSpin(void)
 	IO_Error("Time:%i  (%f ips)\n", tics, 8960.0f / tics);
 }
 
+void D_InstallCrashReport(void);   // d_crash.c
+
 int main(int argc, char** argv)
 {
 	my_argc = argc;
 	my_argv = argv;
+	D_InstallCrashReport();
 
 	D_FindAlphaData(); // Daniel DOOM
 	printf("Loading WADFile...\n");
