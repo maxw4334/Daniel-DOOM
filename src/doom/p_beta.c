@@ -1,0 +1,229 @@
+//
+// Daniel DOOM: rules of the press release pre-beta (NEWDOOM.EXE, Oct 4 1993).
+//
+// Everything here is active only when gamebeta is true (DOOMPRES.WAD).  The
+// behaviour is reimplemented from the beta executable and checked against a
+// static recompilation of it; addresses in comments are NEWDOOM.EXE
+// addresses (object 1 at 0x10000, object 2 at 0x50000).
+//
+
+#include <string.h>
+
+#include "doomdef.h"
+#include "doomstat.h"
+#include "i_system.h"
+#include "m_misc.h"
+#include "p_local.h"
+#include "p_beta.h"
+#include "r_local.h"
+#include "w_wad.h"
+
+//
+// The beta's texture registration level.  The beta checks for a lump named
+// "texture2" (normally TEXTURE2.LMP, loaded from disk next to the WAD): with
+// it, level-2 switches and animations are enabled.  (0x31f68, 0x31c18)
+//
+static int BetaLevel(void)
+{
+    return W_CheckNumForName("texture2") >= 0 ? 2 : 1;
+}
+
+//
+// Switches (0x52b10, 0x31f68)
+//
+
+typedef struct
+{
+    const char *name1, *name2;
+    int level;
+} betaswitch_t;
+
+static const betaswitch_t beta_switches[] =
+{
+    {"SW1BRCOM", "SW2BRCOM", 1}, {"SW1BRN1",  "SW2BRN1",  1},
+    {"SW1BROWN", "SW2BROWN", 1}, {"SW1COMM",  "SW2COMM",  1},
+    {"SW1COMP",  "SW2COMP",  1}, {"SW1DIRT",  "SW2DIRT",  1},
+    {"SW1EXIT",  "SW2EXIT",  1}, {"SW1GRAY",  "SW2GRAY",  1},
+    {"SW1GRAY1", "SW2GRAY1", 1}, {"SW1METAL", "SW2METAL", 1},
+    {"SW1SLAD",  "SW2SLAD",  1}, {"SW1STON1", "SW2STON1", 1},
+    {"SW1STON2", "SW2STON2", 1}, {"SW1PIPE",  "SW2PIPE",  1},
+    {"SW1CMT",   "SW2CMT",   2}, {"SW1GARG",  "SW2GARG",  2},
+    {"SW1GSTON", "SW2GSTON", 2}, {"SW1HOT",   "SW2HOT",   2},
+    {"SW1LION",  "SW2LION",  2}, {"SW1SATYR", "SW2SATYR", 2},
+    {"SW1SKIN",  "SW2SKIN",  2}, {"SW1WOOD",  "SW2WOOD",  2},
+    {"SW1BLUE",  "SW2BLUE",  2},
+};
+
+void P_BetaInitSwitchList(int *list, int *count)
+{
+    int level = BetaLevel();
+    int i, n = 0;
+
+    for (i = 0; i < arrlen(beta_switches); i++)
+    {
+        if (beta_switches[i].level <= level)
+        {
+            list[n++] = R_TextureNumForName(beta_switches[i].name1);
+            list[n++] = R_TextureNumForName(beta_switches[i].name2);
+        }
+    }
+    *count = n / 2;
+    list[n] = -1;
+}
+
+//
+// Animated flats (0x52890, init 0x29f24, update 0x31840).
+//
+// Only the flat named first in each entry (the last frame, e.g. NUKAGE3) is
+// translated; sectors using any other frame of the cycle stay still.
+//
+
+typedef struct
+{
+    const char *last, *first;
+    int numpics, speed;
+} betaflatanim_t;
+
+static const betaflatanim_t beta_flatanims[] =
+{
+    {"NUKAGE3", "NUKAGE1", 3, 8},
+    {"FWATER4", "FWATER1", 4, 8},
+    {"SWATER4", "SWATER1", 4, 8},
+    {"LAVA4",   "LAVA1",   4, 8},
+    {"BLOOD3",  "BLOOD1",  3, 8},
+};
+
+typedef struct
+{
+    int pic, base, numpics, speed;
+} betaflat_t;
+
+static betaflat_t beta_flats[arrlen(beta_flatanims)];
+static int num_beta_flats;
+
+void P_BetaInitPicAnims(void)
+{
+    int i;
+
+    num_beta_flats = 0;
+    for (i = 0; i < arrlen(beta_flatanims); i++)
+    {
+        if (W_CheckNumForName(beta_flatanims[i].last) < 0)
+        {
+            continue;
+        }
+        beta_flats[num_beta_flats].pic = R_FlatNumForName(beta_flatanims[i].last);
+        beta_flats[num_beta_flats].base = R_FlatNumForName(beta_flatanims[i].first);
+        beta_flats[num_beta_flats].numpics = beta_flatanims[i].numpics;
+        beta_flats[num_beta_flats].speed = beta_flatanims[i].speed;
+        num_beta_flats++;
+    }
+}
+
+//
+// Animated wall textures (0x52a0c, set up per level in 0x31c18).
+//
+// The beta collects the lines whose front side has a middle texture inside
+// the cycle and rewrites those middle textures each tic; every such line
+// shows the same frame.
+//
+
+typedef struct
+{
+    const char *last, *first;
+    int speed, level;
+} betatexanim_t;
+
+static const betatexanim_t beta_texanims[] =
+{
+    {"BLODGR4",  "BLODGR1",  8, 1},
+    {"SLADRIP3", "SLADRIP1", 8, 1},
+    {"BLODRIP4", "BLODRIP1", 8, 2},
+    {"FIREWALL", "FIREWALA", 8, 2},
+    {"GSTFONT3", "GSTFONT1", 8, 2},
+    {"FIRELAV3", "FIRELAVA", 8, 2},
+    {"FIREMAG3", "FIREMAG1", 8, 2},
+    {"FIREBLU2", "FIREBLU1", 8, 2},
+    {"ROCKRED3", "ROCKRED1", 8, 2},
+};
+
+#define BETA_MAXANIMLINES 32   // 0x8a-byte records: header + 32 line pointers
+
+typedef struct
+{
+    int first, numpics, speed;
+    int numlines;
+    line_t *lines[BETA_MAXANIMLINES];
+} betawall_t;
+
+static betawall_t beta_walls[arrlen(beta_texanims)];
+static int num_beta_walls;
+
+void P_BetaSpawnTextureAnims(void)
+{
+    int level = BetaLevel();
+    int i, j;
+
+    num_beta_walls = 0;
+    for (i = 0; i < arrlen(beta_texanims); i++)
+    {
+        betawall_t *w = &beta_walls[num_beta_walls];
+        int first, last;
+
+        if (beta_texanims[i].level > level)
+        {
+            continue;
+        }
+        first = R_TextureNumForName(beta_texanims[i].first);
+        last = R_TextureNumForName(beta_texanims[i].last);
+        w->numlines = 0;
+        for (j = 0; j < numlines; j++)
+        {
+            int mid = sides[lines[j].sidenum[0]].midtexture;
+
+            if (mid >= first && mid <= last)
+            {
+                // The beta has no bound check here; more than 32 lines
+                // would overwrite the next record.
+                if (w->numlines < BETA_MAXANIMLINES)
+                {
+                    w->lines[w->numlines] = &lines[j];
+                }
+                w->numlines++;
+            }
+        }
+        if (w->numlines > BETA_MAXANIMLINES)
+        {
+            w->numlines = BETA_MAXANIMLINES;
+        }
+        if (w->numlines != 0)
+        {
+            w->first = first;
+            w->numpics = last - first + 1;
+            w->speed = beta_texanims[i].speed;
+            num_beta_walls++;
+        }
+    }
+}
+
+void P_BetaUpdateAnims(void)
+{
+    int i, j;
+
+    for (i = 0; i < num_beta_flats; i++)
+    {
+        betaflat_t *f = &beta_flats[i];
+
+        flattranslation[f->pic] = f->base + (leveltime / f->speed) % f->numpics;
+    }
+    for (i = 0; i < num_beta_walls; i++)
+    {
+        betawall_t *w = &beta_walls[i];
+        short pic = (short) (w->first + (leveltime / w->speed) % w->numpics);
+
+        for (j = 0; j < w->numlines; j++)
+        {
+            sides[w->lines[j]->sidenum[0]].midtexture = pic;
+        }
+    }
+}

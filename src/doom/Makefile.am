@@ -62,6 +62,7 @@ p_extsaveg.c       p_extsaveg.h \
 p_setup.c          p_setup.h    \
 p_extnodes.c       p_extnodes.h \
 p_sight.c                       \
+p_beta.c           p_beta.h     \
 p_spec.c           p_spec.h     \
 p_switch.c                      \
 p_telept.c                      \

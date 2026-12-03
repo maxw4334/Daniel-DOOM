@@ -26,6 +26,7 @@
 #include "i_swap.h" // [crispy] SHORT()
 #include "w_wad.h" // [crispy] W_CheckNumForName()
 #include "z_zone.h" // [crispy] PU_STATIC
+#include "p_beta.h"
 
 #include "g_game.h"
 
@@ -109,6 +110,15 @@ int		maxbuttons; // [crispy] remove MAXBUTTONS limit
 void P_InitSwitchList(void)
 {
     int i, slindex, episode;
+
+    if (gamebeta)
+    {
+        // [Daniel DOOM] the press release beta's own switch list
+        maxswitches = 2 * MAXSWITCHES + 1;
+        switchlist = I_Realloc(switchlist, maxswitches * sizeof(*switchlist));
+        P_BetaInitSwitchList(switchlist, &numswitches);
+        return;
+    }
 
     // [crispy] add support for SWITCHES lumps
     switchlist_t *alphSwitchList;
