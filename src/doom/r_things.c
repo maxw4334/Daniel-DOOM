@@ -512,6 +512,13 @@ void R_ProjectSprite (mobj_t* thing)
         // first frame.
         sprframe = &sprdef->spriteframes[0];
     }
+    else if (gamebeta)
+    {
+        // Daniel DOOM: the beta has no sprite at all for some release
+        // things (teleport and respawn fog, plasma and BFG shots, ...).
+        // They still exist and act; they are just not drawn.
+        return;
+    }
     else
     {
         I_Error ("R_ProjectSprite: invalid sprite frame %i : %i ",
@@ -675,6 +682,13 @@ void R_DrawPSprite (pspdef_t* psp)
         // sprites than the release states that animate them; show the
         // first frame.
         sprframe = &sprdef->spriteframes[0];
+    }
+    else if (gamebeta)
+    {
+        // Daniel DOOM: the beta has no sprite at all for some release
+        // things (teleport and respawn fog, plasma and BFG shots, ...).
+        // They still exist and act; they are just not drawn.
+        return;
     }
     else
     {
