@@ -807,8 +807,18 @@ void WI_updateNoState(void) {
 static boolean		snl_pointeron = false;
 
 
+void WI_initNoState(void);
+
 void WI_initShowNextLoc(void)
 {
+    // Daniel DOOM: each press release beta level is in a different
+    // episode, so there is no "entering" map screen to show.
+    if (gamebeta)
+    {
+        WI_initNoState();
+        return;
+    }
+
     // [crispy] display tally screen after ExM8
     if ((gamemode != commercial && gamemap == 8) || (gameversion == exe_chex && gamemap == 5))
     {

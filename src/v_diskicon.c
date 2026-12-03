@@ -102,6 +102,12 @@ void V_EnableLoadingDisk(const char *lump_name, int xoffs, int yoffs)
     loading_disk_xoffs = xoffs;
     loading_disk_yoffs = yoffs;
 
+    // Daniel DOOM: the press release beta has no disk icon lump.
+    if (W_CheckNumForName(lump_name) < 0)
+    {
+        return;
+    }
+
     if (saved_background != NULL)
     {
         Z_Free(saved_background);

@@ -34,6 +34,7 @@
 #include "am_map.h"
 
 #include "p_local.h"
+#include "p_beta.h"
 
 #include "s_sound.h"
 
@@ -404,6 +405,11 @@ P_TouchSpecialThing
 	
 	// bonus items
       case SPR_BON1:
+        if (gamebeta)
+        {
+            P_BetaGiveBonusItem(player, BETAMSG_DAGGER);
+            break;
+        }
 	player->health++;		// can go over 100%
 	if (player->health > deh_max_health)
 	    player->health = deh_max_health;
@@ -412,6 +418,11 @@ P_TouchSpecialThing
 	break;
 	
       case SPR_BON2:
+        if (gamebeta)
+        {
+            P_BetaGiveBonusItem(player, BETAMSG_SKULLCHEST);
+            break;
+        }
 	player->armorpoints++;		// can go over 100%
 	if (player->armorpoints > deh_max_armor)
 	    player->armorpoints = deh_max_armor;
@@ -701,10 +712,20 @@ P_TouchSpecialThing
 		
 	// [NS] Beta pickups.
       case SPR_BON3:
+        if (gamebeta)
+        {
+            P_BetaGiveBonusItem(player, BETAMSG_SCEPTRE);
+            break;
+        }
 	player->message = DEH_String(BETA_BONUS3);
 	break;
 
       case SPR_BON4:
+        if (gamebeta)
+        {
+            P_BetaGiveBonusItem(player, BETAMSG_BIBLE);
+            break;
+        }
 	player->message = DEH_String(BETA_BONUS4);
 	break;
 

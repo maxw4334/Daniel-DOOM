@@ -77,6 +77,7 @@
 
 #include "g_game.h"
 #include "v_trans.h" // [crispy] colored "always run" message
+#include "p_beta.h"
 
 #include "deh_main.h" // [crispy] for demo footer
 #include "memio.h"
@@ -1718,10 +1719,15 @@ void G_PlayerReborn (int player)
     int		frags[MAXPLAYERS]; 
     int		killcount;
     int		itemcount;
+    int		betaitems, betalives, betascore, betanextlife;
     int		secretcount; 
 	 
     memcpy (frags,players[player].frags,sizeof(frags)); 
     killcount = players[player].killcount; 
+    betaitems = players[player].betaitems;
+    betalives = players[player].betalives;
+    betascore = players[player].betascore;
+    betanextlife = players[player].betanextlife;
     itemcount = players[player].itemcount; 
     secretcount = players[player].secretcount; 
 	 
@@ -1731,6 +1737,10 @@ void G_PlayerReborn (int player)
     memcpy (players[player].frags, frags, sizeof(players[player].frags)); 
     players[player].killcount = killcount; 
     players[player].itemcount = itemcount; 
+    players[player].betaitems = betaitems;
+    players[player].betalives = betalives;
+    players[player].betascore = betascore;
+    players[player].betanextlife = betanextlife;
     players[player].secretcount = secretcount; 
  
     p->usedown = p->attackdown = true;	// don't do anything immediately 
@@ -2134,6 +2144,13 @@ void G_DoCompleted (void)
 	 
     if (automapactive) 
 	AM_Stop (); 
+
+    // Daniel DOOM: the press release beta's last map ends the game.
+    if (gamebeta && gameepisode >= 3)
+    {
+        gameaction = ga_victory;
+        return;
+    }
 	
     if (gamemode != commercial)
     {
@@ -2282,6 +2299,12 @@ void G_DoCompleted (void)
 	    wminfo.next = 1; // [crispy] returning from secret level E1M10 "Sewers"
 	else 
 	    wminfo.next = gamemap;          // go to next level 
+    }
+
+    if (gamebeta)
+    {
+        // The next episode's only map.
+        wminfo.next = P_BetaEpisodeMap(gameepisode + 1) - 1;
     }
 		 
     wminfo.maxkills = totalkills; 
@@ -2453,6 +2476,10 @@ void G_WorldDone (void)
 void G_DoWorldDone (void) 
 {        
     gamestate = GS_LEVEL; 
+    if (gamebeta)
+    {
+        gameepisode++;
+    }
     gamemap = wminfo.next+1; 
     G_DoLoadLevel (); 
     gameaction = ga_nothing; 
@@ -2846,6 +2873,11 @@ G_InitNew
     }
   }
 
+    if (gamebeta)
+    {
+        map = P_BetaStartMap(episode, map);
+    }
+
     M_ClearRandom ();
 
     // [crispy] Spider Mastermind gets increased health in Sigil II. Normally
@@ -2887,7 +2919,16 @@ G_InitNew
 
     // force players to be initialized upon first level load
     for (i=0 ; i<MAXPLAYERS ; i++)
+    {
 	players[i].playerstate = PST_REBORN;
+
+        // Press release beta: a new game starts with three lives and the
+        // first extra life at 20000 points (player setup in NEWDOOM.EXE).
+        players[i].betaitems = 0;
+        players[i].betalives = 3;
+        players[i].betascore = 0;
+        players[i].betanextlife = 20000;
+    }
 
     usergame = true;                // will be set false if a demo
     paused = false;

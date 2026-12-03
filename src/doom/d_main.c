@@ -21,6 +21,7 @@
 
 
 #include <ctype.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -164,6 +165,9 @@ void D_ProcessEvents (void)
 // wipegamestate can be set to -1 to force a wipe on the next draw
 gamestate_t     wipegamestate = GS_DEMOSCREEN;
 
+static boolean beta_title_palette;
+static void UpdateBetaTitlePalette(void);
+
 boolean D_Display (void)
 {
     static  boolean		viewactivestate = false;
@@ -265,10 +269,19 @@ boolean D_Display (void)
     
     // clean up border stuff
     if (gamestate != oldgamestate && gamestate != GS_LEVEL)
+    {
 #ifndef CRISPY_TRUECOLOR
 	I_SetPalette (W_CacheLumpName (DEH_String("PLAYPAL"),PU_CACHE));
 #else
 	I_SetPalette (0);
+#endif
+        beta_title_palette = false;
+    }
+#ifndef CRISPY_TRUECOLOR
+    if (gamebeta)
+    {
+        UpdateBetaTitlePalette();
+    }
 #endif
 
     // see if the border needs to be initially drawn
@@ -654,8 +667,111 @@ void D_PageTicker (void)
 //
 // D_PageDrawer
 //
+//
+// The press release beta's title screen ("DOOM Alpha") is not a patch: it is
+// a 4-byte header (80, 200) followed by a 320x200 Mode X image stored one
+// plane after another, shown with its own palette TITLEPAL.  While the menu
+// is open over it, a copy mapped to the nearest PLAYPAL colours is shown
+// instead, so the menu keeps its usual colours.
+//
+
+static pixel_t *beta_title_raw, *beta_title_mapped;
+
+static boolean LoadBetaTitleScreen(void)
+{
+    const byte *raw, *titlepal, *playpal;
+    byte map[256];
+    int i, j, lump;
+
+    if (beta_title_raw != NULL)
+    {
+        return true;
+    }
+
+    lump = W_CheckNumForName("TITLEPIC");
+    if (lump < 0 || W_LumpLength(lump) != 4 + 320 * 200
+     || W_CheckNumForName("TITLEPAL") < 0)
+    {
+        return false;
+    }
+
+    raw = W_CacheLumpNum(lump, PU_STATIC);
+    titlepal = W_CacheLumpName("TITLEPAL", PU_STATIC);
+    playpal = W_CacheLumpName("PLAYPAL", PU_STATIC);
+
+    for (i = 0; i < 256; i++)
+    {
+        int best = 0, bestdist = INT_MAX;
+
+        for (j = 0; j < 256; j++)
+        {
+            int dr = titlepal[i * 3] - playpal[j * 3];
+            int dg = titlepal[i * 3 + 1] - playpal[j * 3 + 1];
+            int db = titlepal[i * 3 + 2] - playpal[j * 3 + 2];
+            int dist = dr * dr * 3 + dg * dg * 4 + db * db * 2;
+
+            if (dist < bestdist)
+            {
+                best = j;
+                bestdist = dist;
+            }
+        }
+        map[i] = best;
+    }
+
+    beta_title_raw = Z_Malloc(320 * 200 * sizeof(pixel_t), PU_STATIC, NULL);
+    beta_title_mapped = Z_Malloc(320 * 200 * sizeof(pixel_t), PU_STATIC, NULL);
+    for (i = 0; i < 320 * 200; i++)
+    {
+        byte c = raw[4 + (i & 3) * 16000 + (i >> 2)];
+
+        beta_title_raw[i] = c;
+        beta_title_mapped[i] = map[c];
+    }
+
+    W_ReleaseLumpNum(lump);
+    W_ReleaseLumpName("TITLEPAL");
+    W_ReleaseLumpName("PLAYPAL");
+    return true;
+}
+
+static boolean ShowingBetaTitle(void)
+{
+    return gamebeta && gamestate == GS_DEMOSCREEN
+        && !strcasecmp(pagename, "TITLEPIC") && LoadBetaTitleScreen();
+}
+
+// Called each frame after the screen is drawn: switch between TITLEPAL and
+// PLAYPAL as the beta title screen comes and goes or the menu opens.
+
+static void UpdateBetaTitlePalette(void)
+{
+    boolean want = ShowingBetaTitle() && !menuactive;
+
+    if (want != beta_title_palette)
+    {
+        I_SetPalette(W_CacheLumpName(want ? "TITLEPAL" : DEH_String("PLAYPAL"),
+                                     PU_CACHE));
+        beta_title_palette = want;
+    }
+}
+
 void D_PageDrawer (void)
 {
+    if (ShowingBetaTitle())
+    {
+        // Daniel DOOM: the beta title is a raw 320x200 picture with its
+        // own palette; scale it and black out any widescreen pillars.
+        if (WIDESCREENDELTA)
+        {
+            memset(I_VideoBuffer, 0,
+                   SCREENWIDTH * SCREENHEIGHT * sizeof(*I_VideoBuffer));
+        }
+        V_DrawScaledBlock(0, 0, 320, 200,
+                          menuactive ? beta_title_mapped : beta_title_raw);
+        return;
+    }
+
     V_DrawPatchFullScreen (W_CacheLumpName(pagename, PU_CACHE), crispy->fliplevels);
 }
 
@@ -702,6 +818,12 @@ void D_DoAdvanceDemo (void)
       demosequence = (demosequence+1)%7;
     else
       demosequence = (demosequence+1)%6;
+
+    // Daniel DOOM: DOOMPRES.WAD has no demos; cycle through the pages only.
+    if (gamebeta && (demosequence & 1))
+    {
+        demosequence = (demosequence+1)%6;
+    }
     
     switch (demosequence)
     {
@@ -741,6 +863,8 @@ void D_DoAdvanceDemo (void)
 	    pagetic = 200;
 
 	    if (gameversion >= exe_ultimate)
+	      pagename = DEH_String("CREDIT");
+	    else if (gamebeta && W_CheckNumForName("HELP2") < 0)
 	      pagename = DEH_String("CREDIT");
 	    else
 	      pagename = DEH_String("HELP2");
@@ -1489,6 +1613,125 @@ static void G_CheckDemoStatusAtExit (void)
 static const char *const loadparms[] = {"-file", "-merge", NULL};
 
 //
+// Sound and missing screens for the press release beta.
+//
+// DOOMPRES.WAD has no sound effects or music at all; the beta only ever
+// played three status-bar sounds whose lumps were never shipped.  Daniel
+// DOOM borrows the audio lumps (sound effects, music, instrument banks) of a
+// release IWAD the player owns, so the beta gets the full release sound set.
+//
+// The beta also lacks most of the screens a full game needs (menu titles,
+// the view border, intermission maps, help and title screens, the loading
+// disk).  Those are borrowed too, but only where DOOMPRES.WAD has no lump of
+// that name; its maps, textures, flats, sprites and status bar stay its own.
+//
+
+static lumpindex_t beta_numlumps;
+
+static boolean IsAudioLump(const char *name)
+{
+    return !strncasecmp(name, "DS", 2) || !strncasecmp(name, "DP", 2)
+        || !strncasecmp(name, "D_", 2) || !strcasecmp(name, "GENMIDI")
+        || !strncasecmp(name, "DMXGUS", 6);
+}
+
+static boolean BetaHasLump(const char *name)
+{
+    lumpindex_t i;
+
+    for (i = 0; i < beta_numlumps; i++)
+    {
+        if (!strncasecmp(lumpinfo[i]->name, name, 8))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static boolean IsBorrowedLump(const char *name)
+{
+    static const char *screens[] =
+    {
+        "M_", "BRDR", "FLOOR7_2", "GRNROCK", "TITLEPIC", "HELP", "CREDIT",
+        "INTERPIC", "WI", "VICTORY", "ENDPIC", "PFUB", "END", "STDISK",
+        "STCDROM", "STPB", "STCFN", "MFLR8_4",
+    };
+    int i;
+
+    if (IsAudioLump(name))
+    {
+        return true;
+    }
+    if (!strcasecmp(name, "ENDOOM") || BetaHasLump(name))
+    {
+        return false;
+    }
+    for (i = 0; i < arrlen(screens); i++)
+    {
+        if (!strncasecmp(name, screens[i], strlen(screens[i])))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void D_AddBetaSoundSource(const char *iwadfile)
+{
+    static const char *candidates[] =
+    {
+        "doom.wad", "doomu.wad", "doom1.wad", "doom2.wad",
+        "tnt.wad", "plutonia.wad", "freedoom1.wad", "freedoom2.wad",
+    };
+    char *dir, *found = NULL;
+    int i, p;
+
+    //!
+    // @arg <file>
+    // @category mod
+    //
+    // Press release beta: take sounds and music from this WAD instead of
+    // searching for a release IWAD.
+    //
+    p = M_CheckParmWithArgs("-betasounds", 1);
+    if (p)
+    {
+        found = D_TryFindWADByName(myargv[p + 1]);
+    }
+
+    // Prefer a WAD next to DOOMPRES.WAD, then the usual IWAD locations.
+    dir = M_DirName(iwadfile);
+    for (i = 0; found == NULL && i < arrlen(candidates); i++)
+    {
+        char *path = M_StringJoin(dir, DIR_SEPARATOR_S, candidates[i], NULL);
+
+        found = M_FileCaseExists(path);
+        if (found == NULL)
+        {
+            free(path);
+        }
+    }
+    free(dir);
+    for (i = 0; found == NULL && i < arrlen(candidates); i++)
+    {
+        found = D_FindWADByName(candidates[i]);
+    }
+
+    if (found == NULL)
+    {
+        printf(" Press release beta: no release IWAD found for sound "
+               "(put DOOM.WAD or DOOM2.WAD next to DOOMPRES.WAD).\n");
+        snd_noaudiodata = true;
+        return;
+    }
+    printf(" Press release beta: sounds, music and missing screens from %s\n",
+           found);
+    beta_numlumps = numlumps;
+    W_AddFileFiltered(found, IsBorrowedLump);
+}
+
+//
 // D_DoomMain
 //
 void D_DoomMain (void)
@@ -1731,6 +1974,9 @@ void D_DoomMain (void)
         char *dir = M_DirName(iwadfile);
         int k;
 
+        // The beta's pictures use 16-bit column offsets.
+        W_ConvertBetaPatches(lumpinfo[numlumps - 1]->wad_file);
+
         for (k = 0; k < arrlen(beta_lumps); k++)
         {
             char *path = M_StringJoin(dir, DIR_SEPARATOR_S, beta_lumps[k], NULL);
@@ -1743,6 +1989,8 @@ void D_DoomMain (void)
             free(path);
         }
         free(dir);
+
+        D_AddBetaSoundSource(iwadfile);
     }
 
     // Now that we've loaded the IWAD, we can figure out what gamemission

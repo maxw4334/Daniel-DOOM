@@ -21,6 +21,7 @@
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "z_zone.h"
 
@@ -1121,6 +1122,8 @@ static void P_RemoveSlimeTrails(void)
     }
 }
 
+static boolean betamaplayout;
+
 static void P_LoadReject(int lumpnum)
 {
     int minlength;
@@ -1313,7 +1316,13 @@ P_SetupLevel
     crispy_mapformat = P_CheckMapFormat(lumpnum);
 
     // note: most of this ordering is important	
-    crispy_validblockmap = P_LoadBlockMap (lumpnum+ML_BLOCKMAP); // [crispy] (re-)create BLOCKMAP if necessary
+    // Daniel DOOM: press release beta maps have no REJECT lump; BLOCKMAP
+    // follows SECTORS directly.
+    betamaplayout = gamebeta
+                 && !strncasecmp(lumpinfo[lumpnum + ML_REJECT]->name,
+                                 "BLOCKMAP", 8);
+
+    crispy_validblockmap = P_LoadBlockMap (lumpnum + (betamaplayout ? ML_REJECT : ML_BLOCKMAP)); // [crispy] (re-)create BLOCKMAP if necessary
     P_LoadVertexes (lumpnum+ML_VERTEXES);
     P_LoadSectors (lumpnum+ML_SECTORS);
     P_LoadSideDefs (lumpnum+ML_SIDEDEFS);
@@ -1351,7 +1360,18 @@ P_SetupLevel
     }
 
     P_GroupLines ();
-    P_LoadReject (lumpnum+ML_REJECT);
+    if (betamaplayout)
+    {
+        // No reject table: every sector may see every other.
+        int len = (numsectors * numsectors + 7) / 8;
+
+        rejectmatrix = Z_Malloc(len, PU_LEVEL, &rejectmatrix);
+        memset(rejectmatrix, 0, len);
+    }
+    else
+    {
+        P_LoadReject (lumpnum+ML_REJECT);
+    }
 
     // [crispy] remove slime trails
     P_RemoveSlimeTrails();

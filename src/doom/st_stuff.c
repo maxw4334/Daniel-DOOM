@@ -303,7 +303,12 @@ static st_percent_t	w_armor;
 static st_number_t	w_ammo[4];
 
 // max ammo widgets
-static st_number_t	w_maxammo[4]; 
+static st_number_t	w_maxammo[4];
+
+// Press release beta: item count next to the face and the alpha-era lives
+// counter (always 3; the beta never changes it).  (widgets at 0x3d678)
+static st_number_t	w_betaitems;
+static st_number_t	w_betalives; 
 
 
 
@@ -447,11 +452,11 @@ void ST_refreshBackground(boolean force)
 	    V_DrawPatch(ST_ARMSBGX, 0, sbarr);
 
 	// [crispy] back up arms widget background
-	if (!deathmatch)
+	if (!deathmatch && !gamebeta)
 	    V_DrawPatch(ST_ARMSBGX, 0, armsbg);
 
 	// [crispy] killough 3/7/98: make face background change with displayplayer
-	if (netgame)
+	if (netgame && !gamebeta)
 	    V_DrawPatch(ST_FX, 0, faceback[displayplayer]);
 
         V_RestoreBuffer();
@@ -1528,7 +1533,7 @@ void ST_updateWidgets(void)
     {
 	keyboxes[i] = plyr->cards[i] ? i : -1;
 
-	if (plyr->cards[i+3])
+	if (plyr->cards[i+3] && !gamebeta)
 	    keyboxes[i] = (keyboxes[i] == -1) ? i+3 : i+6; // [crispy] support combined card and skull keys
 
 	// [crispy] blinking key or skull in the status bar
@@ -1901,6 +1906,13 @@ void ST_drawWidgets(boolean refresh)
     STlib_updatePercent(&w_armor, refresh);
     dp_translation = NULL;
 
+    if (gamebeta)
+    {
+        STlib_updateNum(&w_betaitems, refresh);
+        STlib_updateNum(&w_betalives, refresh);
+    }
+    else
+    {
     STlib_updateBinIcon(&w_armsbg, refresh);
 
     // [crispy] show SSG availability in the Shotgun slot of the arms widget
@@ -1908,6 +1920,7 @@ void ST_drawWidgets(boolean refresh)
 
     for (i=0;i<6;i++)
 	STlib_updateMultIcon(&w_arms[i], refresh);
+    }
 
     // [crispy] draw the actual face widget background
     if (st_crispyhud && (screenblocks % 3 == 0))
@@ -2018,6 +2031,9 @@ static void ST_loadUnloadGraphics(load_callback_t callback)
         callback(namebuf, &keys[i]);
     }
 
+    // The press release beta has no arms panel and no face backgrounds.
+    if (!gamebeta)
+    {
     // arms background
     callback(DEH_String("STARMS"), &armsbg);
 
@@ -2040,6 +2056,7 @@ static void ST_loadUnloadGraphics(load_callback_t callback)
     {
     DEH_snprintf(namebuf, 9, "STFB%d", i);
     callback(namebuf, &faceback[i]);
+    }
     }
 
     // status bar background bits
@@ -2266,6 +2283,23 @@ void ST_createWidgets(void)
 		       keys,
 		       &keyboxes[2],
 		       &st_statusbaron);
+
+    if (gamebeta)
+    {
+        // Layout of the press release beta (0x3d678).
+        w_ready.x = 46;
+        w_faces.x = 142;
+        w_armor.n.x = 220;
+        for (i = 0; i < 3; i++)
+        {
+            w_keyboxes[i].x = 238;
+            w_keyboxes[i].y = 172 + i * 10;
+        }
+        STlib_initNum(&w_betaitems, 141, 171, tallnum, &plyr->betaitems,
+                      &st_statusbaron, 2);
+        STlib_initNum(&w_betalives, 177, 192, shortnum, &plyr->betalives,
+                      &st_statusbaron, 2);
+    }
 
     // ammo count (all four kinds)
     STlib_initNum(&w_ammo[0],

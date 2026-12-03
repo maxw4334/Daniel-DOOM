@@ -3352,7 +3352,11 @@ void M_Init (void)
         ReadDef2.y -= 10;
     }
 
-    if (gamemode == commercial)
+    // Daniel DOOM: a press release beta that borrowed its screens from a
+    // Doom II IWAD has HELP but no HELP1; show it the Doom II way.
+    if (gamemode == commercial
+     || (gamebeta && W_CheckNumForName("HELP1") < 0
+                  && W_CheckNumForName("HELP") >= 0))
     {
         MainMenu[readthis] = MainMenu[quitdoom];
         MainDef.numitems--;

@@ -133,6 +133,13 @@ typedef struct player_s
     int			itemcount;
     int			secretcount;
 
+    // Press release beta: bonus items collected (the status bar's ITEM
+    // count), lives, score and the score that earns the next life.
+    int			betaitems;
+    int			betalives;
+    int			betascore;
+    int			betanextlife;
+
     // Hint messages.
     const char		*message;
     

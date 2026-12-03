@@ -257,6 +257,41 @@ int W_NumLumps (void)
 
 
 //
+// W_AddFileFiltered
+// Adds a WAD but keeps only the lumps for which keep() returns true; the
+// others are hidden (their names cleared) so they can never be found.
+// Used to borrow sounds and music from a release IWAD for the press
+// release beta without letting its maps or graphics replace the beta's.
+//
+
+wad_file_t *W_AddFileFiltered(const char *filename,
+                              boolean (*keep)(const char *lumpname))
+{
+    lumpindex_t first = numlumps, i;
+    wad_file_t *result = W_AddFile(filename);
+
+    if (result != NULL)
+    {
+        for (i = first; i < numlumps; ++i)
+        {
+            char name[9];
+
+            M_StringCopy(name, lumpinfo[i]->name, sizeof(name));
+            if (!keep(name))
+            {
+                memset(lumpinfo[i]->name, 0, sizeof(lumpinfo[i]->name));
+            }
+        }
+        if (lumphash != NULL)
+        {
+            Z_Free(lumphash);
+            lumphash = NULL;
+        }
+    }
+    return result;
+}
+
+//
 // W_CheckNumForName
 // Returns -1 if name not found.
 //
@@ -356,6 +391,196 @@ int W_LumpLength(lumpindex_t lump)
 
 
 //
+// Press release beta patches.
+//
+// Every picture in DOOMPRES.WAD (sprites, wall patches, status bar and menu
+// graphics) is an earlier patch layout: the column offset table holds 16-bit
+// entries, and each post is just topdelta, length and the pixels, without
+// the two padding bytes around the pixels that the released game has.  Such
+// lumps are found when the WAD is added and rebuilt in the release layout
+// whenever they are read, so the rest of the engine only ever sees release
+// patches.
+//
+
+static boolean IsBetaPatch(const byte *data, int size)
+{
+    int width, height, i;
+
+    if (size < 8)
+    {
+        return false;
+    }
+    width = (short) (data[0] | (data[1] << 8));
+    height = (short) (data[2] | (data[3] << 8));
+    if (width <= 0 || width > 1024 || height <= 0 || height > 1024
+     || size < 8 + 2 * width)
+    {
+        return false;
+    }
+    for (i = 0; i < width; i++)
+    {
+        int ofs = data[8 + 2 * i] | (data[9 + 2 * i] << 8);
+
+        if (i == 0 && ofs != 8 + 2 * width)
+        {
+            return false;
+        }
+        if (ofs < 8 + 2 * width || ofs >= size)
+        {
+            return false;
+        }
+        // Walk the posts of the column; they must end inside the lump.
+        while (data[ofs] != 0xff)
+        {
+            if (ofs + 1 >= size)
+            {
+                return false;
+            }
+            ofs += data[ofs + 1] + 2;
+            if (ofs >= size)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Rebuild a beta patch in the release layout.  With dest == NULL only the
+// size of the result is computed.
+
+static int WidenBetaPatch(const byte *src, byte *dest)
+{
+    int width = (short) (src[0] | (src[1] << 8));
+    int out = 8 + 4 * width;
+    int i;
+
+    if (dest != NULL)
+    {
+        memcpy(dest, src, 8);
+    }
+    for (i = 0; i < width; i++)
+    {
+        int ofs = src[8 + 2 * i] | (src[9 + 2 * i] << 8);
+
+        if (dest != NULL)
+        {
+            dest[8 + 4 * i] = out & 0xff;
+            dest[9 + 4 * i] = (out >> 8) & 0xff;
+            dest[10 + 4 * i] = (out >> 16) & 0xff;
+            dest[11 + 4 * i] = (out >> 24) & 0xff;
+        }
+        while (src[ofs] != 0xff)
+        {
+            int len = src[ofs + 1];
+
+            if (dest != NULL)
+            {
+                dest[out] = src[ofs];
+                dest[out + 1] = len;
+                // Pad bytes repeat the edge pixels, as in the release WADs.
+                dest[out + 2] = len > 0 ? src[ofs + 2] : 0;
+                memcpy(dest + out + 3, src + ofs + 2, len);
+                dest[out + 3 + len] = len > 0 ? src[ofs + 1 + len] : 0;
+            }
+            out += len + 4;
+            ofs += len + 2;
+        }
+        if (dest != NULL)
+        {
+            dest[out] = 0xff;
+        }
+        out++;
+    }
+    return out;
+}
+
+static void ReadBetaPatch(lumpinfo_t *l, void *dest)
+{
+    byte *raw = Z_Malloc(l->patch16_size, PU_STATIC, NULL);
+    int c;
+
+    V_BeginRead(l->patch16_size);
+    c = W_Read(l->wad_file, l->position, raw, l->patch16_size);
+    if (c < l->patch16_size)
+    {
+        I_Error("W_ReadLump: only read %i of %i on lump %.8s",
+                c, l->patch16_size, l->name);
+    }
+    WidenBetaPatch(raw, dest);
+    Z_Free(raw);
+}
+
+static boolean IsNonPictureLump(const char *name)
+{
+    static const char *names[] =
+    {
+        "THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS",
+        "NODES", "SECTORS", "REJECT", "BLOCKMAP", "PLAYPAL", "COLORMAP",
+        "ENDOOM", "GENMIDI", "PNAMES", "TEXTURE1", "TEXTURE2", "DMXGUS",
+        "DMXGUSC",
+    };
+    size_t i;
+
+    for (i = 0; i < arrlen(names); i++)
+    {
+        if (!strncasecmp(name, names[i], 8))
+        {
+            return true;
+        }
+    }
+    return !strncasecmp(name, "DEMO", 4) || !strncasecmp(name, "DS", 2)
+        || !strncasecmp(name, "DP", 2) || !strncasecmp(name, "D_", 2);
+}
+
+void W_ConvertBetaPatches(wad_file_t *wad)
+{
+    boolean in_flats = false;
+    unsigned int i;
+    int count = 0;
+
+    for (i = 0; i < numlumps; i++)
+    {
+        lumpinfo_t *l = lumpinfo[i];
+        byte *raw;
+
+        if (l->wad_file != wad)
+        {
+            continue;
+        }
+        if (!strncasecmp(l->name, "F_START", 8)
+         || !strncasecmp(l->name, "FF_START", 8))
+        {
+            in_flats = true;
+            continue;
+        }
+        if (!strncasecmp(l->name, "F_END", 8)
+         || !strncasecmp(l->name, "FF_END", 8))
+        {
+            in_flats = false;
+            continue;
+        }
+        if (in_flats || l->size < 8 || l->patch16_size != 0
+         || IsNonPictureLump(l->name))
+        {
+            continue;
+        }
+
+        raw = Z_Malloc(l->size, PU_STATIC, NULL);
+        if (W_Read(wad, l->position, raw, l->size) == l->size
+         && IsBetaPatch(raw, l->size))
+        {
+            l->patch16_size = l->size;
+            l->size = WidenBetaPatch(raw, NULL);
+            count++;
+        }
+        Z_Free(raw);
+    }
+    printf(" Press release beta: %d pictures converted to the release format\n",
+           count);
+}
+
+//
 // W_ReadLump
 // Loads the lump into the given buffer,
 //  which must be >= W_LumpLength().
@@ -371,6 +596,12 @@ void W_ReadLump(lumpindex_t lump, void *dest)
     }
 
     l = lumpinfo[lump];
+
+    if (l->patch16_size != 0)
+    {
+        ReadBetaPatch(l, dest);
+        return;
+    }
 
     V_BeginRead(l->size);
 
@@ -415,7 +646,7 @@ void *W_CacheLumpNum(lumpindex_t lumpnum, int tag)
     // region.  If the lump is in an ordinary file, we may already
     // have it cached; otherwise, load it into memory.
 
-    if (lump->wad_file->mapped != NULL)
+    if (lump->wad_file->mapped != NULL && lump->patch16_size == 0)
     {
         // Memory mapped file, return from the mmapped region.
 
@@ -471,7 +702,7 @@ void W_ReleaseLumpNum(lumpindex_t lumpnum)
 
     lump = lumpinfo[lumpnum];
 
-    if (lump->wad_file->mapped != NULL)
+    if (lump->wad_file->mapped != NULL && lump->patch16_size == 0)
     {
         // Memory-mapped file, so nothing needs to be done here.
     }
