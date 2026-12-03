@@ -1,0 +1,14 @@
+#!/bin/sh
+# Cross-compile the Windows build: ./build-windows.sh  ->  build-win/src/*.exe
+set -e
+cd "$(dirname "$0")"
+[ -f win-deps/lib/libSDL2.dll.a ] || win-deps/setup.sh
+D=$PWD/win-deps
+cmake -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw64-toolchain.cmake -DCMAKE_BUILD_TYPE=Release \
+  -DENABLE_SDL2_NET=OFF \
+  -DSDL2_INCLUDE_DIR=$D/include/SDL2 -DSDL2_LIBRARY=$D/lib/libSDL2.dll.a -DSDL2_MAIN_LIBRARY=$D/lib/libSDL2main.a \
+  -DSDL2_MIXER_INCLUDE_DIR=$D/include/SDL2 -DSDL2_MIXER_LIBRARY=$D/lib/libSDL2_mixer.dll.a \
+  -DCMAKE_DISABLE_FIND_PACKAGE_FluidSynth=ON -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON \
+  -DCMAKE_DISABLE_FIND_PACKAGE_SampleRate=ON -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
+cmake --build build-win -j8 --target daniel-doom
+cp win-deps/bin/SDL2.dll win-deps/bin/SDL2_mixer.dll build-win/src/

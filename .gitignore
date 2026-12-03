@@ -32,6 +32,7 @@ STRIFE*.pcx
 # CMake-specific ignores
 /.vs
 /build*
+!/build-windows.sh
 /CMakeSettings.json
 /out
 
