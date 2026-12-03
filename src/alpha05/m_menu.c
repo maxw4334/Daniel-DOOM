@@ -16,6 +16,7 @@
 //-----------------------------------------------------------------------------
 
 #include "doomdef.h"
+#include "i_modern.h"
 #include "w_wad.h"
 #include "p_local.h"
 #include "m_menu.h"
@@ -62,6 +63,9 @@ void M_ChangeVolume(int choice);
 
 void M_DrawControls();
 void M_ChangeJoyType(int choice);
+void M_Gamepad(int choice);
+void M_Customize(int choice);
+extern int autorun;
 void M_ChangeSensitivity(int choice);
 
 void M_DrawDisplay(void);
@@ -231,8 +235,8 @@ menuitem_t ControlsMenu[7] =
 	{1, "M_MOUSE", NULL},
 	{1, "M_JOY1", NULL},
 	{1, "M_JOY2", NULL},
-	{1, "M_GAMEPD", NULL},
-	{1, "M_CUSCON", NULL},
+	{1, "M_GAMEPD", &M_Gamepad},     // Daniel DOOM: these two were empty in 1993
+	{1, "M_CUSCON", &M_Customize},
 	{1, "M_JTYPE", &M_ChangeJoyType},
 	{2, "M_MSENS", &M_ChangeSensitivity}
 };
@@ -686,6 +690,231 @@ void M_DrawInput(void)
 ===============================================================================
 */
 
+
+//=============================================
+//
+// Daniel DOOM: CUSTOMIZE CONTROLS and GAMEPAD, the two items of the
+// alpha's Controls menu that 1993 left empty.
+//
+//=============================================
+
+int m_bindwaiting;
+static int bindrow, bindcol;
+static int padrow;
+
+#define BINDROWS        (NUMACTIONS + 3)
+#define BINDROWHEIGHT   10
+#define BINDTOP         24
+#define BINDVISIBLE     13
+static int bindtop;
+
+menu_t CustomDef = { 0, &ControlsDef, NULL, NULL, 0, 0, 0, 0, 0 };
+menu_t PadDef = { 0, &ControlsDef, NULL, NULL, 0, 0, 0, 0, 0 };
+
+static void M_Blink(void)
+{
+	if (--skullAnimCounter <= 0)
+	{
+		whichSkull ^= 1;
+		skullAnimCounter = 20;
+	}
+}
+
+static void M_DrawCustomize(void)
+{
+	int i, y;
+	char buf[40];
+
+	M_CenterStringDirect(8, m_bindwaiting ? "PRESS A KEY OR BUTTON  (ESC CANCELS)" : "CUSTOMIZE CONTROLS");
+	if (bindrow < bindtop)
+		bindtop = bindrow;
+	if (bindrow >= bindtop + BINDVISIBLE)
+		bindtop = bindrow - BINDVISIBLE + 1;
+	if (bindtop > 0)
+		V_DrawStringDirect(16, BINDTOP - 8, "...", hudfont);
+	if (bindtop + BINDVISIBLE < BINDROWS)
+		V_DrawStringDirect(16, BINDTOP + BINDVISIBLE * BINDROWHEIGHT - 3, "...", hudfont);
+	for (i = bindtop; i < BINDROWS && i < bindtop + BINDVISIBLE; i++)
+	{
+		y = BINDTOP + (i - bindtop) * BINDROWHEIGHT;
+		if (i < NUMACTIONS)
+		{
+			V_DrawStringDirect(16, y, (char*)actionnames[i], hudfont);
+			snprintf(buf, sizeof(buf), (i == bindrow && bindcol == 0) ? "[%s]" : "%s", IO_KeyName(bindings[i][0]));
+			if (!(m_bindwaiting && i == bindrow && bindcol == 0 && whichSkull))
+				V_DrawStringDirect(160, y, buf, hudfont);
+			snprintf(buf, sizeof(buf), (i == bindrow && bindcol == 1) ? "[%s]" : "%s", IO_KeyName(bindings[i][1]));
+			if (!(m_bindwaiting && i == bindrow && bindcol == 1 && whichSkull))
+				V_DrawStringDirect(240, y, buf, hudfont);
+		}
+		else if (i == NUMACTIONS)
+		{
+			snprintf(buf, sizeof(buf), "CONTROLS: %s", moderncontrols ? "MODERN" : "1993 ORIGINAL");
+			V_DrawStringDirect(16, y, buf, hudfont);
+		}
+		else if (i == NUMACTIONS + 1)
+		{
+			snprintf(buf, sizeof(buf), "ALWAYS RUN: %s", autorun ? "ON" : "OFF");
+			V_DrawStringDirect(16, y, buf, hudfont);
+		}
+		else
+			V_DrawStringDirect(16, y, "RESET TO DEFAULTS", hudfont);
+		if (i == bindrow)
+			V_DrawStringDirect(6, y, whichSkull ? ">" : "-", hudfont);
+	}
+	M_Blink();
+}
+
+static void M_CustomizeKey(int ch)
+{
+	if (m_bindwaiting)
+	{
+		m_bindwaiting = 0;
+		if (ch != KEY_ESCAPE)
+		{
+			int a, b;
+			// one action per key
+			for (a = 0; a < NUMACTIONS; a++)
+				for (b = 0; b < NUMBINDS; b++)
+					if (bindings[a][b] == ch)
+						bindings[a][b] = 0;
+			bindings[bindrow][bindcol] = ch;
+			IO_ModernSaveConfig();
+		}
+		return;
+	}
+	switch (ch)
+	{
+	case KEY_UPARROW:
+		bindrow = bindrow > 0 ? bindrow - 1 : BINDROWS - 1;
+		break;
+	case KEY_DOWNARROW:
+		bindrow = bindrow < BINDROWS - 1 ? bindrow + 1 : 0;
+		break;
+	case KEY_LEFTARROW:
+	case KEY_RIGHTARROW:
+		if (bindrow < NUMACTIONS)
+			bindcol ^= 1;
+		else if (bindrow == NUMACTIONS)
+			moderncontrols ^= 1;
+		else if (bindrow == NUMACTIONS + 1)
+			autorun ^= 1;
+		IO_ModernSaveConfig();
+		break;
+	case KEY_BACKSPACE:
+	case 0x53:  // delete
+		if (bindrow < NUMACTIONS)
+		{
+			bindings[bindrow][bindcol] = 0;
+			IO_ModernSaveConfig();
+		}
+		break;
+	case KEY_ENTER:
+		if (bindrow < NUMACTIONS)
+			m_bindwaiting = 1;
+		else if (bindrow == NUMACTIONS)
+			moderncontrols ^= 1;
+		else if (bindrow == NUMACTIONS + 1)
+			autorun ^= 1;
+		else
+			IO_DefaultBindings();
+		IO_ModernSaveConfig();
+		break;
+	case KEY_ESCAPE:
+		M_SetupNextMenu(&ControlsDef);
+		itemOn = customize;
+		break;
+	}
+}
+
+void M_Customize(int choice)
+{
+	m_bindwaiting = 0;
+	M_SetupNextMenu(&CustomDef);
+}
+
+#define PADROWS 3
+
+static void M_DrawGamepad(void)
+{
+	char buf[48];
+	int i, y;
+
+	M_CenterStringDirect(8, "GAMEPAD");
+	snprintf(buf, sizeof(buf), "%s", gamepad_present ? gamepad_name : "NO CONTROLLER FOUND");
+	for (i = 0; buf[i]; i++)
+		if (buf[i] >= 'a' && buf[i] <= 'z')
+			buf[i] -= 32;
+	M_CenterStringDirect(24, buf);
+	for (i = 0; i < PADROWS; i++)
+	{
+		y = 44 + i * 12;
+		if (i == 0)
+			snprintf(buf, sizeof(buf), "LOOK SPEED: %d", gamepad_sensitivity + 1);
+		else if (i == 1)
+			snprintf(buf, sizeof(buf), "RUMBLE: %s", gamepad_rumble ? "ON" : "OFF");
+		else
+			snprintf(buf, sizeof(buf), "INVERT TURNING: %s", gamepad_invert ? "ON" : "OFF");
+		V_DrawStringDirect(60, y, buf, hudfont);
+		if (i == padrow)
+			V_DrawStringDirect(46, y, whichSkull ? ">" : "-", hudfont);
+	}
+	{
+		static char* help[][2] =
+		{
+			{ "LEFT STICK", "MOVE, STRAFE" }, { "RIGHT STICK", "TURN" },
+			{ "RT", "FIRE" }, { "A  X  LT", "USE, OPEN" },
+			{ "RB  Y", "NEXT WEAPON" }, { "LB", "PREV WEAPON" },
+			{ "VIEW", "AUTOMAP" }, { "MENU", "MENU" }
+		};
+		for (i = 0; i < 8; i++)
+		{
+			V_DrawStringDirect(40, 84 + i * 10, help[i][0], hudfont);
+			V_DrawStringDirect(170, 84 + i * 10, help[i][1], hudfont);
+		}
+	}
+	M_Blink();
+}
+
+static void M_GamepadKey(int ch)
+{
+	switch (ch)
+	{
+	case KEY_UPARROW:
+		padrow = padrow > 0 ? padrow - 1 : PADROWS - 1;
+		break;
+	case KEY_DOWNARROW:
+		padrow = padrow < PADROWS - 1 ? padrow + 1 : 0;
+		break;
+	case KEY_LEFTARROW:
+	case KEY_RIGHTARROW:
+	case KEY_ENTER:
+		if (padrow == 0)
+		{
+			if (ch == KEY_LEFTARROW)
+				gamepad_sensitivity = gamepad_sensitivity > 0 ? gamepad_sensitivity - 1 : 0;
+			else
+				gamepad_sensitivity = ch == KEY_ENTER ? (gamepad_sensitivity + 1) % 10
+					: gamepad_sensitivity < 9 ? gamepad_sensitivity + 1 : 9;
+		}
+		else if (padrow == 1)
+			gamepad_rumble ^= 1;
+		else
+			gamepad_invert ^= 1;
+		IO_ModernSaveConfig();
+		break;
+	case KEY_ESCAPE:
+		M_SetupNextMenu(&ControlsDef);
+		itemOn = gamepad;
+		break;
+	}
+}
+
+void M_Gamepad(int choice)
+{
+	M_SetupNextMenu(&PadDef);
+}
+
 /*
 =====================
 =
@@ -709,6 +938,18 @@ void M_ControlCallback(int ch)
 	else if (currentMenu == &LevelDef)
 	{
 		M_LevelSelectKey(ch);
+		M_InputKey(&M_ControlCallback);
+		return;
+	}
+	else if (currentMenu == &CustomDef)
+	{
+		M_CustomizeKey(ch);
+		M_InputKey(&M_ControlCallback);
+		return;
+	}
+	else if (currentMenu == &PadDef)
+	{
+		M_GamepadKey(ch);
 		M_InputKey(&M_ControlCallback);
 		return;
 	}
@@ -839,6 +1080,16 @@ void M_DrawSelf(void)
 		M_DrawLevelSelect();
 		return;
 	}
+	if (currentMenu == &CustomDef)
+	{
+		M_DrawCustomize();
+		return;
+	}
+	if (currentMenu == &PadDef)
+	{
+		M_DrawGamepad();
+		return;
+	}
 	if (currentMenu->routine)
 		currentMenu->routine();         // call Draw routine 
 	
@@ -917,7 +1168,8 @@ void M_CheckInput(framecmd_t* cmd)
 				M_StartControlPanel();
 				cmd->keyscan = 0;
 			}
-			if (cmd->keyscan == KEY_A)
+			if (moderncontrols ? (cmd->keyscan == bindings[act_automap][0] || cmd->keyscan == bindings[act_automap][1])
+				: cmd->keyscan == KEY_A)
 			{
 				P_EnterAutoMap();
 				cmd->keyscan = 0;

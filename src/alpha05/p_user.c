@@ -16,6 +16,7 @@
 //-----------------------------------------------------------------------------
 
 #include "doomdef.h"
+#include "i_modern.h"
 #include "w_wad.h"
 #include "g_game.h"
 #include "p_actor.h"
@@ -822,7 +823,15 @@ void P_PlayerGameThink(framecmd_t* cmd)
         }
         player->firedown = (cmd->buttons & BT_ATTACK);
 
-        if ((cmd->buttons & BT_USE) == 0)
+        if (p_ext != NULL)
+        {
+            // Daniel DOOM, modern controls: the two things xmove can mean,
+            // both at once, each done as the original does it
+            player->r->angle = (player->r->angle - p_ext->turn * 2) & ANGLEMASK;
+            if (p_ext->side != 0)
+                P_Thrust(player->r->angle - (NUMANGLES / 4), p_ext->side * 640);
+        }
+        else if ((cmd->buttons & BT_USE) == 0)
         {
             player->r->angle = (player->r->angle - FixedMul(cmd->xmove, FRACUNIT * 2)) & ANGLEMASK;
         }

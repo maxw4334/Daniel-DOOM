@@ -22,6 +22,9 @@
 #include "r_local.h"
 #include "m_menu.h"
 #include "r_interp.h"
+#include "i_modern.h"
+
+int p_inplay;   // Daniel DOOM: P_PlayLoop is running
 
 static void P_DrawBetweenTics(void);
 
@@ -134,7 +137,7 @@ void P_RunThinkers(void)
 
 void P_CheckDebugKeys(void)
 {
-	if (keydown[KEY_M] != 0) 
+	if (keydown[KEY_M] != 0 && (!moderncontrols || keydown[KEY_DEBUG])) // Daniel DOOM: WASD
 	{
 		debugmove = debugmove ^ 1;
 		keydown[KEY_M] = 0;
@@ -143,17 +146,17 @@ void P_CheckDebugKeys(void)
 	{
 		TimeSpin();
 	}
-	if (keydown[KEY_Q] != 0) 
+	if (keydown[KEY_Q] != 0 && (!moderncontrols || keydown[KEY_DEBUG])) // Daniel DOOM: WASD
 	{
 		R_SetDetail(0);
 		keydown[KEY_Q] = 0;
 	}
-	if (keydown[KEY_W] != 0)
+	if (keydown[KEY_W] != 0 && (!moderncontrols || keydown[KEY_DEBUG])) // Daniel DOOM: WASD
 	{
 		R_SetDetail(1);
 		keydown[KEY_W] = 0;
 	}
-	if (keydown[KEY_E] != 0) 
+	if (keydown[KEY_E] != 0 && (!moderncontrols || keydown[KEY_DEBUG])) // Daniel DOOM: WASD
 	{
 		R_SetDetail(2);
 		keydown[KEY_E] = 0;
@@ -221,7 +224,10 @@ void P_ProcessFrames(void)
 				}
 				else 
 				{
+					p_ext = (demo == dm_user && playernum == sd->consoleplayer && moderncontrols)
+						? IO_ExtCmd(processedframe) : NULL;
 					P_PlayerGameThink(&sd->playercmd[playernum * NUMPLAYERFRAMES + f]);
+					p_ext = NULL;
 					if (demo == dm_recording) 
 					{
 						if (demo_p == demoend)
@@ -266,6 +272,7 @@ void P_PlayLoop(void)
 
 	gameaction = ga_playing;
 	R_InterpReset();
+	p_inplay = 1;
 	do
 	{
 		if (uncapped)
@@ -294,6 +301,7 @@ void P_PlayLoop(void)
 			D_Synchronize();
 		}
 	} while ((gameaction == ga_playing) && (demoaction == da_gameloop));
+	p_inplay = 0;
 }
 
 // Daniel DOOM: IO_NewFrame, drawing frames while the next tic is due.

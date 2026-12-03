@@ -11,6 +11,7 @@ set(ALPHA05_SOURCES
     g_world.c
     hmap_c.c
     hmaphc_c.c
+    i_modern.c
     i_sdl.c
     ir_sdl.c
     m_menu.c
@@ -49,3 +50,9 @@ target_compile_options("${PROGRAM_PREFIX}doom-alpha05" PRIVATE
     -fcommon -fno-strict-aliasing -fwrapv -w)
 find_package(OpenGL REQUIRED)
 target_link_libraries("${PROGRAM_PREFIX}doom-alpha05" SDL2::SDL2main SDL2::SDL2 OpenGL::GL m)
+# Daniel DOOM: R_DrawSector keeps per-column clip tables on the stack for
+# every sector it recurses into; at 4K that is ~75 KB a level.  Windows
+# gives a program 1 MB of stack unless told otherwise.
+if(WIN32)
+    target_link_options("${PROGRAM_PREFIX}doom-alpha05" PRIVATE "-Wl,--stack,33554432")
+endif()

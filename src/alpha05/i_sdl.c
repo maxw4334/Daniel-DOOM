@@ -20,6 +20,7 @@
 #include "i_local.h"
 #include "p_local.h"
 #include "sdl_gl.h"
+#include "i_modern.h"
 
 #include <stdarg.h>
 #include <SDL.h>
@@ -136,6 +137,14 @@ void IO_PlayerInput()
 	sd->playercmdframe[sd->consoleplayer] = frame;
 
 	cmd = &sd->playercmd[sd->consoleplayer * NUMPLAYERFRAMES + (frame & PLAYERFRAMEMASK)];
+	if (IO_ModernPlayerInput(cmd, frame, 0))
+	{
+		// Daniel DOOM: modern controls
+		cmd->keyscan = lastpress;
+		lastpress = 0;
+		IO_SendFrame();
+		return;
+	}
 	cmd->keyscan = lastpress;
 	lastpress = 0;
 	cmd->buttons = wp_nochange << BT_WEAPONSHIFT;
@@ -264,6 +273,7 @@ void IO_Quit()
 	IO_Shutdown();
 	S_Shutdown();
 	D_SaveConfig();
+	IO_ModernSaveConfig();
 	exit(0);
 }
 
@@ -392,6 +402,7 @@ void IO_ShutdownTimer()
 
 void IO_StartupMouse()
 {
+	IO_ModernInit();
 	sd->mousepresent = 1;
 	if (D_CheckParm("novert"))
 		novert = 1;
@@ -609,6 +620,7 @@ void IO_DoEvents()
 				IO_Quit();
 				return; //should never get here
 			}
+			break;  // Daniel DOOM: fell through into the key handler
 		}
 		/*case SDL_MOUSEBUTTONDOWN:
 		case SDL_MOUSEBUTTONUP:
@@ -616,7 +628,16 @@ void IO_DoEvents()
 			break;*/
 		case SDL_KEYDOWN:
 		case SDL_KEYUP:
+			if (ev.key.keysym.scancode == SDL_SCANCODE_F11)
+			{
+				if (ev.type == SDL_KEYDOWN && !ev.key.repeat)
+					IO_CycleGamma();
+				break;
+			}
 			IO_KeyHandler(ev.key.keysym.scancode, ev.key.state);
+			break;
+		default:
+			IO_ModernEvent(&ev);
 			break;
 		case SDL_USEREVENT:
 			break;

@@ -393,7 +393,8 @@ void IO_StartupGL(SDL_Window* win)
 		sglUseProgram(highColorProgramName);
 	}
 
-	//SDL_GL_SetSwapInterval(0);
+	// Daniel DOOM: in step with the display unless told otherwise
+	SDL_GL_SetSwapInterval(D_CheckParm("novsync") ? 0 : 1);
 }
 
 // Daniel DOOM: the 3D view just drawn (widths are multiples of 4).
