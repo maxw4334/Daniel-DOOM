@@ -21,6 +21,8 @@
 #include "p_local.h"
 #include "r_data.h"
 #include "sdl_gl.h"
+#include "r_modern.h"
+#include "r_interp.h"
 
 int screenblocks;
 detail_t currentdetail;
@@ -338,6 +340,8 @@ void R_SetViewSize(int blocks, detail_t detail, int redrawall)
 	int oldblocks;
 	int width, height;
 
+	if (modernvideo)
+		detail = dt_high;   // Daniel DOOM: the view has its own resolution
 	olddetail = currentdetail;
 	oldblocks = screenblocks;
 	currentdetail = detail;
@@ -402,6 +406,7 @@ void R_SetViewSize(int blocks, detail_t detail, int redrawall)
 #endif
 	}
 	R_ChangeWindow(width, height, yscale);
+	R_ModernLayout();
 
 	if (olddetail == dt_highcolor && currentdetail != dt_highcolor)
 		IO_ClearHighColor();
@@ -538,6 +543,12 @@ void IO_BlitPlayScreen(void)
 
 	if (novideo)
 		return;
+
+	if (modernvideo)
+	{
+		R_ModernBlitPlayScreen();
+		return;
+	}
 
 	//outp(SC_INDEX, SC_MAPMASK);
 	switch (currentdetail)
@@ -750,6 +761,7 @@ void IO_UpdateScreen(void)
 	
 	updatedone = 0;
 	IO_DrawTics();
+	R_ModernPageDone();
 	//outp(CRTC_INDEX, CRTC_STARTHIGH);
 	//outp(CRTC_INDEX+1, buffercrtc >> 8);
 	IO_SetStartAddress(buffercrtc);
@@ -940,6 +952,9 @@ void R_InitVideoDevice(void)
 
 	for (i = 0; i < SCREENWIDTH; i++)
 		lowcollumntable[i] = screenbuffer + (i >> 1) + (i & 1) * (SCREENBWIDE * SCREENHEIGHT * 2);
+
+	R_ModernInit();
+	R_InterpInit();
 }
 
 extern void R_GenerateTexture(maptexture_t* texture);

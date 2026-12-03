@@ -21,6 +21,9 @@
 #include "p_actor.h"
 #include "r_local.h"
 #include "m_menu.h"
+#include "r_interp.h"
+
+static void P_DrawBetweenTics(void);
 
 int screenfaded;
 int playernum;
@@ -194,6 +197,7 @@ void P_ProcessFrames(void)
 			}
 		}
 		processedframe++;
+		R_InterpSnapshot();
 		f = processedframe & PLAYERFRAMEMASK;
 		M_CheckInput(&sd->playercmd[sd->consoleplayer * NUMPLAYERFRAMES + f]);
 		
@@ -261,9 +265,13 @@ void P_PlayLoop(void)
 		sd->playercmdframe[i] = -1;
 
 	gameaction = ga_playing;
+	R_InterpReset();
 	do
 	{
-		IO_NewFrame();
+		if (uncapped)
+			P_DrawBetweenTics();
+		else
+			IO_NewFrame();
 		P_ProcessFrames();
 		P_CheckDebugKeys();
 		P_SetShiftPalette();
@@ -271,7 +279,10 @@ void P_PlayLoop(void)
 		if (!automapup) 
 		{
 			viewer = playerobjs[viewplayer].r;
-			R_RenderView(viewer->sector, viewer->x, viewer->y, playerobjs[viewplayer].viewz, viewer->angle + viewplayerangle & ANGLEMASK);
+			if (uncapped)
+				R_InterpRenderView();
+			else
+				R_RenderView(viewer->sector, viewer->x, viewer->y, playerobjs[viewplayer].viewz, viewer->angle + viewplayerangle & ANGLEMASK);
 			P_DrawPlayerShapes(viewplayer);
 		}
 		M_DrawSelf();
@@ -283,6 +294,39 @@ void P_PlayLoop(void)
 			D_Synchronize();
 		}
 	} while ((gameaction == ga_playing) && (demoaction == da_gameloop));
+}
+
+// Daniel DOOM: IO_NewFrame, drawing frames while the next tic is due.
+// Only drawing happens here; the menu's blinking skull is put back so it
+// still blinks once per 20 tics.
+static void P_DrawBetweenTics(void)
+{
+	extern int skullAnimCounter, whichSkull;
+	int skull, which;
+	player_t* oldplayer;
+	int oldplayernum;
+
+	if (sd->playercmdframe[sd->consoleplayer] < processedframe)
+		IO_Error("IO_NewFrame: playerframe < processedframe");
+	while (sd->playercmdframe[sd->consoleplayer] == processedframe)
+	{
+		if (!automapup && gameaction == ga_playing)
+		{
+			oldplayer = player;
+			oldplayernum = playernum;
+			skull = skullAnimCounter;
+			which = whichSkull;
+			R_InterpRenderView();
+			P_DrawPlayerShapes(viewplayer);
+			M_DrawSelf();
+			IO_UpdateScreen();
+			skullAnimCounter = skull;
+			whichSkull = which;
+			player = oldplayer;
+			playernum = oldplayernum;
+		}
+		IO_DoEvents();
+	}
 }
 
 void P_Startup()

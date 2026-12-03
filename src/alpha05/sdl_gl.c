@@ -17,6 +17,7 @@
 #include "doomdef.h"
 #include "i_local.h"
 #include "sdl_gl.h"
+#include "r_modern.h"
 
 #include <SDL.h>
 #include <SDL_video.h>
@@ -87,6 +88,55 @@ const char* fragmentSourceHiColor =
 "	color = vec4(texture(srcfb, uv).bgr, 1.0);\n"
 "}\n"
 "\n";
+
+// Daniel DOOM: the 320x200 screen at 4:3 in the middle of the display, the
+// 3D view (its own texture, at the display's resolution) wherever that
+// screen shows modernkey inside the view's area, and beyond the 4:3 part.
+const char* fragmentSourceModern =
+"#version 330 core\n"
+"out vec4 color;\n"
+"uniform sampler1D palette;\n"
+"uniform usampler2D srcfb;\n"
+"uniform usampler2D viewtex;\n"
+"uniform vec4 pageRect;\n"   // the 320x200 screen on the display (x, y, w, h; y down)
+"uniform vec4 viewRect;\n"   // the 3D view on the display
+"uniform vec4 viewArea;\n"   // the view's area in the 320x200 screen
+"uniform vec2 viewSize;\n"   // the 3D view's own size in pixels
+"uniform int has3d;\n"
+"uniform int key;\n"
+"uniform float outH;\n"
+"uniform float gamma;\n"
+"bool inside(vec2 p, vec4 r) { return p.x >= r.x && p.y >= r.y && p.x < r.x + r.z && p.y < r.y + r.w; }\n"
+"void main()\n"
+"{\n"
+"	vec2 p = vec2(gl_FragCoord.x, outH - gl_FragCoord.y);\n"
+"	int idx = -1;\n"
+"	bool view = has3d != 0 && inside(p, viewRect);\n"
+"	if (inside(p, pageRect))\n"
+"	{\n"
+"		vec2 sp = (p - pageRect.xy) * vec2(320.0, 200.0) / pageRect.zw;\n"
+"		ivec2 ip = clamp(ivec2(sp), ivec2(0), ivec2(319, 199));\n"
+"		idx = int(texelFetch(srcfb, ip, 0).r);\n"
+"		if (!(view && idx == key && inside(sp, viewArea)))\n"
+"			view = false;\n"
+"	}\n"
+"	if (view)\n"
+"	{\n"
+"		ivec2 vp = ivec2((p - viewRect.xy) * viewSize / viewRect.zw);\n"
+"		idx = int(texelFetch(viewtex, clamp(vp, ivec2(0), ivec2(viewSize) - 1), 0).r);\n"
+"	}\n"
+"	if (idx < 0)\n"
+"		color = vec4(0.0, 0.0, 0.0, 1.0);\n"
+"	else\n"
+"	{\n"
+"		color = texelFetch(palette, idx, 0);\n"
+"		color.rgb = pow(color.rgb, vec3(1.0 / gamma));\n"
+"	}\n"
+"}\n";
+
+GLuint modernProgramName, viewTexName;
+static int viewTexW, viewTexH, viewW, viewH;
+float modern_gamma = 1.0f;
 
 void GL_ErrorCheck(const char* context)
 {
@@ -242,6 +292,8 @@ void IO_StartupGL(SDL_Window* win)
 	int w, h;
 	SDL_GL_GetDrawableSize(win, &w, &h);
 	sglViewport(0, 0, w, h);
+	modern_outw = w;
+	modern_outh = h;
 
 	//Only need one VAO, so create that now
 	sglGenVertexArrays(1, &vaoName);
@@ -316,7 +368,52 @@ void IO_StartupGL(SDL_Window* win)
 	sglDeleteShader(p1vert);
 	sglDeleteShader(p1frag);
 
+	// Daniel DOOM: the modern presenter
+	p1vert = GL_CompileShader(vertexSource, GL_VERTEX_SHADER);
+	p1frag = GL_CompileShader(fragmentSourceModern, GL_FRAGMENT_SHADER);
+	modernProgramName = GL_LinkProgram(p1vert, p1frag);
+	sglDeleteShader(p1vert);
+	sglDeleteShader(p1frag);
+	if (!modernProgramName)
+		modernvideo = 0;
+	else
+	{
+		sglUseProgram(modernProgramName);
+		sglUniform1i(sglGetUniformLocation(modernProgramName, "palette"), 2);
+		sglUniform1i(sglGetUniformLocation(modernProgramName, "srcfb"), 0);
+		sglUniform1i(sglGetUniformLocation(modernProgramName, "viewtex"), 1);
+		sglGenTextures(1, &viewTexName);
+		sglActiveTexture(GL_TEXTURE1);
+		sglBindTexture(GL_TEXTURE_2D, viewTexName);
+		sglTexImage2D(GL_TEXTURE_2D, 0, GL_R8UI, 4, 4, 0, GL_RED_INTEGER, GL_UNSIGNED_BYTE, NULL);
+		sglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+		sglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+		viewTexW = viewTexH = 4;
+		sglActiveTexture(GL_TEXTURE0);
+		sglUseProgram(highColorProgramName);
+	}
+
 	//SDL_GL_SetSwapInterval(0);
+}
+
+// Daniel DOOM: the 3D view just drawn (widths are multiples of 4).
+void IO_GL_UploadView(const byte* pixels, int w, int h)
+{
+	if (!viewTexName)
+		return;
+	SDL_GL_MakeCurrent(window, context);
+	sglActiveTexture(GL_TEXTURE1);
+	sglBindTexture(GL_TEXTURE_2D, viewTexName);
+	if (w > viewTexW || h > viewTexH)
+	{
+		viewTexW = w;
+		viewTexH = h;
+		sglTexImage2D(GL_TEXTURE_2D, 0, GL_R8UI, w, h, 0, GL_RED_INTEGER, GL_UNSIGNED_BYTE, NULL);
+	}
+	sglTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED_INTEGER, GL_UNSIGNED_BYTE, pixels);
+	viewW = w;
+	viewH = h;
+	sglActiveTexture(GL_TEXTURE0);
 }
 uint8_t* videoMemory = NULL;
 unsigned int* mungeBuffer = NULL;
@@ -490,6 +587,33 @@ void IO_GL_DrawFramebuffer()
 	if (!highColorMode)
 	{
 		sglTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, vgaWidth, vgaHeight, GL_RED_INTEGER, GL_UNSIGNED_BYTE, &videoMemory[startAddress * 4]);
+		if (modernvideo && modernProgramName)
+		{
+			modernpage_t* pg = R_ModernShownPage(startAddress);
+			modernrect_t* v = &pg->view;
+			int pw = modern_outh * 4 / 3, ph = modern_outh;
+			if (pw > modern_outw)
+			{
+				pw = modern_outw;
+				ph = modern_outw * 3 / 4;
+			}
+			sglUseProgram(modernProgramName);
+			sglActiveTexture(GL_TEXTURE1);
+			sglBindTexture(GL_TEXTURE_2D, viewTexName);
+			sglActiveTexture(GL_TEXTURE0);
+			sglUniform4f(sglGetUniformLocation(modernProgramName, "pageRect"),
+				(float)((modern_outw - pw) / 2), (float)((modern_outh - ph) / 2), (float)pw, (float)ph);
+			sglUniform4f(sglGetUniformLocation(modernProgramName, "viewRect"), (float)v->x, (float)v->y, (float)v->w, (float)v->h);
+			sglUniform4f(sglGetUniformLocation(modernProgramName, "viewArea"), (float)v->wx, (float)v->wy, (float)v->ww, (float)v->wh);
+			sglUniform2f(sglGetUniformLocation(modernProgramName, "viewSize"), (float)viewW, (float)viewH);
+			sglUniform1i(sglGetUniformLocation(modernProgramName, "has3d"), pg->has3d && viewW > 0);
+			sglUniform1i(sglGetUniformLocation(modernProgramName, "key"), modernkey);
+			sglUniform1f(sglGetUniformLocation(modernProgramName, "outH"), (float)modern_outh);
+			sglUniform1f(sglGetUniformLocation(modernProgramName, "gamma"), modern_gamma);
+			sglClear(GL_COLOR_BUFFER_BIT);
+			sglDrawArrays(GL_TRIANGLE_FAN, 0, 3);
+			return;
+		}
 	}
 	else
 	{

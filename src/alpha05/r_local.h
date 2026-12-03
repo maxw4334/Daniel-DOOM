@@ -20,8 +20,8 @@
 //When the map structures are present, v_video structures are present before the map structures always.
 #include "v_video.h"
 
-#define MAXWIDTH			1120
-#define	MAXHEIGHT			832
+#define MAXWIDTH			7680	// Daniel DOOM: was 1120 (8K wide now)
+#define	MAXHEIGHT			4320	// Daniel DOOM: was 832
 
 //
 // lighting constants
@@ -145,6 +145,10 @@ typedef struct thing_s
 	int validcheck;
 	int flags;
 	void* specialdata;
+	// Daniel DOOM, drawing only: where it was at the last tic, and where it
+	// is while a frame between tics is drawn (r_interp.c)
+	int ix, iy, iz, iangle, istamp;
+	int cx, cy, cz, cangle;
 } thing_t;
 
 #define TF_GETTABLE				1	//thing has placed get marks
@@ -338,6 +342,9 @@ void R_LoadMap(char* name);
 void R_Startup();
 void R_TransformVertex(point_t* source, vertex_t* destination);
 void R_ChangeWindow(int width, int height, fixed_t vertscale);
+void R_ChangeWindowEx(int width, int height, fixed_t projx, fixed_t projy);
+void R_TransformVertexView(point_t* source, vertex_t* destination);
+extern fixed_t viewtxscale;
 int R_LightFromVScale(fixed_t scale);
 int R_LightFromZ(fixed_t z);
 void R_RenderView(int sectornum, fixed_t x, fixed_t y, fixed_t z, int angle);

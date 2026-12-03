@@ -23,7 +23,9 @@ set(ALPHA05_SOURCES
     p_user.c
     r_game.c
     r_init.c
+    r_interp.c
     r_lines.c
+    r_modern.c
     r_planes.c
     r_sector.c
     r_textur.c

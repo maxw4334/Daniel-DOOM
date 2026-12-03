@@ -423,8 +423,8 @@ void R_MakeProcline(int line)
     line_p->validcheck = validcheck;
     line_p->procline = -1;
 
-    R_TransformVertex(&points[line_p->p1], &mv1);
-    R_TransformVertex(&points[line_p->p2], &mv2);
+    R_TransformVertexView(&points[line_p->p1], &mv1);
+    R_TransformVertexView(&points[line_p->p2], &mv2);
 
     mv1.texture = 0;
     texlength = line_p->length << FRACBITS;
@@ -490,7 +490,7 @@ void R_MakeProcline(int line)
         if (mv1.tz < 4 * FRACUNIT)
             mv1.tz = 4 * FRACUNIT;
 
-        mv1.xscale = FixedDiv(xproject, mv1.tz);
+        mv1.xscale = FixedDiv(centerxfrac, mv1.tz);   // xproject before widescreen (the same value then)
         mv1.yscale = FixedDiv(yproject, mv1.tz);
         if (mv1.flags == 0)
             mv1.ipx = centerx + ((FixedMul(mv1.tx, mv1.xscale) + (FRACUNIT / 2)) >> FRACBITS);
@@ -498,7 +498,7 @@ void R_MakeProcline(int line)
         if (mv2.tz < 4 * FRACUNIT)
             mv2.tz = 4 * FRACUNIT;
 
-        mv2.xscale = FixedDiv(xproject, mv2.tz);
+        mv2.xscale = FixedDiv(centerxfrac, mv2.tz);
         mv2.yscale = FixedDiv(yproject, mv2.tz);
         if (mv2.flags == 0)
             mv2.ipx = centerx + ((FixedMul(mv2.tx, mv2.xscale) + (FRACUNIT / 2)) >> FRACBITS);

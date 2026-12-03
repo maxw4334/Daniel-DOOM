@@ -361,17 +361,24 @@ Uint32 IO_TimerCallback(Uint32 interval, void* param)
 }
 
 //Try to smooth over timing issues with floating point nonsense. Ugh. 
+// Daniel DOOM: the performance counter, so frames between tics know exactly
+// where they are.  Tics still come 35 times a second.
+static Uint64 basecounter;
+
+double IO_TicPosition(void)
+{
+	return (double)(SDL_GetPerformanceCounter() - basecounter) * 35.0 / (double)SDL_GetPerformanceFrequency();
+}
+
 int IO_InternalTime()
 {
-	Uint32 SDLTics = SDL_GetTicks() - basetime;
-	double secs = SDLTics / 1000.0;
-
-	return (int)(secs * 35);
+	return (int)IO_TicPosition();
 }
 
 void IO_StartupTimer()
 {
 	basetime = SDL_GetTicks();
+	basecounter = SDL_GetPerformanceCounter();
 	//SDL only using MS for timing is still one of the worst things ever, btw.
 	/*gametimer = SDL_AddTimer(58, &IO_TimerCallback, NULL);
 	if (!gametimer)

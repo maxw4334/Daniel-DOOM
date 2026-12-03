@@ -229,7 +229,7 @@ void R_GenerateSpans(void)
 {
     int x;
 
-    memcpy(spans, startspans, sizeof(int) * MAXHEIGHT);
+    memcpy(spans, startspans, sizeof(spans));   // Daniel DOOM: was sizeof(int) * MAXHEIGHT, half the table on 64-bit
     x = sectorxl;
     R_PostSpans(-1, 0, ceilingpixel[x], newceiling[x], x);
     R_PostSpans(-1, 0, newfloor[x], floorpixel[x], x);
@@ -295,8 +295,19 @@ void R_DrawPlanes(void)
 
             mr_xstep = FixedMul(pointz, xscale);
             mr_ystep = FixedMul(pointz, yscale);
-            zerox = (FixedMul(length, zerocosine) + viewx) << 10;
-            zeroy = -(FixedMul(length, zerosine) + viewy) << 10;
+            if (viewtxscale == FRACUNIT)
+            {
+                zerox = (FixedMul(length, zerocosine) + viewx) << 10;
+                zeroy = -(FixedMul(length, zerosine) + viewy) << 10;
+            }
+            else
+            {
+                // Daniel DOOM: the point under the left edge of a wider view:
+                // pointz ahead, pointz * centerx / xproject to the left
+                fixed_t side = FixedDiv(FixedMul(pointz, centerxfrac), xproject);
+                zerox = (FixedMul(pointz, viewcos) - FixedMul(side, viewsin) + viewx) << 10;
+                zeroy = -(FixedMul(pointz, viewsin) + FixedMul(side, viewcos) + viewy) << 10;
+            }
 
             do
             {

@@ -19,17 +19,18 @@
 #include "w_wad.h"
 #include "r_data.h"
 #include "p_local.h"
+#include "r_modern.h"
 
 int validcheck;
 
 int viewheight, viewwidth;
 int naturalwidth, naturalheight;
 
-fixed_t viewfrontscale[1152];
-fixed_t viewbackscale[1152];
+fixed_t viewfrontscale[MAXWIDTH + 32];
+fixed_t viewbackscale[MAXWIDTH + 32];
 
-int viewfloorpixels[1152];
-int viewceilingpixels[1152];
+int viewfloorpixels[MAXWIDTH + 32];
+int viewceilingpixels[MAXWIDTH + 32];
 
 int viewangle;
 fixed_t viewx, viewy, viewz;
@@ -55,6 +56,11 @@ int centerx, centery;
 fixed_t centerxfrac, centeryfrac;
 
 fixed_t xproject, yproject;
+
+// Daniel DOOM: wider than 90 degrees for widescreen.  The 1993 code clips
+// walls against x = +-z; drawing scales x by viewtxscale so that test still
+// marks the screen edges.  FRACUNIT (the original view) changes nothing.
+fixed_t viewtxscale = FRACUNIT;
 
 vissprite_t pshape8;
 fixed_t pshapexscale;
@@ -90,6 +96,7 @@ void R_ChangeWindow(int width, int height, fixed_t vertscale)
 	viewheight = height;
 	viewwidth = width;
 	xproject = centerxfrac;
+	viewtxscale = FRACUNIT;
 	for (i = 0; i < viewwidth; i++)
 	{
 		viewfloorpixels[i] = viewheight;
@@ -98,6 +105,57 @@ void R_ChangeWindow(int width, int height, fixed_t vertscale)
 
 	for (i = 0; i < viewheight; i++)
 		yslope[i] = FixedDiv(((i - centery) << FRACBITS) + 0x8000, yproject);
+}
+
+// Daniel DOOM: a view of any size and shape.  projx/projy are how many
+// pixels one unit of x/z and y/z covers (R_ChangeWindow uses width / 2 for
+// both, times the detail's vertical scale for y).  Where width / 2 is more
+// than projx the view sees further than 45 degrees to each side.
+void R_ChangeWindowEx(int width, int height, fixed_t projx, fixed_t projy)
+{
+	int i;
+
+	centerx = width / 2;
+	centery = (height * 2) / 5;
+	centerxfrac = centerx << FRACBITS;
+	centeryfrac = centery << FRACBITS;
+
+	xproject = projx;
+	yproject = projy;
+	viewtxscale = FixedDiv(projx, centerxfrac);
+	vscalelight = FixedDiv((SCREENWIDTH / 2) * FRACUNIT, yproject);
+	// The weapon: as R_ChangeWindow with width = 2 * projx, vertscale = projy / projx
+	pshape8.scale = FixedDiv(projy, (SCREENWIDTH / 2) * FRACUNIT);
+	pshape8.iscale = FixedDiv((SCREENWIDTH / 2) * FRACUNIT, projy);
+	pshape8.fracstep = FixedDiv((SCREENWIDTH / 2) * FRACUNIT, projx);
+	pshapexscale = FixedDiv(projx, (SCREENWIDTH / 2) * FRACUNIT);
+
+	viewheight = height;
+	viewwidth = width;
+	for (i = 0; i < viewwidth; i++)
+	{
+		viewfloorpixels[i] = viewheight;
+		viewceilingpixels[i] = -1;
+	}
+
+	for (i = 0; i < viewheight; i++)
+		yslope[i] = FixedDiv(((i - centery) << FRACBITS) + 0x8000, yproject);
+}
+
+// Daniel DOOM: R_TransformVertex for drawing only (the game also calls
+// R_TransformVertex, to find the line you use, so that one stays as it was).
+void R_TransformVertexView(point_t* source, vertex_t* dest)
+{
+	R_TransformVertex(source, dest);
+	if (viewtxscale != FRACUNIT)
+	{
+		dest->tx = FixedMul(dest->tx, viewtxscale);
+		dest->flags = 0;
+		if (dest->tz < dest->tx)
+			dest->flags = 1;
+		if (-dest->tz != dest->tx && dest->tz <= -dest->tx)
+			dest->flags |= 2;
+	}
 }
 
 void R_TransformVertex(point_t* source, vertex_t* dest)
@@ -192,6 +250,7 @@ void R_RenderView(int sectornum, fixed_t x, fixed_t y, fixed_t z, int angle)
 	framepos_t* fp;
 
 	validcheck++;
+	R_ModernBeginFrame();
 	viewangle = angle;
 	viewcos = cosines[angle];
 	viewsin = sines[angle];
