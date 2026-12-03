@@ -17,6 +17,9 @@
 #include "p_beta.h"
 #include "r_local.h"
 #include "w_wad.h"
+#include "z_zone.h"
+
+extern int numtextures;
 
 //
 // The beta's texture registration level.  The beta checks for a lump named
@@ -288,4 +291,162 @@ int P_BetaStartMap(int episode, int map)
         return map;
     }
     return P_BetaEpisodeMap(episode);
+}
+
+//
+// Daniel DOOM: hall-of-mirrors fix for the press release levels.
+//
+// Some two-sided lines in the beta maps have no upper or lower texture
+// where one shows, either from the start or once a door, lift or floor
+// moves.  The engine then draws nothing there and the previous frame
+// smears through ("hall of mirrors").  Fill every missing upper/lower
+// texture on two-sided lines with a texture from the same wall or the
+// room it belongs to.  Parts that never become visible are unaffected,
+// since the renderer only draws them when the heights differ.
+//
+
+static int MostCommon(const short *counts_tex, const int *counts, int n)
+{
+    int i, best = -1;
+
+    for (i = 0; i < n; ++i)
+    {
+        if (best < 0 || counts[i] > counts[best])
+        {
+            best = i;
+        }
+    }
+
+    return best < 0 ? 0 : counts_tex[best];
+}
+
+// Most used one-sided wall texture of each sector, falling back to any
+// texture used on its sides.
+static short *SectorWallTextures(void)
+{
+    short *result = Z_Malloc(numsectors * sizeof(*result), PU_STATIC, NULL);
+    int *counts = Z_Malloc(numtextures * sizeof(*counts), PU_STATIC, NULL);
+    short *texlist = Z_Malloc(numtextures * sizeof(*texlist), PU_STATIC, NULL);
+    int s, i, pass;
+
+    for (i = 0; i < numtextures; ++i)
+    {
+        texlist[i] = i;
+    }
+
+    for (s = 0; s < numsectors; ++s)
+    {
+        result[s] = 0;
+
+        for (pass = 0; pass < 2 && result[s] == 0; ++pass)
+        {
+            memset(counts, 0, numtextures * sizeof(*counts));
+
+            for (i = 0; i < numsides; ++i)
+            {
+                side_t *side = &sides[i];
+
+                if (side->sector != &sectors[s])
+                {
+                    continue;
+                }
+                if (pass == 0)
+                {
+                    if (side->midtexture > 0)
+                    {
+                        ++counts[side->midtexture];
+                    }
+                }
+                else
+                {
+                    if (side->toptexture > 0) ++counts[side->toptexture];
+                    if (side->bottomtexture > 0) ++counts[side->bottomtexture];
+                    if (side->midtexture > 0) ++counts[side->midtexture];
+                }
+            }
+
+            counts[0] = 0;
+            result[s] = MostCommon(texlist, counts, numtextures);
+            if (counts[result[s]] == 0)
+            {
+                result[s] = 0;
+            }
+        }
+    }
+
+    // Map-wide fallback for sectors with no textured sides at all.
+    memset(counts, 0, numtextures * sizeof(*counts));
+    for (i = 0; i < numsides; ++i)
+    {
+        if (sides[i].midtexture > 0)
+        {
+            ++counts[sides[i].midtexture];
+        }
+    }
+    counts[0] = 0;
+    i = MostCommon(texlist, counts, numtextures);
+    for (s = 0; s < numsectors; ++s)
+    {
+        if (result[s] == 0)
+        {
+            result[s] = i;
+        }
+    }
+
+    Z_Free(counts);
+    Z_Free(texlist);
+    return result;
+}
+
+static short FirstTexture(short a, short b, short c, short d)
+{
+    return a > 0 ? a : b > 0 ? b : c > 0 ? c : d;
+}
+
+void P_BetaFillMissingTextures(void)
+{
+    short *wall;
+    int i, side, filled = 0;
+
+    wall = SectorWallTextures();
+
+    for (i = 0; i < numlines; ++i)
+    {
+        line_t *ld = &lines[i];
+
+        if (ld->backsector == NULL)
+        {
+            continue;
+        }
+
+        for (side = 0; side < 2; ++side)
+        {
+            side_t *me = &sides[ld->sidenum[side]];
+            side_t *other = &sides[ld->sidenum[side ^ 1]];
+            int mysec = me->sector - sectors;
+            int othersec = other->sector - sectors;
+
+            // Original textures only, so fills don't feed each other.
+            short mytop = me->toptexture, mybottom = me->bottomtexture;
+
+            if (mytop <= 0)
+            {
+                me->toptexture = FirstTexture(other->toptexture, mybottom,
+                                              wall[othersec], wall[mysec]);
+                filled += me->toptexture > 0;
+            }
+
+            if (mybottom <= 0)
+            {
+                me->bottomtexture = FirstTexture(other->bottomtexture, mytop,
+                                                 wall[othersec], wall[mysec]);
+                filled += me->bottomtexture > 0;
+            }
+        }
+    }
+
+    Z_Free(wall);
+
+    printf("P_BetaFillMissingTextures: filled %d missing wall textures\n",
+           filled);
 }

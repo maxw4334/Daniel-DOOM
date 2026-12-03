@@ -79,6 +79,123 @@ static allocated_sound_t *channels_playing[NUM_CHANNELS];
 static int mixer_freq;
 static Uint16 mixer_format;
 static int mixer_channels;
+
+// Daniel DOOM: sound diagnostics written to the log.  A post-mix hook
+// measures what the mixer actually outputs, so a silent game can be told
+// apart from a Windows routing problem.
+
+static volatile Uint32 diag_frames_mixed = 0;
+static volatile int diag_peak = 0;
+static int diag_sounds_started = 0;
+static int diag_sounds_failed = 0;
+static int diag_last_vol = -1, diag_last_sep = -1;
+static Uint32 diag_start_ticks = 0;
+static int diag_report = 0;
+
+static void DiagPostMix(void *udata, Uint8 *stream, int len)
+{
+    int i, n, peak = diag_peak;
+    int bytes_per_frame;
+
+    if (mixer_channels <= 0)
+    {
+        return;
+    }
+
+    if (mixer_format == AUDIO_F32SYS)
+    {
+        const float *f = (const float *) stream;
+        n = len / (int) sizeof(float);
+        for (i = 0; i < n; i += 7)
+        {
+            int v = (int) (f[i] * 32767.0f);
+            if (v < 0) v = -v;
+            if (v > peak) peak = v;
+        }
+        bytes_per_frame = (int) sizeof(float) * mixer_channels;
+    }
+    else if (mixer_format == AUDIO_S32SYS)
+    {
+        const Sint32 *q = (const Sint32 *) stream;
+        n = len / 4;
+        for (i = 0; i < n; i += 7)
+        {
+            int v = q[i] >> 16;
+            if (v < 0) v = -v;
+            if (v > peak) peak = v;
+        }
+        bytes_per_frame = 4 * mixer_channels;
+    }
+    else
+    {
+        const Sint16 *q = (const Sint16 *) stream;
+        n = len / 2;
+        for (i = 0; i < n; i += 7)
+        {
+            int v = q[i];
+            if (v < 0) v = -v;
+            if (v > peak) peak = v;
+        }
+        bytes_per_frame = 2 * mixer_channels;
+    }
+
+    diag_peak = peak;
+    diag_frames_mixed += len / bytes_per_frame;
+}
+
+static void DiagLogDevices(void)
+{
+    char *name = NULL;
+    SDL_AudioSpec spec;
+    int i, n;
+
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    if (SDL_GetDefaultAudioInfo(&name, &spec, 0) == 0 && name != NULL)
+    {
+        printf("I_SDL_InitSound: default output device: %s (%d Hz, %d ch)\n",
+               name, spec.freq, spec.channels);
+        SDL_free(name);
+    }
+#endif
+
+    n = SDL_GetNumAudioDevices(0);
+    printf("I_SDL_InitSound: %d output device(s)\n", n);
+    for (i = 0; i < n; ++i)
+    {
+        printf("    %d: %s\n", i, SDL_GetAudioDeviceName(i, 0));
+    }
+}
+
+static void DiagReport(void)
+{
+    static const Uint32 report_ms[] = { 5000, 20000, 60000, 180000 };
+    Uint32 now;
+
+    if (diag_report >= (int) (sizeof(report_ms) / sizeof(*report_ms)))
+    {
+        return;
+    }
+
+    now = SDL_GetTicks() - diag_start_ticks;
+
+    if (now < report_ms[diag_report])
+    {
+        return;
+    }
+
+    ++diag_report;
+
+    printf("Sound check at %us: mixer ran %u frames (%.1fs of audio), "
+           "output peak %d/32767, %d sounds started, %d failed, "
+           "last volume %d sep %d, %d channels playing, music %s\n",
+           now / 1000, diag_frames_mixed,
+           mixer_freq > 0 ? (double) diag_frames_mixed / mixer_freq : 0.0,
+           diag_peak, diag_sounds_started, diag_sounds_failed,
+           diag_last_vol, diag_last_sep, Mix_Playing(-1),
+           Mix_PlayingMusic() ? "playing (SDL_mixer)" : "not via SDL_mixer");
+    diag_peak = 0;
+}
+
 static boolean use_sfx_prefix;
 static boolean (*ExpandSoundData)(sfxinfo_t *sfxinfo,
                                   byte *data,
@@ -963,7 +1080,19 @@ static int I_SDL_StartSound(sfxinfo_t *sfxinfo, int channel, int vol, int sep, i
 
     // play sound
 
-    Mix_PlayChannel(channel, &snd->chunk, 0);
+    if (Mix_PlayChannel(channel, &snd->chunk, 0) < 0)
+    {
+        if (diag_sounds_failed++ < 3)
+        {
+            printf("I_SDL_StartSound: %s\n", Mix_GetError());
+        }
+    }
+    else
+    {
+        ++diag_sounds_started;
+    }
+    diag_last_vol = vol;
+    diag_last_sep = sep;
 
     channels_playing[channel] = snd;
 
@@ -1005,6 +1134,8 @@ static boolean I_SDL_SoundIsPlaying(int handle)
 static void I_SDL_UpdateSound(void)
 {
     int i;
+
+    DiagReport();
 
     // Check all channels to see if a sound has finished
 
@@ -1089,7 +1220,21 @@ static boolean OpenMixerOnDriver(const char *driver)
 
 static boolean OpenMixer(void)
 {
-    int i, n;
+    int i, n, p;
+
+    //!
+    // @arg <driver>
+    //
+    // Daniel DOOM: use this SDL audio driver first (on Windows: wasapi,
+    // directsound or winmm).
+    //
+    p = M_CheckParmWithArgs("-audiodriver", 1);
+    if (p > 0)
+    {
+        SDL_SetHintWithPriority(SDL_HINT_AUDIODRIVER, myargv[p + 1],
+                                SDL_HINT_OVERRIDE);
+        printf("I_SDL_InitSound: -audiodriver %s\n", myargv[p + 1]);
+    }
 
     if (OpenMixerOnDriver(NULL))
     {
@@ -1143,6 +1288,16 @@ static boolean I_SDL_InitSound(GameMission_t mission)
            SDL_GetCurrentAudioDriver(), mixer_freq, mixer_channels,
            Mix_Linked_Version()->major, Mix_Linked_Version()->minor,
            Mix_Linked_Version()->patch);
+    {
+        SDL_version v;
+
+        SDL_GetVersion(&v);
+        printf("I_SDL_InitSound: mixer format 0x%x, SDL %d.%d.%d\n",
+               mixer_format, v.major, v.minor, v.patch);
+    }
+    DiagLogDevices();
+    diag_start_ticks = SDL_GetTicks();
+    Mix_SetPostMix(DiagPostMix, NULL);
 
 #ifdef HAVE_LIBSAMPLERATE
     if (use_libsamplerate != 0)

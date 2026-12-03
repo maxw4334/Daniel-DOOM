@@ -131,6 +131,10 @@ void S_Init(int sfxVolume, int musicVolume)
         I_SetOPLDriverVer(opl_doom_1_9);
     }
 
+    // Daniel DOOM: record the volumes in the log (0 = silent).
+    printf("S_Init: sfx volume %d/120, music volume %d/120 (0 = silent), %d channels\n",
+           sfxVolume, musicVolume, snd_channels);
+
     I_PrecacheSounds(S_sfx, NUMSFX);
 
     S_SetSfxVolume(sfxVolume);

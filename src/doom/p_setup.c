@@ -37,6 +37,7 @@
 
 #include "doomdef.h"
 #include "p_local.h"
+#include "p_beta.h"
 #include "p_rejectpad.h"
 
 #include "s_sound.h"
@@ -786,6 +787,11 @@ P_SetupLevel
     P_LoadSideDefs (lumpnum+ML_SIDEDEFS);
 
     P_LoadLineDefs (lumpnum+ML_LINEDEFS);
+
+    if (gamebeta)
+    {
+        P_BetaFillMissingTextures();
+    }
     P_LoadSubsectors (lumpnum+ML_SSECTORS);
     P_LoadNodes (lumpnum+ML_NODES);
     P_LoadSegs (lumpnum+ML_SEGS);

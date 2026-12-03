@@ -277,6 +277,14 @@ void I_InitSound(GameMission_t mission)
         {
             InitMusicModule();
             active_music_module = music_module;
+
+            printf("I_InitSound: music device %d -> %s\n", snd_musicdevice,
+                   music_module == NULL ? "none (music is off)" :
+                   music_module == &music_opl_module ? "OPL synth" :
+#ifdef _WIN32
+                   music_module == &music_win_module ? "Windows MIDI" :
+#endif
+                   "SDL_mixer MIDI");
         }
 
         // We may also have substitute MIDIs we can load.

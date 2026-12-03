@@ -23,4 +23,7 @@ void P_BetaAddScore(struct player_s *player, int points);
 int P_BetaEpisodeMap(int episode);
 int P_BetaStartMap(int episode, int map);
 
+// Fill missing upper/lower textures (hall-of-mirrors fix).
+void P_BetaFillMissingTextures(void);
+
 #endif
