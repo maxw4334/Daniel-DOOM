@@ -20,6 +20,9 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
+#include <dirent.h>
+#include "SDL.h"
+#include <sys/stat.h>
 
 #include "deh_str.h"
 #include "doomkeys.h"
@@ -894,6 +897,87 @@ char *D_FindWADByName(const char *name)
 }
 
 //
+// [Daniel DOOM] Look for a WAD named with -iwad in folders near the game:
+// the game's own folder, the folder above it, and every folder beside it
+// (an older Daniel DOOM folder, say, after unpacking a new version next to
+// it).  Returns a newly allocated path, or NULL.
+//
+
+static char *FindInFolder(const char *dir, const char *name)
+{
+    char *path = M_StringJoin(dir, DIR_SEPARATOR_S, name, NULL);
+    char *probe = M_FileCaseExists(path);
+
+    free(path);
+    return probe;
+}
+
+static boolean IsFolder(const char *path)
+{
+    struct stat st;
+
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static char *FindWADNearby(const char *name, char *searched, size_t len)
+{
+    char *exedir, *parent, *found;
+    DIR *dir;
+    struct dirent *entry;
+    int checked = 0;
+
+    {
+        char *base = SDL_GetBasePath();   // absolute, ends in a separator
+        size_t n;
+
+        exedir = M_StringDuplicate(base != NULL ? base : ".");
+        SDL_free(base);
+        n = strlen(exedir);
+        while (n > 1 && (exedir[n - 1] == '/' || exedir[n - 1] == '\\'))
+        {
+            exedir[--n] = '\0';
+        }
+    }
+    parent = M_DirName(exedir);
+
+    M_snprintf(searched, len, "  %s\n  %s\n  (and the folders inside it)",
+               exedir, parent);
+
+    found = FindInFolder(exedir, name);
+    if (found == NULL)
+    {
+        found = FindInFolder(parent, name);
+    }
+
+    dir = found == NULL ? opendir(parent) : NULL;
+    while (dir != NULL && found == NULL && checked < 500
+        && (entry = readdir(dir)) != NULL)
+    {
+        char *sub;
+
+        ++checked;
+        if (entry->d_name[0] == '.')
+        {
+            continue;
+        }
+        sub = M_StringJoin(parent, DIR_SEPARATOR_S, entry->d_name, NULL);
+        if (IsFolder(sub))
+        {
+            found = FindInFolder(sub, name);
+        }
+        free(sub);
+    }
+    if (dir != NULL)
+    {
+        closedir(dir);
+    }
+
+    free(parent);
+    free(exedir);
+    return found;
+}
+
+//
 // D_TryWADByName
 //
 // Searches for a WAD by its filename, or returns a copy of the filename
@@ -950,7 +1034,22 @@ char *D_FindIWAD(int mask, GameMission_t *mission)
 
         if (result == NULL)
         {
-            I_Error("IWAD file '%s' not found!", iwadfile);
+            static char searched[1024];
+
+            result = FindWADNearby(iwadfile, searched, sizeof(searched));
+
+            if (result != NULL)
+            {
+                printf("D_FindIWAD: %s not in the game folder; using %s\n",
+                       iwadfile, result);
+            }
+            else
+            {
+                I_Error("Could not find %s.\n\n"
+                        "Put it in the same folder as daniel-doom.exe.\n"
+                        "Looked in the current folder and:\n%s",
+                        iwadfile, searched);
+            }
         }
         
         *mission = IdentifyIWADByName(result, mask);

@@ -202,9 +202,14 @@ static void DiagReport(void)
            Mix_PlayingMusic() ? "playing (SDL_mixer)" : "not via SDL_mixer");
     diag_peak = 0;
 
-    // [Daniel DOOM] Windows: report (and on the first check, repair) a
-    // muted or silent volume-mixer entry for this program.
+    // [Daniel DOOM] Windows: report a muted or silent volume-mixer entry
+    // for this program, and repair it once: snd_winfix clears itself after
+    // the first check so a later choice in the volume mixer is respected.
     I_WinAudioCheck(diag_report == 1 && snd_winfix);
+    if (diag_report == 1)
+    {
+        snd_winfix = 0;
+    }
 }
 
 static boolean use_sfx_prefix;
