@@ -77,3 +77,86 @@ int main(int argc, char **argv)
     return 0;
 }
 
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <string.h>
+
+#include "d_event.h"
+#include "i_joystick.h"
+#include "m_fixed.h"
+
+//
+// Daniel DOOM web build: the page calls this (ccall, async) once the WADs
+// are in the virtual filesystem, passing the command line as one string of
+// space-separated arguments.  Some Emscripten/clang pairs drop a two-argument
+// main() from the exports, so this is the entry point the page uses.
+//
+EMSCRIPTEN_KEEPALIVE int daniel_web_main(const char *cmdline)
+{
+    static char *args[64];
+    static char buf[1024];
+    int argc = 0;
+    char *p;
+
+    args[argc++] = "daniel-doom";
+    M_StringCopy(buf, cmdline, sizeof(buf));
+    for (p = strtok(buf, " "); p != NULL && argc < 63; p = strtok(NULL, " "))
+    {
+        args[argc++] = p;
+    }
+    args[argc] = NULL;
+
+    return main(argc, args);
+}
+
+//
+// Touch controls (web/touch.js).  Movement comes from an on-screen stick as
+// analog joystick axes (-100..100), turning from swipes as mouse movement,
+// and buttons as key presses.
+//
+
+EMSCRIPTEN_KEEPALIVE void daniel_web_move(int forward, int strafe, int turn)
+{
+    event_t ev = {0};
+
+    use_analog = 1;
+    ev.type = ev_joystick;
+    ev.data2 = 0;
+    ev.data3 = -forward * FRACUNIT / 100;
+    ev.data4 = strafe * FRACUNIT / 100;
+    D_PostEvent(&ev);
+
+    if (turn != 0)
+    {
+        event_t mev = {0};
+
+        mev.type = ev_mouse;
+        mev.data2 = turn;
+        D_PostEvent(&mev);
+    }
+}
+
+// 1 while the touch overlay should show menu controls (menu open, title
+// screen, intermission, finale), 0 during play.  Only the Doom game is
+// built for the web, so its globals can be named here.
+
+extern boolean menuactive;
+extern int gamestate;
+
+EMSCRIPTEN_KEEPALIVE int daniel_web_menumode(void)
+{
+    return menuactive || gamestate != 0;   // 0 = GS_LEVEL
+}
+
+EMSCRIPTEN_KEEPALIVE void daniel_web_key(int key, int down)
+{
+    event_t ev = {0};
+
+    ev.type = down ? ev_keydown : ev_keyup;
+    ev.data1 = key;
+    ev.data2 = key;
+    ev.data3 = down ? key : 0;
+    D_PostEvent(&ev);
+}
+#endif

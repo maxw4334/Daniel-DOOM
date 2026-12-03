@@ -1,0 +1,64 @@
+html, body { margin: 0; height: 100%; background: #000; color: #ddd;
+  font: 15px/1.4 system-ui, sans-serif; overscroll-behavior: none; }
+#launcher { max-width: 640px; margin: 0 auto; padding: 16px; }
+h1 { color: #c22; margin: 8px 0 0; letter-spacing: 2px; }
+h2 { font-size: 16px; color: #e8b; margin: 18px 0 6px; }
+.sub, .hint { color: #999; margin: 4px 0; }
+#wadlist { list-style: none; padding: 0; margin: 6px 0; }
+#wadlist li { display: flex; justify-content: space-between; padding: 6px 8px;
+  background: #1a1a1a; margin: 3px 0; border-radius: 4px; }
+#wadlist li.empty { color: #777; background: none; }
+#wadlist button { background: none; color: #c66; border: 0; font-size: 14px; }
+input[type=file] { display: none; }
+.button, #games button { display: inline-block; background: #7a1010; color: #fff;
+  border: 0; border-radius: 6px; padding: 10px 16px; margin: 4px 6px 4px 0;
+  font-size: 16px; cursor: pointer; }
+#games button.beta { background: #6b4a00; }
+.row { display: block; margin: 8px 0; }
+#status { color: #e88; white-space: pre-wrap; }
+
+#game { position: fixed; inset: 0; background: #000; touch-action: none; }
+#canvas { position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; image-rendering: pixelated; }
+#touch, #play, #menu { position: absolute; inset: 0; }
+#touch { pointer-events: none; user-select: none; -webkit-user-select: none; }
+#touch * { pointer-events: auto; }
+#play[hidden], #menu[hidden] { display: none; }
+
+#stickzone { position: absolute; left: 0; top: 0; bottom: 0; width: 45%; }
+#turnzone { position: absolute; right: 0; top: 0; bottom: 0; width: 55%; }
+body.lefty #stickzone { left: auto; right: 0; }
+body.lefty #turnzone { right: auto; left: 0; }
+#stickbase { position: absolute; width: 130px; height: 130px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.25); background: rgba(255,255,255,.06);
+  left: 40px; bottom: 40px; pointer-events: none; }
+#stickknob { position: absolute; width: 56px; height: 56px; border-radius: 50%;
+  left: 37px; top: 37px; background: rgba(255,255,255,.3); }
+
+.tb { position: absolute; width: 76px; height: 76px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.35); background: rgba(0,0,0,.35);
+  color: rgba(255,255,255,.85); font: bold 14px system-ui, sans-serif;
+  padding: 0; -webkit-tap-highlight-color: transparent; }
+.tb.small { width: 54px; height: 54px; font-size: 12px; }
+.tb.down { background: rgba(200,40,40,.55); }
+#b-fire { right: 28px; bottom: 34px; width: 96px; height: 96px; }
+#b-use { right: 140px; bottom: 26px; }
+#b-prev { right: 140px; bottom: 120px; }
+#b-next { right: 28px; bottom: 150px; }
+#b-map { right: 28px; top: 14px; }
+#b-run { right: 92px; top: 14px; }
+#b-run.on { background: rgba(200,160,40,.55); }
+#b-esc { left: 14px; top: 14px; }
+body.lefty #b-fire { right: auto; left: 28px; }
+body.lefty #b-use { right: auto; left: 140px; }
+body.lefty #b-prev { right: auto; left: 140px; }
+body.lefty #b-next { right: auto; left: 28px; }
+body.lefty #b-esc { left: auto; right: 14px; }
+body.lefty #b-map { right: auto; left: 28px; }
+body.lefty #b-run { right: auto; left: 92px; }
+
+#dpad { position: absolute; left: 24px; bottom: 24px; width: 230px; height: 230px; }
+#m-up { left: 77px; top: 0; } #m-down { left: 77px; bottom: 0; }
+#m-left { left: 0; top: 77px; } #m-right { right: 0; top: 77px; }
+#m-ok { right: 34px; bottom: 60px; width: 96px; height: 96px; }
+#m-yes { right: 150px; bottom: 40px; } #m-no { right: 150px; bottom: 110px; }

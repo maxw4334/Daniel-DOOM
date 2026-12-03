@@ -35,21 +35,37 @@ option(CMAKE_FIND_PACKAGE_PREFER_CONFIG
        "Lookup package config files before using find modules" On)
 
 option(ENABLE_SDL2_NET "Enable SDL2_net" On)
+
+# Emscripten builds normally use Emscripten's own SDL2 ports (-s USE_SDL=2).
+# Daniel DOOM's web build (web/build.sh) passes -DWEB_OWN_SDL=ON and points
+# CMake at SDL2 and SDL2_mixer built from source instead.
+option(WEB_OWN_SDL "Emscripten: use SDL2 found by CMake, not the SDL ports" Off)
+if (DEFINED EMSCRIPTEN AND NOT WEB_OWN_SDL)
+    set(EMSCRIPTEN_SDL_PORTS ON)
+endif()
 option(ENABLE_SDL2_MIXER "Enable SDL2_mixer" On)
 
-if (NOT DEFINED EMSCRIPTEN)
+if (NOT EMSCRIPTEN_SDL_PORTS)
     find_package(SDL2 2.0.14)
 endif()
 if(ENABLE_SDL2_MIXER)
-    if (NOT DEFINED EMSCRIPTEN)
+    if (NOT EMSCRIPTEN_SDL_PORTS)
         find_package(SDL2_mixer 2.0.2)
+        # A static-only SDL2_mixer (the web build) exports just the -static
+        # target.
+        if (TARGET SDL2_mixer::SDL2_mixer-static
+            AND NOT TARGET SDL2_mixer::SDL2_mixer)
+            add_library(SDL2_mixer::SDL2_mixer INTERFACE IMPORTED)
+            set_target_properties(SDL2_mixer::SDL2_mixer PROPERTIES
+                INTERFACE_LINK_LIBRARIES SDL2_mixer::SDL2_mixer-static)
+        endif()
     endif()
 else()
     add_compile_definitions(DISABLE_SDL2MIXER=1)
 endif()
 
 if(ENABLE_SDL2_NET)
-    if (NOT DEFINED EMSCRIPTEN)
+    if (NOT EMSCRIPTEN_SDL_PORTS)
         find_package(SDL2_net 2.0.0)
     endif()
 else()

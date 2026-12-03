@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Daniel DOOM</title>
+<link rel="stylesheet" href="touch.css">
+</head>
+<body>
+<div id="launcher">
+  <h1>Daniel DOOM</h1>
+  <p class="sub">A source port continuing from the 1993 press release beta.</p>
+
+  <section>
+    <h2>Your WADs</h2>
+    <p class="hint">Game data is not included. Add your own WAD files; they stay
+    in this browser's storage on this device and are never uploaded.</p>
+    <ul id="wadlist"><li class="empty">None yet.</li></ul>
+    <label class="button" for="wadfile">Add WAD files…</label>
+    <input id="wadfile" type="file" multiple accept=".wad,.WAD,.lmp,.LMP">
+    <p class="hint">For the press release beta add <b>DOOMPRES.WAD</b> (and
+    <b>TEXTURE2.LMP</b>) plus <b>DOOM.WAD</b>, <b>DOOM2.WAD</b> or
+    <b>freedoom1.wad</b> for its sound and menus.</p>
+  </section>
+
+  <section>
+    <h2>Play</h2>
+    <div id="games"><p class="hint">Add an IWAD to play.</p></div>
+  </section>
+
+  <section id="pwadsection" hidden>
+    <h2>Mods to load</h2>
+    <div id="pwads"></div>
+  </section>
+
+  <section>
+    <h2>Touch controls</h2>
+    <label class="row">Turn speed <input id="sens" type="range" min="1" max="20" value="8"></label>
+    <label class="row"><input id="lefty" type="checkbox"> Swap sides (stick on the right)</label>
+    <label class="row"><input id="forcetouch" type="checkbox"> Show touch controls with a mouse/keyboard</label>
+  </section>
+  <p id="status"></p>
+</div>
+
+<div id="game" hidden>
+  <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+  <div id="touch" hidden>
+    <!-- play mode -->
+    <div id="play">
+      <div id="stickzone"><div id="stickbase"><div id="stickknob"></div></div></div>
+      <div id="turnzone"></div>
+      <button class="tb" id="b-fire">FIRE</button>
+      <button class="tb" id="b-use">USE</button>
+      <button class="tb small" id="b-prev">&#9664;W</button>
+      <button class="tb small" id="b-next">W&#9654;</button>
+      <button class="tb small" id="b-map">MAP</button>
+      <button class="tb small" id="b-run">RUN</button>
+    </div>
+    <!-- menu mode -->
+    <div id="menu">
+      <div id="dpad">
+        <button class="tb" id="m-up">&#9650;</button>
+        <button class="tb" id="m-left">&#9664;</button>
+        <button class="tb" id="m-right">&#9654;</button>
+        <button class="tb" id="m-down">&#9660;</button>
+      </div>
+      <button class="tb" id="m-ok">OK</button>
+      <button class="tb small" id="m-yes">Y</button>
+      <button class="tb small" id="m-no">N</button>
+    </div>
+    <button class="tb small" id="b-esc">MENU</button>
+  </div>
+</div>
+
+<script src="launcher.js"></script>
+<script src="touch.js"></script>
+<script async src="daniel-doom.js"></script>
+</body>
+</html>

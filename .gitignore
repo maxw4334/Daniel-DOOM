@@ -75,3 +75,5 @@ win-deps/dl/
 *.WAD
 *.lmp
 *.LMP
+build-web/
+web/dist/
