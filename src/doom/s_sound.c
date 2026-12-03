@@ -299,10 +299,11 @@ void S_Init(int sfxVolume, int musicVolume)
         S_sfx[i].volume = -1;
     }
 
-    // Doom defaults to pitch-shifting off.
+    // [Daniel DOOM] pitch variation on by default, as in Doom 1.1/1.2
+    // and the press release beta (Crispness 2/4, "Vary Sound Pitch").
     if (snd_pitchshift == -1)
     {
-        snd_pitchshift = 0;
+        snd_pitchshift = 1;
     }
 
     I_AtExit(S_Shutdown, true);

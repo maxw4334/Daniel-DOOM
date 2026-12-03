@@ -526,6 +526,7 @@ enum
     crispness_soundfix,
     crispness_sndchannels,
     crispness_soundmono,
+    crispness_pitchshift,
     crispness_sep_audible_,
 
     crispness_sep_navigational,
@@ -550,6 +551,7 @@ static menuitem_t Crispness2Menu[]=
     {3,"",	M_CrispyToggleSoundfixes,'m'},
     {3,"",	M_CrispyToggleSndChannels,'s'},
     {3,"",	M_CrispyToggleSoundMono,'m'},
+    {3,"",	M_CrispyTogglePitchShift,'v'},
     {-1,"",0,'\0'},
     {-1,"",0,'\0'},
     {3,"",	M_CrispyToggleExtAutomap,'e'},
@@ -1736,6 +1738,7 @@ static void M_DrawCrispness2(void)
     M_DrawCrispnessItem(crispness_soundfix, "Misc. Sound Fixes", crispy->soundfix, true);
     M_DrawCrispnessMultiItem(crispness_sndchannels, "Sound Channels", multiitem_sndchannels, snd_channels >> 4, snd_sfxdevice != SNDDEVICE_PCSPEAKER);
     M_DrawCrispnessItem(crispness_soundmono, "Mono SFX", crispy->soundmono, true);
+    M_DrawCrispnessItem(crispness_pitchshift, "Vary Sound Pitch", snd_pitchshift, snd_sfxdevice != SNDDEVICE_PCSPEAKER);
 
     M_DrawCrispnessSeparator(crispness_sep_navigational, "Navigational");
     M_DrawCrispnessItem(crispness_extautomap, "Extended Automap colors", crispy->extautomap, true);

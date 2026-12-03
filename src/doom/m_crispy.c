@@ -495,6 +495,14 @@ void M_CrispyToggleRenderScale(int choice)
     I_GL_SetRenderScale(gl_render_scale);
 }
 
+// [Daniel DOOM] random pitch variation of sound effects, as in Doom 1.1
+// and 1.2 (uses the menu random numbers, so demos stay in sync)
+void M_CrispyTogglePitchShift(int choice)
+{
+    choice = 0;
+    snd_pitchshift = !snd_pitchshift;
+}
+
 // [Daniel DOOM]
 void M_CrispyToggleAlwaysRun(int choice)
 {

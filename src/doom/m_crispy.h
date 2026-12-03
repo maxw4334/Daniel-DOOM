@@ -81,6 +81,7 @@ extern void M_CrispyToggleFpsLimit(int choice);
 extern void M_CrispyToggleHires(int choice);
 extern void M_CrispyToggleAlwaysRun(int choice);
 extern void M_CrispyToggleRenderer(int choice);
+extern void M_CrispyTogglePitchShift(int choice);
 extern void M_CrispyToggleRenderScale(int choice);
 extern void M_CrispyToggleJumping(int choice);
 extern void M_CrispyToggleLeveltime(int choice);
