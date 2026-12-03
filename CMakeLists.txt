@@ -1,7 +1,7 @@
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 cmake_minimum_required(VERSION 3.7.2)
-project("Daniel DOOM" VERSION 0.3.0 LANGUAGES C)
+project("Daniel DOOM" VERSION 0.3.1 LANGUAGES C)
 # Based on Crispy Doom 7.2 (https://github.com/fabiangreffrath/crispy-doom),
 # itself based on Chocolate Doom (https://github.com/chocolate-doom/chocolate-doom)
 
