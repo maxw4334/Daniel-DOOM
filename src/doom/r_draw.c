@@ -36,6 +36,7 @@
 
 // State.
 #include "doomstat.h"
+#include "i_glvideo.h" // [Daniel DOOM] I_GL_HOLE
 
 static void R_ColumnArgs (drawargs_t *a);
 static void R_SpanArgs (drawargs_t *a);
@@ -463,6 +464,64 @@ void R_DrawFuzzColumn (void)
     R_DrawFuzzColumn_a(&a);
     fuzzpos = a.c.fuzzpos;
 }
+
+#ifndef CRISPY_TRUECOLOR
+//
+// [Daniel DOOM] R_DrawFuzzColumnGL
+// The weapon of an invisible player in the hardware renderer.  Where the
+// 2D layer is see-through (I_GL_HOLE), darkening it would turn it into a
+// solid colour; mark the pixel as shadow instead, darker or lighter as
+// the fuzz table says, and the overlay shader darkens the 3D view there.
+//
+void R_DrawFuzzColumnGL (void)
+{
+    int count, x, x2;
+    pixel_t *dest, *dest2;
+
+    if (!dc_yl)
+        dc_yl = 1;
+    if (dc_yh == viewheight-1)
+        dc_yh = viewheight - 2;
+
+    count = dc_yh - dc_yl;
+    if (count < 0)
+        return;
+
+    x = dc_x << detailshift;
+    x2 = detailshift ? x + 1 : x;
+    if ((unsigned) x2 >= (unsigned) viewwidth)
+        return;
+
+    dest = ylookup[dc_yl] + columnofs[flipviewwidth[x]];
+    dest2 = ylookup[dc_yl] + columnofs[flipviewwidth[x2]];
+
+    do
+    {
+        const pixel_t mark = fuzzoffset[fuzzpos] > 0 ? I_GL_SHADOW
+                                                      : I_GL_SHADOW_LIGHT;
+        pixel_t *d = dest;
+
+        do
+        {
+            if (*d == I_GL_HOLE || *d == I_GL_SHADOW
+             || *d == I_GL_SHADOW_LIGHT)
+            {
+                *d = mark;
+            }
+            else
+            {
+                *d = colormaps[6*256+d[SCREENWIDTH*fuzzoffset[fuzzpos]]];
+            }
+        } while (d != dest2 && (d = dest2));
+
+        if (++fuzzpos == FUZZTABLE)
+            fuzzpos = 0;
+
+        dest += SCREENWIDTH;
+        dest2 += SCREENWIDTH;
+    } while (count--);
+}
+#endif
 
 // low detail mode version
  

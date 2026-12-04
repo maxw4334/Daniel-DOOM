@@ -96,6 +96,11 @@ typedef ptrdiff_t GLsizeiptr;
 // DOOM.WAD and DOOM2.WAD); marks "see through to the 3D view".
 #define I_GL_HOLE 251
 
+// [Daniel DOOM] Also unused by any 2D graphic: the weapon of an invisible
+// player, drawn as a darker or lighter shadow over the 3D view.
+#define I_GL_SHADOW 247
+#define I_GL_SHADOW_LIGHT 240
+
 #if defined(_WIN32) && !defined(_WIN64)
 #define I_GL_APIENTRY __stdcall
 #else

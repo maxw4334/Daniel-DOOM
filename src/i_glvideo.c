@@ -68,6 +68,8 @@ static const char overlay_fs[] =
     "    ivec2 t = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);\n"
     "    int index = int(texelFetch(buffer, t, 0).r * 255.0 + 0.5);\n"
     "    if (holes != 0 && index == " "251" ") discard;\n"
+    "    if (holes != 0 && index == " "247" ") { color = vec4(0.0, 0.0, 0.0, 0.55); return; }\n"
+    "    if (holes != 0 && index == " "240" ") { color = vec4(0.0, 0.0, 0.0, 0.3); return; }\n"
     "    color = vec4(texelFetch(palette, ivec2(index, 0), 0).rgb, 1.0);\n"
     "}\n";
 
@@ -402,7 +404,9 @@ void I_GL_Present(const byte *buffer, int w, int h, int display_h,
 
     qglDisable(GL_SCISSOR_TEST);
     qglDisable(GL_DEPTH_TEST);
-    qglDisable(GL_BLEND);
+    // Shadow pixels (an invisible player's weapon) blend over the 3D view.
+    qglEnable(GL_BLEND);
+    qglBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     qglViewport(disp_x, disp_y, disp_w, disp_h);
     qglUseProgram(overlay_program);
     qglUniform1i(overlay_u_buffer, 0);

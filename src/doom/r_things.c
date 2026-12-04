@@ -38,6 +38,7 @@
 #include "v_trans.h" // [crispy] colored blood sprites
 #include "p_local.h" // [crispy] MLOOKUNIT
 #include "r_bmaps.h" // [crispy] R_BrightmapForTexName()
+#include "r_gl.h" // [Daniel DOOM] R_GL_Active()
 
 
 #define MINZ				(FRACUNIT*4)
@@ -487,7 +488,13 @@ R_DrawVisSprite
     if (!dc_colormap[0])
     {
 	// NULL colormap = shadow draw
+	// [Daniel DOOM] the hardware renderer only draws the weapon here,
+	// over a see-through layer that plain fuzz would paint solid.
+#ifndef CRISPY_TRUECOLOR
+	colfunc = R_GL_Active() ? R_DrawFuzzColumnGL : fuzzcolfunc;
+#else
 	colfunc = fuzzcolfunc;
+#endif
     }
     else if (vis->mobjflags & MF_TRANSLATION)
     {
@@ -508,7 +515,10 @@ R_DrawVisSprite
 	    (vis->mobjflags & MF_NOGRAVITY && crispy->translucency & TRANSLUCENCY_MISSILE) ||
 	    (vis->mobjflags & MF_COUNTITEM && crispy->translucency & TRANSLUCENCY_ITEM))
 	{
-	    colfunc = tlcolfunc;
+	    // [Daniel DOOM] blending with the hardware renderer's see-through
+	    // layer would make a solid colour: draw such a sprite (a gun
+	    // flash) opaque there.
+	    colfunc = R_GL_Active() ? basecolfunc : tlcolfunc;
 	}
 #ifdef CRISPY_TRUECOLOR
 	blendfunc = vis->blendfunc;

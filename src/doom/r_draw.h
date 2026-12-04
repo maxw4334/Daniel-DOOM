@@ -74,6 +74,7 @@ void 	R_DrawColumnLow (void);
 // The Spectre/Invisibility effect.
 void 	R_DrawFuzzColumn (void);
 void 	R_DrawFuzzColumnLow (void);
+void 	R_DrawFuzzColumnGL (void); // [Daniel DOOM] hardware renderer
 
 // [crispy] draw fuzz effect independent of rendering frame rate
 void R_SetFuzzPosTic (void);
