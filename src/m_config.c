@@ -2531,6 +2531,7 @@ static default_t extra_defaults_list[] =
 
     CONFIG_VARIABLE_INT(crispy_hires),
     CONFIG_VARIABLE_INT(crispy_resolution),
+    CONFIG_VARIABLE_INT(crispy_renderthreads),
 
     //!
     // @game doom

@@ -1,0 +1,25 @@
+// [Daniel DOOM] Included before a drawer that reads a drawargs_t *a in
+// place of the dc_ and ds_ globals (r_draw.c); r_drawargs_off.h after.
+// No include guard: it is meant to be included many times.
+
+#define dc_colormap     (a->colormap)
+#define dc_brightmap    (a->brightmap)
+#define dc_source       (a->source)
+#define dc_translation  (a->translation)
+#define dc_iscale       (a->c.iscale)
+#define dc_texturemid   (a->c.texturemid)
+#define dc_x            (a->c.x)
+#define dc_yl           (a->c.yl)
+#define dc_yh           (a->c.yh)
+#define dc_texheight    (a->c.texheight)
+#define fuzzpos         (a->c.fuzzpos)
+#define ds_colormap     (a->colormap)
+#define ds_brightmap    (a->brightmap)
+#define ds_source       (a->source)
+#define ds_xfrac        (a->s.xfrac)
+#define ds_yfrac        (a->s.yfrac)
+#define ds_xstep        (a->s.xstep)
+#define ds_ystep        (a->s.ystep)
+#define ds_y            (a->s.y)
+#define ds_x1           (a->s.x1)
+#define ds_x2           (a->s.x2)

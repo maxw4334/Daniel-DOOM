@@ -100,6 +100,7 @@ set(GAME_SOURCE_FILES
     i_timer.c           i_timer.h
     i_truecolor.c       i_truecolor.h
     i_video.c           i_video.h
+    i_threads.c         i_threads.h
     i_videohr.c         i_videohr.h
     i_winmusic.c
     midifallback.c      midifallback.h

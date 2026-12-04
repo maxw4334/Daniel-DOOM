@@ -20,6 +20,35 @@
 #ifndef __R_DRAW__
 #define __R_DRAW__
 
+// [Daniel DOOM] Everything a column or span drawer reads, so that one can
+// be recorded and drawn later, on another thread (r_mt.c).
+typedef struct
+{
+    lighttable_t *colormap[2];
+    const byte *brightmap;
+    byte *source;
+    byte *translation;
+    union
+    {
+        struct
+        {
+            fixed_t iscale, texturemid;
+            int x, yl, yh, texheight, fuzzpos;
+        } c;
+        struct
+        {
+            fixed_t xfrac, yfrac, xstep, ystep;
+            int y, x1, x2;
+        } s;
+    };
+} drawargs_t;
+
+typedef void (*drawargsfunc_t) (drawargs_t *const a);
+
+void R_GetColumnArgs (drawargs_t *a);
+void R_GetSpanArgs (drawargs_t *a);
+drawargsfunc_t R_DrawFuncArgs (void (*fn) (void));
+
 
 
 

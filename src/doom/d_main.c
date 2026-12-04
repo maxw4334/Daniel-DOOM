@@ -493,6 +493,7 @@ void D_BindVariables(void)
     M_BindIntVariable("crispy_gamma",           &crispy->gamma);
     M_BindIntVariable("crispy_hires",           &crispy->hires);
     M_BindIntVariable("crispy_resolution",      &crispy->resolution);
+    M_BindIntVariable("crispy_renderthreads",   &crispy->renderthreads);
     M_BindIntVariable("crispy_jump",            &crispy->jump);
     M_BindIntVariable("crispy_leveltime",       &crispy->leveltime);
     M_BindIntVariable("crispy_mouselook",       &crispy->mouselook);

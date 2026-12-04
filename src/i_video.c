@@ -41,6 +41,7 @@
 #include "i_system.h"
 #include "i_timer.h"
 #include "i_glvideo.h" // [Daniel DOOM] hardware renderer
+#include "i_threads.h"
 #include "i_video.h"
 #include "m_argv.h"
 #include "m_config.h"
@@ -797,6 +798,50 @@ fixed_t fractionaltic;
 //
 // I_FinishUpdate
 //
+#ifndef CRISPY_TRUECOLOR
+// [Daniel DOOM] The paletted screen to 32 bits, a band of rows to each
+// thread: the same result as SDL_LowerBlit, which does it on one.
+
+#define BLIT_BANDS 32
+
+static Uint32 blit_palette[256];
+
+static void PaletteBlitBand(int band, void *unused)
+{
+    const int y0 = blit_rect.h * band / BLIT_BANDS;
+    const int y1 = blit_rect.h * (band + 1) / BLIT_BANDS;
+    const int w = blit_rect.w;
+    int x, y;
+
+    for (y = y0; y < y1; y++)
+    {
+        const byte *src = (const byte *) screenbuffer->pixels
+                          + y * screenbuffer->pitch;
+        Uint32 *dst = (Uint32 *) ((byte *) argbbuffer->pixels
+                                  + y * argbbuffer->pitch);
+
+        for (x = 0; x < w; x++)
+        {
+            dst[x] = blit_palette[src[x]];
+        }
+    }
+}
+
+static void I_ParallelPaletteBlit(void)
+{
+    const SDL_Color *c = screenbuffer->format->palette->colors;
+    int i;
+
+    for (i = 0; i < 256; i++)
+    {
+        blit_palette[i] = SDL_MapRGBA(argbbuffer->format,
+                                      c[i].r, c[i].g, c[i].b, c[i].a);
+    }
+
+    I_ParallelFor(BLIT_BANDS, PaletteBlitBand, NULL);
+}
+#endif
+
 void I_FinishUpdate (void)
 {
     static int lasttic;
@@ -928,7 +973,15 @@ void I_FinishUpdate (void)
 
     SDL_LockTexture(texture, &blit_rect, &argbbuffer->pixels,
                     &argbbuffer->pitch);
-    SDL_LowerBlit(screenbuffer, &blit_rect, argbbuffer, &blit_rect);
+    // [Daniel DOOM] on every core, when there are threads to spare
+    if (I_NumThreads() > 1)
+    {
+        I_ParallelPaletteBlit();
+    }
+    else
+    {
+        SDL_LowerBlit(screenbuffer, &blit_rect, argbbuffer, &blit_rect);
+    }
     SDL_UnlockTexture(texture);
 #else
     SDL_UpdateTexture(texture, NULL, argbbuffer->pixels, argbbuffer->pitch);

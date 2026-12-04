@@ -37,6 +37,9 @@
 // State.
 #include "doomstat.h"
 
+static void R_ColumnArgs (drawargs_t *a);
+static void R_SpanArgs (drawargs_t *a);
+
 
 // ?
 //#define MAXWIDTH			1120
@@ -104,7 +107,8 @@ int			dccount;
 // [crispy] replace R_DrawColumn() with Lee Killough's implementation
 // found in MBF to fix Tutti-Frutti, taken from mbfsrc/R_DRAW.C:99-1979
 
-void R_DrawColumn (void) 
+#include "r_drawargs_on.h"
+static inline void R_DrawColumn_a (drawargs_t *const a)
 { 
     int			count; 
     pixel_t*		dest;
@@ -178,6 +182,15 @@ void R_DrawColumn (void)
     } while (count--); 
   }
 } 
+#include "r_drawargs_off.h"
+
+void R_DrawColumn (void)
+{
+    drawargs_t a;
+
+    R_ColumnArgs(&a);
+    R_DrawColumn_a(&a);
+}
 
 
 
@@ -240,7 +253,8 @@ void R_DrawColumn (void)
 #endif
 
 
-void R_DrawColumnLow (void) 
+#include "r_drawargs_on.h"
+static inline void R_DrawColumnLow_a (drawargs_t *const a)
 { 
     int			count; 
     pixel_t*		dest; 
@@ -316,6 +330,15 @@ void R_DrawColumnLow (void)
     } while (count--);
   }
 }
+#include "r_drawargs_off.h"
+
+void R_DrawColumnLow (void)
+{
+    drawargs_t a;
+
+    R_ColumnArgs(&a);
+    R_DrawColumnLow_a(&a);
+}
 
 
 //
@@ -362,7 +385,8 @@ void R_SetFuzzPosDraw (void)
 //  could create the SHADOW effect,
 //  i.e. spectres and invisible players.
 //
-void R_DrawFuzzColumn (void) 
+#include "r_drawargs_on.h"
+static inline void R_DrawFuzzColumn_a (drawargs_t *const a)
 { 
     int			count; 
     pixel_t*		dest;
@@ -429,10 +453,21 @@ void R_DrawFuzzColumn (void)
 #endif
     }
 } 
+#include "r_drawargs_off.h"
+
+void R_DrawFuzzColumn (void)
+{
+    drawargs_t a;
+
+    R_ColumnArgs(&a);
+    R_DrawFuzzColumn_a(&a);
+    fuzzpos = a.c.fuzzpos;
+}
 
 // low detail mode version
  
-void R_DrawFuzzColumnLow (void) 
+#include "r_drawargs_on.h"
+static inline void R_DrawFuzzColumnLow_a (drawargs_t *const a)
 { 
     int			count; 
     pixel_t*		dest;
@@ -511,6 +546,16 @@ void R_DrawFuzzColumnLow (void)
 #endif
     }
 } 
+#include "r_drawargs_off.h"
+
+void R_DrawFuzzColumnLow (void)
+{
+    drawargs_t a;
+
+    R_ColumnArgs(&a);
+    R_DrawFuzzColumnLow_a(&a);
+    fuzzpos = a.c.fuzzpos;
+}
  
   
   
@@ -528,7 +573,8 @@ void R_DrawFuzzColumnLow (void)
 byte*	dc_translation;
 byte*	translationtables;
 
-void R_DrawTranslatedColumn (void) 
+#include "r_drawargs_on.h"
+static inline void R_DrawTranslatedColumn_a (drawargs_t *const a)
 { 
     int			count; 
     pixel_t*		dest;
@@ -573,8 +619,18 @@ void R_DrawTranslatedColumn (void)
 	frac += fracstep; 
     } while (count--); 
 } 
+#include "r_drawargs_off.h"
 
-void R_DrawTranslatedColumnLow (void) 
+void R_DrawTranslatedColumn (void)
+{
+    drawargs_t a;
+
+    R_ColumnArgs(&a);
+    R_DrawTranslatedColumn_a(&a);
+}
+
+#include "r_drawargs_on.h"
+static inline void R_DrawTranslatedColumnLow_a (drawargs_t *const a)
 { 
     int			count; 
     pixel_t*		dest; 
@@ -627,8 +683,18 @@ void R_DrawTranslatedColumnLow (void)
 	frac += fracstep; 
     } while (count--); 
 } 
+#include "r_drawargs_off.h"
 
-void R_DrawTLColumn (void)
+void R_DrawTranslatedColumnLow (void)
+{
+    drawargs_t a;
+
+    R_ColumnArgs(&a);
+    R_DrawTranslatedColumnLow_a(&a);
+}
+
+#include "r_drawargs_on.h"
+static inline void R_DrawTLColumn_a (drawargs_t *const a)
 {
     int			count;
     pixel_t*		dest;
@@ -670,9 +736,19 @@ void R_DrawTLColumn (void)
 	frac += fracstep;
     } while (count--);
 }
+#include "r_drawargs_off.h"
+
+void R_DrawTLColumn (void)
+{
+    drawargs_t a;
+
+    R_ColumnArgs(&a);
+    R_DrawTLColumn_a(&a);
+}
 
 // [crispy] draw translucent column, low-resolution version
-void R_DrawTLColumnLow (void)
+#include "r_drawargs_on.h"
+static inline void R_DrawTLColumnLow_a (drawargs_t *const a)
 {
     int			count;
     pixel_t*		dest;
@@ -720,6 +796,15 @@ void R_DrawTLColumnLow (void)
 
 	frac += fracstep;
     } while (count--);
+}
+#include "r_drawargs_off.h"
+
+void R_DrawTLColumnLow (void)
+{
+    drawargs_t a;
+
+    R_ColumnArgs(&a);
+    R_DrawTLColumnLow_a(&a);
 }
 
 //
@@ -790,7 +875,8 @@ int			dscount;
 
 //
 // Draws the actual span.
-void R_DrawSpan (void) 
+#include "r_drawargs_on.h"
+static inline void R_DrawSpan_a (drawargs_t *const a)
 { 
 //  unsigned int position, step;
     pixel_t *dest;
@@ -847,6 +933,15 @@ void R_DrawSpan (void)
         ds_yfrac += ds_ystep;
 
     } while (count--);
+}
+#include "r_drawargs_off.h"
+
+void R_DrawSpan (void)
+{
+    drawargs_t a;
+
+    R_SpanArgs(&a);
+    R_DrawSpan_a(&a);
 }
 
 
@@ -927,7 +1022,8 @@ void R_DrawSpan (void)
 //
 // Again..
 //
-void R_DrawSpanLow (void)
+#include "r_drawargs_on.h"
+static inline void R_DrawSpanLow_a (drawargs_t *const a)
 {
 //  unsigned int position, step;
     unsigned int xtemp, ytemp;
@@ -986,8 +1082,18 @@ void R_DrawSpanLow (void)
 
     } while (count--);
 }
+#include "r_drawargs_off.h"
 
-void R_DrawSpanSolid (void)
+void R_DrawSpanLow (void)
+{
+    drawargs_t a;
+
+    R_SpanArgs(&a);
+    R_DrawSpanLow_a(&a);
+}
+
+#include "r_drawargs_on.h"
+static inline void R_DrawSpanSolid_a (drawargs_t *const a)
 {
     const byte source = *ds_source;
     pixel_t *dest;
@@ -1012,8 +1118,18 @@ void R_DrawSpanSolid (void)
 	*dest = ds_colormap[ds_brightmap[source]][source];
     } while (count--);
 }
+#include "r_drawargs_off.h"
 
-void R_DrawSpanSolidLow (void)
+void R_DrawSpanSolid (void)
+{
+    drawargs_t a;
+
+    R_SpanArgs(&a);
+    R_DrawSpanSolid_a(&a);
+}
+
+#include "r_drawargs_on.h"
+static inline void R_DrawSpanSolidLow_a (drawargs_t *const a)
 {
     const byte source = *ds_source;
     pixel_t *dest;
@@ -1043,6 +1159,15 @@ void R_DrawSpanSolidLow (void)
 	dest = ylookup[ds_y] + columnofs[flipviewwidth[ds_x1++]];
 	*dest = ds_colormap[ds_brightmap[source]][source];
     } while (count--);
+}
+#include "r_drawargs_off.h"
+
+void R_DrawSpanSolidLow (void)
+{
+    drawargs_t a;
+
+    R_SpanArgs(&a);
+    R_DrawSpanSolidLow_a(&a);
 }
 
 //
@@ -1240,3 +1365,79 @@ void R_DrawViewBorder (void)
 } 
  
  
+
+
+// [Daniel DOOM] The parameters the drawers read, from the globals the
+// renderer sets. Render threads pass recorded ones instead (r_mt.c).
+
+static void R_ColumnArgs (drawargs_t *a)
+{
+    a->colormap[0] = dc_colormap[0];
+    a->colormap[1] = dc_colormap[1];
+    a->brightmap = dc_brightmap;
+    a->source = dc_source;
+    a->translation = dc_translation;
+    a->c.iscale = dc_iscale;
+    a->c.texturemid = dc_texturemid;
+    a->c.x = dc_x;
+    a->c.yl = dc_yl;
+    a->c.yh = dc_yh;
+    a->c.texheight = dc_texheight;
+    a->c.fuzzpos = fuzzpos;
+}
+
+static void R_SpanArgs (drawargs_t *a)
+{
+    a->colormap[0] = ds_colormap[0];
+    a->colormap[1] = ds_colormap[1];
+    a->brightmap = ds_brightmap;
+    a->source = ds_source;
+    a->s.xfrac = ds_xfrac;
+    a->s.yfrac = ds_yfrac;
+    a->s.xstep = ds_xstep;
+    a->s.ystep = ds_ystep;
+    a->s.y = ds_y;
+    a->s.x1 = ds_x1;
+    a->s.x2 = ds_x2;
+}
+
+void R_GetColumnArgs (drawargs_t *a)
+{
+    R_ColumnArgs(a);
+}
+
+void R_GetSpanArgs (drawargs_t *a)
+{
+    R_SpanArgs(a);
+}
+
+// The version of a drawer that takes its parameters from a drawargs_t.
+
+drawargsfunc_t R_DrawFuncArgs (void (*fn) (void))
+{
+    static const struct { void (*fn) (void); drawargsfunc_t a; } funcs[] =
+    {
+        {R_DrawColumn, R_DrawColumn_a},
+        {R_DrawColumnLow, R_DrawColumnLow_a},
+        {R_DrawFuzzColumn, R_DrawFuzzColumn_a},
+        {R_DrawFuzzColumnLow, R_DrawFuzzColumnLow_a},
+        {R_DrawTranslatedColumn, R_DrawTranslatedColumn_a},
+        {R_DrawTranslatedColumnLow, R_DrawTranslatedColumnLow_a},
+        {R_DrawTLColumn, R_DrawTLColumn_a},
+        {R_DrawTLColumnLow, R_DrawTLColumnLow_a},
+        {R_DrawSpan, R_DrawSpan_a},
+        {R_DrawSpanLow, R_DrawSpanLow_a},
+        {R_DrawSpanSolid, R_DrawSpanSolid_a},
+        {R_DrawSpanSolidLow, R_DrawSpanSolidLow_a},
+    };
+    int i;
+
+    for (i = 0; i < arrlen(funcs); i++)
+    {
+        if (funcs[i].fn == fn)
+        {
+            return funcs[i].a;
+        }
+    }
+    return NULL;
+}

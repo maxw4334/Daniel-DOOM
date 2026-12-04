@@ -65,6 +65,7 @@ typedef struct
 	int gamma;
 	int hires;
 	int resolution; // [Daniel DOOM] render lines (Doom only)
+	int renderthreads; // [Daniel DOOM] 0: one per core
 	int jump;
 	int leveltime;
 	int mouselook;
