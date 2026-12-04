@@ -44,6 +44,7 @@ m_background.h                  \
 m_crispy.c         m_crispy.h   \
 m_random.c         m_random.h   \
 p_bexptr.c                      \
+p_action3.c          p_action3.h          \
 p_blockmap.c                    \
 p_ceilng.c                      \
 p_doors.c                       \

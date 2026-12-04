@@ -25,6 +25,8 @@
 #include "deh_io.h"
 #include "deh_main.h"
 
+#include "p_action3.h" // [Daniel] WebAssembly: 3-argument action wrappers
+
 extern void A_Light0();
 extern void A_WeaponReady();
 extern void A_Lower();

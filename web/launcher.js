@@ -161,6 +161,15 @@ var Module = {
   print: (t) => console.log(t),
   printErr: (t) => console.warn(t),
   preRun: [() => {
+    // Files that ship with the page (served as text, the only kind of
+    // file the artifact host serves besides scripts and media).
+    FS.mkdir('/data');
+    ENV.DOOMWADPATH = '/data';
+    addRunDependency('doom12');
+    fetch('doom12.deh.txt').then((r) => r.ok ? r.text() : Promise.reject(r.status))
+      .then((t) => FS.writeFile('/data/doom12.deh', t))
+      .catch((e) => console.warn('doom12.deh:', e))
+      .finally(() => removeRunDependency('doom12'));
     FS.mkdir(WADDIR);
     try { FS.mkdir(HOMEDIR); } catch (e) {}
     ENV.HOME = HOMEDIR;

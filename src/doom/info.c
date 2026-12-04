@@ -64,6 +64,8 @@ const char *sprnames[] = {
 
 
 // Doesn't work with g++, needs actionf_p1
+#include "p_action3.h" // [Daniel] WebAssembly: 3-argument action wrappers
+
 void  A_Light0();
 void A_WeaponReady();
 void A_Lower();

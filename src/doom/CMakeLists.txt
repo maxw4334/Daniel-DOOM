@@ -36,6 +36,7 @@ add_library(doom STATIC
             m_menu.c        m_menu.h
             m_random.c      m_random.h
             p_bexptr.c
+    p_action3.c
             p_blockmap.c
             p_ceilng.c
             p_doors.c

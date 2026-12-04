@@ -66,7 +66,11 @@ static void RNG_Log (void *ra)
 
 int P_Random (void)
 {
+#ifdef __EMSCRIPTEN__
+    RNG_Log(NULL); // WebAssembly cannot read return addresses
+#else
     RNG_Log(__builtin_return_address(0));
+#endif
     prndindex = (prndindex+1)&0xff;
     return rndtable[prndindex];
 }

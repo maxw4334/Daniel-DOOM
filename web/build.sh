@@ -22,4 +22,6 @@ cd ..
 mkdir -p web/dist
 cp web/index.html web/launcher.js web/touch.js web/touch.css web/dist/
 cp build-web/src/daniel-doom.js build-web/src/daniel-doom.wasm web/dist/
+# Doom 1.0/1.2 emulation patch (CC BY 4.0, Michael Day), served as text.
+cp data/doom12/doom12.deh web/dist/doom12.deh.txt
 echo "web/dist is ready"

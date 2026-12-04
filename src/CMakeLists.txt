@@ -1,4 +1,11 @@
-foreach(SUBDIR doom heretic hexen strife setup alpha05)
+# The alphas are separate programs; the web build gets them as their own
+# WebAssembly modules later.
+if (DEFINED EMSCRIPTEN)
+    set(DANIEL_SUBDIRS doom heretic hexen strife setup)
+else()
+    set(DANIEL_SUBDIRS doom heretic hexen strife setup alpha05)
+endif()
+foreach(SUBDIR ${DANIEL_SUBDIRS})
     add_subdirectory("${SUBDIR}")
 endforeach()
 
