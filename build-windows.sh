@@ -12,3 +12,5 @@ cmake -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw64-toolchain.cmake -DCMAKE_
   -DCMAKE_DISABLE_FIND_PACKAGE_SampleRate=ON -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
 cmake --build build-win -j8 --target daniel-doom daniel-doom-alpha05
 cp win-deps/bin/SDL2.dll win-deps/bin/SDL2_mixer.dll build-win/src/
+# Doom 1.0/1.2 emulation patch (CC-BY 4.0, Michael Day) goes next to the exe.
+cp data/doom12/doom12.deh data/doom12/doom12.txt build-win/src/

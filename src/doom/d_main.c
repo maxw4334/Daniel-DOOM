@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "tables.h"
 #include <time.h> // [crispy] time_t, time(), struct tm, localtime()
 
 #include "config.h"
@@ -1264,6 +1265,7 @@ static const struct
     const char *cmdline;
     GameVersion_t version;
 } gameversions[] = {
+    {"Doom 1.0",             "1.0",        exe_doom_1_0},
     {"Doom 1.2",             "1.2",        exe_doom_1_2},
     {"Doom 1.5",             "1.5",        exe_doom_1_5},
     {"Doom 1.666",           "1.666",      exe_doom_1_666},
@@ -1392,6 +1394,20 @@ static void InitGameVersion(void)
                     {
                         break;
                     }
+                }
+            }
+
+            // [Daniel] Doom 1.0 (and 0.99) use the same demo format as 1.2
+            // but different game rules; recognise the 1.0 shareware IWAD
+            // by its size.
+            if (gameversion == exe_doom_1_2 && gamemode == shareware)
+            {
+                FILE *f = M_fopen(iwadfile, "rb");
+                if (f)
+                {
+                    if (M_FileLength(f) == 4207819)
+                        gameversion = exe_doom_1_0;
+                    fclose(f);
                 }
             }
         }
@@ -1578,9 +1594,18 @@ static void LoadIwadDeh(void)
         }
     }
 
+    // [Daniel] Doom 1.0 builds its own trigonometry tables at startup;
+    // use the same values.
+    if (gameversion == exe_doom_1_0)
+    {
+        memcpy(finesine, finesine10, sizeof(finesine));
+        memcpy(finetangent, finetangent10, sizeof(finetangent));
+        memcpy(tantoangle, tantoangle10, sizeof(tantoangle));
+    }
+
     // Doom 1.2 needs a separate Dehacked patch which must be downloaded and
     // installed next to the IWAD.
-    if (gameversion == exe_doom_1_2)
+    if (gameversion == exe_doom_1_2 || gameversion == exe_doom_1_0)
     {
         char *doom12_deh = NULL;
         char *dirname;
@@ -1611,6 +1636,25 @@ static void LoadIwadDeh(void)
         if (!DEH_LoadFile(doom12_deh))
         {
             I_Error("Failed to load doom12.deh needed for emulating v1.2.");
+        }
+
+        // [Daniel] Thing flags where DOOM.EXE 1.0 differs from 1.2: the
+        // skull keys also appear in deathmatch, and the radiation suit
+        // counts towards the item total.
+        if (gameversion == exe_doom_1_0)
+        {
+            for (int t = 0; t < NUMMOBJTYPES; t++)
+            {
+                switch (mobjinfo[t].doomednum)
+                {
+                    case 38: case 39: case 40:
+                        mobjinfo[t].flags &= ~MF_NOTDMATCH;
+                        break;
+                    case 2025:
+                        mobjinfo[t].flags |= MF_COUNTITEM;
+                        break;
+                }
+            }
         }
     }
 }

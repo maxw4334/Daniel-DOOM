@@ -512,6 +512,51 @@ P_LookForPlayers
     angle_t	an;
     fixed_t	dist;
 
+    // [Daniel] Doom 1.0: start from a random player slot on every call
+    // and try each of the four slots once (checked against DOOM.EXE 1.0).
+    if (gameversion == exe_doom_1_0)
+    {
+        int start = P_Random () & 3;
+        int i = start;
+
+        do
+        {
+            if (playeringame[i])
+            {
+                player = &players[i];
+
+                if (!(player->cheats & CF_NOTARGET)
+                 && player->health > 0
+                 && P_CheckSight (actor, player->mo))
+                {
+                    boolean ok = true;
+
+                    if (!allaround)
+                    {
+                        an = R_PointToAngle2 (actor->x, actor->y,
+                                              player->mo->x, player->mo->y)
+                           - actor->angle;
+                        if (an > ANG90 && an < ANG270)
+                        {
+                            dist = P_AproxDistance (player->mo->x - actor->x,
+                                                    player->mo->y - actor->y);
+                            if (dist > MELEERANGE)
+                                ok = false;
+                        }
+                    }
+                    if (ok)
+                    {
+                        actor->target = player->mo;
+                        return true;
+                    }
+                }
+            }
+            i = (i + 1) & 3;
+        } while (i != start);
+
+        return false;
+    }
+
     c = 0;
     stop = (actor->lastlook-1)&3;
 	

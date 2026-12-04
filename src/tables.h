@@ -46,14 +46,20 @@
 #define ANGLETOFINESHIFT	19		
 
 // Effective size is 10240.
-extern const fixed_t finesine[5*FINEANGLES/4];
+extern fixed_t finesine[5*FINEANGLES/4];
 
 // Re-use data, is just PI/2 pahse shift.
 extern const fixed_t *finecosine;
 
 
 // Effective size is 4096.
-extern const fixed_t finetangent[FINEANGLES/2];
+extern fixed_t finetangent[FINEANGLES/2];
+
+// [Daniel] Doom 1.0's own tables (src/doom/tables10.c)
+extern const fixed_t finesine10[5*FINEANGLES/4];
+extern const fixed_t finetangent10[FINEANGLES/2];
+extern const fixed_t sine256_10[256];
+extern const fixed_t cosine256_10[256];
 
 // Gamma correction tables.
 extern const byte gammatable[5][256];
@@ -84,7 +90,8 @@ typedef unsigned int angle_t;
 // Effective size is 2049;
 // The +1 size is to handle the case when x==y
 //  without additional checking.
-extern const angle_t tantoangle[SLOPERANGE+1];
+extern angle_t tantoangle[SLOPERANGE+1];
+extern const angle_t tantoangle10[SLOPERANGE+1];
 
 
 // Utility function,

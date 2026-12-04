@@ -199,7 +199,8 @@ void P_XYMovement (mobj_t* mo)
 	
     do
     {
-	if (xmove > MAXMOVE/2 || ymove > MAXMOVE/2)
+	// [Daniel] Doom 1.0 makes the whole move in one step.
+	if (gameversion != exe_doom_1_0 && (xmove > MAXMOVE/2 || ymove > MAXMOVE/2))
 	{
 	    ptryx = mo->x + xmove/2;
 	    ptryy = mo->y + ymove/2;
@@ -671,6 +672,10 @@ P_SpawnMobjSafe
     if (gameskill != sk_nightmare)
 	mobj->reactiontime = info->reactiontime;
     
+    // [Daniel] Doom 1.0 has no lastlook and draws no random number here.
+    if (gameversion == exe_doom_1_0)
+    mobj->lastlook = 0;
+    else
     mobj->lastlook = safe ? Crispy_Random () % MAXPLAYERS : P_Random () % MAXPLAYERS;
     // do not set the state with P_SetMobjState,
     // because action routines can not be called yet

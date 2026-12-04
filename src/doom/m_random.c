@@ -48,8 +48,25 @@ int	prndindex = 0;
 int	crndindex = 0;
 
 // Which one is deterministic?
+// [Daniel] Developer aid for checking old-version demo sync against the
+// original executables: DANIEL_RNGLOG=<file> logs the gametic of every
+// P_Random call.
+#include <stdio.h>
+#include <stdlib.h>
+#include "doomstat.h"
+static void RNG_Log (void *ra)
+{
+    static FILE *fp; static int init;
+    if (!init) { const char *p = getenv("DANIEL_RNGLOG"); init = 1; if (p) fp = fopen(p, "w"); }
+    if (fp) fprintf(fp, "%d %lx %d %d %d\n", gametic, (unsigned long)((char *)ra - (char *)RNG_Log), prndindex,
+                    players[0].mo ? players[0].mo->x : 0, players[0].mo ? players[0].mo->y : 0);
+    if (fp && getenv("DANIEL_RNGLOG_MOM") && players[0].mo)
+        fprintf(fp, " mom %d %d %d z %d\n", players[0].mo->momx, players[0].mo->momy, players[0].mo->momz, players[0].mo->z);
+}
+
 int P_Random (void)
 {
+    RNG_Log(__builtin_return_address(0));
     prndindex = (prndindex+1)&0xff;
     return rndtable[prndindex];
 }

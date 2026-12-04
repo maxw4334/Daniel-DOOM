@@ -1,0 +1,116 @@
+Patch File for DeHackEd v3.0
+
+# Note: Use the pound sign ('#') to start comment lines.
+
+Doom version = 19
+Patch format = 6
+
+# Max health is 199
+# No armor limit, set to INT_MAX
+ 
+Misc 0
+Max Health = 199
+Max Soulsphere = 199
+Max Armor = 2147483647
+
+# Count Lost Soul kills
+
+Thing 19 (Lost Soul)
+Bits = 4211206
+
+# Possessed Sergeant is not fullbright when attacking
+
+Frame 218
+Sprite subnumber = 5
+
+# Spider Mastermind is not fullbright when attacking
+
+Frame 615
+Sprite subnumber = 0
+
+Frame 616
+Sprite subnumber = 6
+
+Frame 617
+Sprite subnumber = 7
+
+Frame 618
+Sprite subnumber = 7
+
+# Supercharge is not fullbright
+
+Frame 842
+Sprite subnumber = 0
+
+Frame 843
+Sprite subnumber = 1
+
+Frame 844
+Sprite subnumber = 2
+
+Frame 845
+Sprite subnumber = 3
+
+Frame 846
+Sprite subnumber = 2
+
+Frame 847
+Sprite subnumber = 1
+
+# Invulnerability is not fullbright
+
+Frame 848
+Sprite subnumber = 0
+
+Frame 849
+Sprite subnumber = 1
+
+Frame 850
+Sprite subnumber = 2
+
+Frame 851
+Sprite subnumber = 3
+
+# Berserk is not fullbright
+
+Frame 852
+Sprite subnumber = 0
+
+# Partial Invisibility is not fullbright
+
+Frame 853
+Sprite subnumber = 0
+
+Frame 854
+Sprite subnumber = 1
+
+Frame 855
+Sprite subnumber = 2
+
+Frame 856
+Sprite subnumber = 3
+
+# Radiation Shielding Suit is not fullbright
+
+Frame 861
+Sprite subnumber = 0
+
+# Computer Area Map is not fullbright
+
+Frame 862
+Sprite subnumber = 0
+
+Frame 863
+Sprite subnumber = 1
+
+Frame 864
+Sprite subnumber = 2
+
+Frame 865
+Sprite subnumber = 3
+
+Frame 866
+Sprite subnumber = 2
+
+Frame 867
+Sprite subnumber = 1

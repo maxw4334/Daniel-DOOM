@@ -1919,6 +1919,11 @@ void G_DoReborn (int playernum)
 { 
     int                             i; 
 	 
+    // [Daniel] Doom 1.2 and earlier end demo playback (and recording)
+    // when the player dies and respawns.
+    if (gameversion <= exe_doom_1_2 && G_CheckDemoStatus())
+        return;
+
     if (!netgame)
     {
 	// [crispy] if the player dies and the game has been loaded or saved
@@ -2142,6 +2147,10 @@ void G_DoCompleted (void)
     }
 	 
     gameaction = ga_nothing; 
+
+    // [Daniel] Doom 1.2 and earlier also end the demo on level exit.
+    if (gameversion <= exe_doom_1_2 && G_CheckDemoStatus())
+        return;
  
     for (i=0 ; i<MAXPLAYERS ; i++) 
 	if (playeringame[i]) 
@@ -3121,8 +3130,18 @@ void G_WriteDemoTiccmd (ticcmd_t* cmd)
 
     demo_start = demo_p;
 
+    // [Daniel] Doom 1.0 keeps moves as thrust (move * 2048) and stores
+    // thrust / 900 in demos; playback applies byte * 900.
+    if (gameversion == exe_doom_1_0 && !longtics)
+    {
+        *demo_p++ = (cmd->forwardmove * 2048) / 900;
+        *demo_p++ = (cmd->sidemove * 2048) / 900;
+    }
+    else
+    {
     *demo_p++ = cmd->forwardmove; 
     *demo_p++ = cmd->sidemove; 
+    }
 
     // If this is a longtics demo, record in higher resolution
  
@@ -3272,6 +3291,15 @@ void G_BeginRecording (void)
         *demo_p++ = consoleplayer;
     }
 	 
+    // [Daniel] Doom 1.0 demos stop after skill, episode and map.
+    if (!longtics && gameversion == exe_doom_1_0)
+    {
+        // the first tic is never applied on playback (see G_DoPlayDemo)
+        for (i=0 ; i<4 ; i++)
+            *demo_p++ = 0;
+        return;
+    }
+
     for (i=0 ; i<MAXPLAYERS ; i++) 
 	*demo_p++ = playeringame[i]; 		 
 } 
@@ -3431,6 +3459,20 @@ void G_DoPlayDemo (void)
     }
     
         
+    // [Daniel] Doom 1.0 demos have a 3-byte header (skill, episode, map)
+    // and are always single player.
+    if (olddemo && gameversion == exe_doom_1_0)
+    {
+        playeringame[0] = true;
+        for (i=1 ; i<MAXPLAYERS ; i++)
+            playeringame[i] = false;
+        // DOOM.EXE 1.0 reads the first tic during the level-load tic and
+        // never applies it (checked with -playdemo; its -timedemo applies
+        // it, which is why timed runs of these demos go out of sync).
+        if (*demo_p != DEMOMARKER)
+            demo_p += 4;
+    }
+    else
     for (i=0 ; i<MAXPLAYERS ; i++) 
 	playeringame[i] = *demo_p++; 
 
@@ -3553,6 +3595,7 @@ static size_t WriteCmdLineLump(MEMFILE *stream)
 
     switch (gameversion)
     {
+        case exe_doom_1_0:
         case exe_doom_1_2:
             mem_fputs(" -complevel 0", stream);
             break;

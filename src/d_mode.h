@@ -63,6 +63,7 @@ typedef enum
     exe_prbeta,      // NEWDOOM.EXE, press release pre-beta (Oct 4 1993);
                      // older than every release, so version comparisons
                      // give it the oldest behaviour
+    exe_doom_1_0,    // Doom 1.0 (and the 0.99 engine): shareware
     exe_doom_1_2,    // Doom 1.2: shareware and registered
     exe_doom_1_5,    // Doom 1.5: "
     exe_doom_1_666,  // Doom 1.666: for shareware, registered and commercial
