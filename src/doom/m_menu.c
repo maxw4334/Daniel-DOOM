@@ -706,6 +706,10 @@ enum
     crispness_oplchip,
     crispness_sep_music_,
 
+    crispness_sep_maps,
+    crispness_mapfixes,
+    crispness_sep_maps_,
+
     crispness5_next,
     crispness5_prev,
     crispness5_end
@@ -720,6 +724,9 @@ static menuitem_t Crispness5Menu[]=
     {3,"",	M_CrispyToggleMidiOut,'o'},
     {3,"",	M_CrispyToggleMidiReset,'r'},
     {3,"",	M_CrispyToggleOPLChip,'c'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleMapFixes,'f'},
     {-1,"",0,'\0'},
     {1,"",	M_CrispnessNext,'n'},
     {1,"",	M_CrispnessPrev,'p'},
@@ -1804,6 +1811,9 @@ static void M_DrawCrispness5(void)
                             multiitem_midireset[reset].name, have_out && midiout);
     M_DrawCrispnessTextItem(crispness_oplchip, "OPL Chip",
                             M_OPL3Enabled() ? "OPL3" : "OPL2 (as DOS Doom)", opl);
+
+    M_DrawCrispnessSeparator(crispness_sep_maps, "Maps");
+    M_DrawCrispnessItem(crispness_mapfixes, "Free Monsters Stuck in Walls", crispy->mapfixes, true);
 
     M_DrawCrispnessGoto(crispness5_next, "First Page >");
     M_DrawCrispnessGoto(crispness5_prev, "< Prev Page");

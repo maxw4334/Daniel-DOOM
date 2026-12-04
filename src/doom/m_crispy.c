@@ -889,3 +889,10 @@ void M_CrispyToggleOPLChip(int choice)
         S_ChangeMusicDevice(snd_musicdevice);
     }
 }
+
+// [Daniel] Takes effect the next time a map is loaded.
+void M_CrispyToggleMapFixes(int choice)
+{
+    choice = 0;
+    crispy->mapfixes = !crispy->mapfixes;
+}

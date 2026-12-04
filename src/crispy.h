@@ -69,6 +69,7 @@ typedef struct
 	int mouselook;
 	int neghealth;
 	int overunder;
+	int mapfixes; // [Daniel] free monsters the IWAD maps put inside walls
 	int pitch;
 	int playercoords;
 	int secretmessage;

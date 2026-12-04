@@ -2570,6 +2570,7 @@ static default_t extra_defaults_list[] =
     //
 
     CONFIG_VARIABLE_INT(crispy_overunder),
+    CONFIG_VARIABLE_INT(crispy_mapfixes),
 
     //!
     // @game doom

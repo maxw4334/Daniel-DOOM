@@ -490,6 +490,56 @@ void P_LoadNodes (int lump)
 
 //
 // P_LoadThings
+// [Daniel] Monsters that the original maps place partly inside a solid
+// wall. A monster whose box crosses a one-sided line can only move to
+// a spot that clears the line in one step, so the Doom II MAP02 sergeant
+// (12 units into the wall by the blue key) never moves at all. Each one
+// is pushed just clear of the wall, into the room it faces. Only for the
+// IWAD's own map, and never during demos or net games, which must keep
+// the original positions to stay in sync.
+
+typedef struct
+{
+    GameMission_t mission;
+    int episode, map, index;
+    short type, x, y, newx, newy;
+} stuckthing_t;
+
+static const stuckthing_t stuckthings[] =
+{
+    // Doom II MAP02: Underhalls
+    {doom2, 1, 2, 12, 3004, 1056, 960, 1061, 960},  // zombieman, 4 units in
+    {doom2, 1, 2, 85,    9,  944, 896,  944, 909},  // sergeant, 12 units in
+    {doom2, 1, 2, 98,    9,  992, 400,  992, 405},  // sergeant, in a corner
+};
+
+static void P_FixStuckThing(int lump, int index, mapthing_t *mt)
+{
+    if (!crispy->mapfixes || demoplayback || demorecording || netgame
+     || !W_IsIWADLump(lumpinfo[lump]))
+    {
+        return;
+    }
+
+    for (int i = 0; i < (int) arrlen(stuckthings); i++)
+    {
+        const stuckthing_t *s = &stuckthings[i];
+
+        if (s->mission == gamemission && s->map == gamemap
+         && (gamemode == commercial || s->episode == gameepisode)
+         && s->index == index && s->type == mt->type
+         && s->x == mt->x && s->y == mt->y)
+        {
+            fprintf(stderr, "P_FixStuckThing: thing %d (type %d) moved "
+                    "out of the wall to (%d, %d)\n", index, mt->type,
+                    s->newx, s->newy);
+            mt->x = s->newx;
+            mt->y = s->newy;
+            return;
+        }
+    }
+}
+
 //
 void P_LoadThings (int lump)
 {
@@ -536,6 +586,8 @@ void P_LoadThings (int lump)
 	spawnthing.angle = SHORT(mt->angle);
 	spawnthing.type = SHORT(mt->type);
 	spawnthing.options = SHORT(mt->options);
+
+	P_FixStuckThing(lump, i, &spawnthing);
 	
 	P_SpawnMapThing(&spawnthing);
     }

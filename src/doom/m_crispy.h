@@ -94,6 +94,7 @@ extern void M_CrispyToggleSoundFontFx(int choice);
 extern void M_CrispyToggleMidiOut(int choice);
 extern void M_CrispyToggleMidiReset(int choice);
 extern void M_CrispyToggleOPLChip(int choice);
+extern void M_CrispyToggleMapFixes(int choice);
 extern void M_CrispyToggleRenderScale(int choice);
 extern void M_CrispyToggleJumping(int choice);
 extern void M_CrispyToggleLeveltime(int choice);
