@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.danieldoom'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.danieldoom'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '0.3.3'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    // Native libraries come prebuilt from build-native.sh (jniLibs).
+    // A fixed key keeps updates installable over earlier versions; it is
+    // not in the repository (see README.md).
+    signingConfigs {
+        own {
+            storeFile file('../daniel-doom.keystore')
+            storePassword 'daniel-doom'
+            keyAlias 'daniel-doom'
+            keyPassword 'daniel-doom'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig file('../daniel-doom.keystore').exists() ? signingConfigs.own : signingConfigs.debug
+        }
+        debug {
+            if (file('../daniel-doom.keystore').exists()) signingConfig signingConfigs.own
+        }
+    }
+    androidResources {
+        noCompress 'sf2'
+    }
+    packagingOptions {
+        jniLibs { useLegacyPackaging true }
+    }
+    lint { abortOnError false }
+}

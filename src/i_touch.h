@@ -1,0 +1,41 @@
+//
+// Copyright(C) 2026 Daniel DOOM contributors
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// DESCRIPTION:
+//    [Daniel DOOM] On-screen touch controls (Android).
+//
+
+#ifndef __I_TOUCH__
+#define __I_TOUCH__
+
+#include "SDL.h"
+
+// Set by the game: true while menus, title, intermission or finale are
+// up (the overlay shows menu buttons), and true on screens a tap moves on
+// from.
+extern int (*I_Touch_MenuMode) (void);
+extern int (*I_Touch_StartScreen) (void);
+
+// Called once the renderer exists.
+void I_Touch_Init(SDL_Renderer *renderer);
+
+// Every SDL event goes past this first; true if it was the overlay's.
+int I_Touch_Event(const SDL_Event *ev);
+
+// Once a tic, after the other input: posts the stick's movement.
+void I_Touch_Tic(void);
+
+// Draws the overlay over the finished frame, before it is presented.
+void I_Touch_Draw(void);
+
+#endif

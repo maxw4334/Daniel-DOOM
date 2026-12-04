@@ -41,6 +41,7 @@
 #include "i_system.h"
 #include "i_timer.h"
 #include "i_glvideo.h" // [Daniel DOOM] hardware renderer
+#include "i_touch.h" // [Daniel DOOM] on-screen touch controls
 #include "i_threads.h"
 #include "i_video.h"
 #include "m_argv.h"
@@ -181,6 +182,10 @@ static boolean gl_unavailable;
 // -hardware / -software override the setting for this run only.
 static boolean WantHardware(void)
 {
+#ifdef __ANDROID__
+    // OpenGL 3.3 is a desktop API; phones have OpenGL ES.
+    return false;
+#endif
     //!
     // @category video
     //
@@ -507,6 +512,10 @@ void I_GetEvent(void)
 
     while (SDL_PollEvent(&sdlevent))
     {
+        if (I_Touch_Event(&sdlevent))
+        {
+            continue;
+        }
         switch (sdlevent.type)
         {
             case SDL_KEYDOWN:
@@ -577,6 +586,8 @@ void I_StartTic (void)
     {
         I_UpdateJoystick();
     }
+
+    I_Touch_Tic();
 }
 
 void I_UpdateFracTic(void) // [crispy]
@@ -1017,6 +1028,8 @@ void I_FinishUpdate (void)
 	SDL_RenderCopy(renderer, curpane, NULL, NULL);
     }
 #endif
+
+    I_Touch_Draw();
 
     // Draw!
 
@@ -1742,6 +1755,8 @@ static void SetVideoMode(void)
                 SDL_GetError());
     }
 
+    I_Touch_Init(renderer);
+
     // Important: Set the "logical size" of the rendering context. At the same
     // time this also defines the aspect ratio that is preserved while scaling
     // and stretching the texture into the window.
@@ -1971,6 +1986,13 @@ void I_InitGraphics(void)
     }
 
     SetSDLVideoDriver();
+
+    // [Daniel DOOM] -touch on a desktop: the touch overlay, and the mouse
+    // standing in for a finger (for testing it without a touchscreen).
+    if (M_ParmExists("-touchmouse"))
+    {
+        SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");
+    }
 
     if (SDL_Init(SDL_INIT_VIDEO) < 0) 
     {

@@ -23,6 +23,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <locale.h> // [crispy] setlocale
+#ifdef __ANDROID__
+#include <unistd.h>
+#endif
 
 #include "SDL.h"
 
@@ -85,6 +88,26 @@ int main(int argc, char **argv)
 
     M_FindResponseFile();
     M_SetExeDir();
+
+#ifdef __ANDROID__
+    // [Daniel DOOM] Android: touches are the overlay's, not a mouse; the
+    // back button opens the menu; landscape only.  Everything lives in
+    // the app's folder, and the log goes there too.
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+    if (chdir(exedir) == 0)
+    {
+        setenv("DOOMWADDIR", exedir, 1);
+        if (freopen("daniel-doom.log", "w", stdout) != NULL)
+        {
+            setvbuf(stdout, NULL, _IONBF, 0);
+            dup2(fileno(stdout), fileno(stderr));
+            setvbuf(stderr, NULL, _IONBF, 0);
+        }
+    }
+#endif
 
 #if defined(_WIN32)
     // Daniel DOOM: a Windows GUI program has no console, so keep the

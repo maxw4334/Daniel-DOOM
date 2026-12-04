@@ -1,6 +1,6 @@
 # The alphas are separate programs; the web build gets them as their own
-# WebAssembly modules later.
-if (DEFINED EMSCRIPTEN)
+# WebAssembly modules later; Android has no desktop OpenGL for them.
+if (DEFINED EMSCRIPTEN OR ANDROID)
     set(DANIEL_SUBDIRS doom heretic hexen strife setup)
 else()
     set(DANIEL_SUBDIRS doom heretic hexen strife setup alpha05)
@@ -95,6 +95,7 @@ set(GAME_SOURCE_FILES
     i_sdlsound.c
     i_winaudio.c       i_winaudio.h
     i_glvideo.c        i_glvideo.h
+    i_touch.c          i_touch.h
     i_sound.c           i_sound.h
     i_musicsel.c        i_musicsel.h
     i_timer.c           i_timer.h
@@ -179,6 +180,15 @@ if(WIN32)
 	list(APPEND EXTRA_LIBS winmm shlwapi ole32)
 endif()
 
+if(ANDROID)
+    # [Daniel] On Android the game is libmain.so, which SDL's Java glue
+    # loads and calls SDL_main in (see android/).
+    add_library(main SHARED ${SOURCE_FILES_WITH_DEH})
+    target_include_directories(main PRIVATE ${GAME_INCLUDE_DIRS})
+    # FluidSynth is C++ inside; the NDK's static libc++ goes in with it.
+    target_link_libraries(main doom ${EXTRA_LIBS} c++_static c++abi android log)
+    set_target_properties(main PROPERTIES COMPILE_FLAGS "${SDL_FLAGS}")
+else()
 if(WIN32)
     add_executable("${PROGRAM_PREFIX}doom" WIN32 ${SOURCE_FILES_WITH_DEH} "${CMAKE_CURRENT_BINARY_DIR}/doom-res.rc")
 else()
@@ -188,6 +198,7 @@ endif()
 target_include_directories("${PROGRAM_PREFIX}doom" PRIVATE ${GAME_INCLUDE_DIRS})
 target_link_libraries("${PROGRAM_PREFIX}doom" doom ${EXTRA_LIBS})
 set_target_properties("${PROGRAM_PREFIX}doom" PROPERTIES COMPILE_FLAGS "${SDL_FLAGS}")
+endif()
 
 if(MSVC)
     set_target_properties("${PROGRAM_PREFIX}doom" PROPERTIES

@@ -81,6 +81,7 @@
 #include "statdump.h"
 
 #include "d_main.h"
+#include "i_touch.h" // [Daniel DOOM] touch controls
 
 #include "doom_icon.c"
 
@@ -1802,6 +1803,18 @@ void D_AddBetaSoundSource(const char *iwadfile)
 //
 // D_DoomMain
 //
+// [Daniel DOOM] What the touch overlay shows: menu buttons while a menu,
+// the title (with its demos), an intermission or a finale is up.
+static int TouchMenuMode(void)
+{
+    return menuactive || gamestate != GS_LEVEL || demoplayback;
+}
+
+static int TouchStartScreen(void)
+{
+    return !menuactive && (gamestate != GS_LEVEL || demoplayback);
+}
+
 void D_DoomMain (void)
 {
     int p;
@@ -1812,6 +1825,9 @@ void D_DoomMain (void)
     DEH_Init();
 
     I_AtExit(D_Endoom, false);
+
+    I_Touch_MenuMode = TouchMenuMode;
+    I_Touch_StartScreen = TouchStartScreen;
 
     // print banner
 

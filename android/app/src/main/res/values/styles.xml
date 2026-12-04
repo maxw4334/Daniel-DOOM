@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="LauncherTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#c8281e</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+    <style name="GameTheme" parent="android:Theme.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

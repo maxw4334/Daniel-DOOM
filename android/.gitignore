@@ -1,0 +1,12 @@
+# Built or fetched by build-native.sh
+deps/
+app/src/main/jniLibs/
+app/src/main/assets/
+app/src/main/java/org/libsdl/
+# Gradle
+.gradle/
+build/
+app/build/
+local.properties
+# The signing key stays out of the repository.
+*.keystore

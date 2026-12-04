@@ -23,6 +23,8 @@
 
 #include "SDL_stdinc.h"
 
+#include "SDL.h"
+
 #include "doomtype.h"
 #include "d_iwad.h"
 #include "i_system.h"
@@ -549,6 +551,17 @@ char *exedir = NULL;
 void M_SetExeDir(void)
 {
     char *dirname;
+
+#ifdef __ANDROID__
+    // [Daniel DOOM] The app's folder on shared storage (reachable over
+    // USB as Android/data/<app>/files): WADs, SoundFonts, settings, saves.
+    if (SDL_AndroidGetExternalStoragePath() != NULL)
+    {
+        exedir = M_StringJoin(SDL_AndroidGetExternalStoragePath(),
+                              DIR_SEPARATOR_S, NULL);
+        return;
+    }
+#endif
 
     dirname = M_DirName(myargv[0]);
     exedir = M_StringJoin(dirname, DIR_SEPARATOR_S, NULL);

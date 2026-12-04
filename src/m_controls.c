@@ -163,8 +163,8 @@ int key_weapon5 = '5';
 int key_weapon6 = '6';
 int key_weapon7 = '7';
 int key_weapon8 = '8';
-#ifdef __EMSCRIPTEN__
-// The web build's touch buttons send '[' and ']' to change weapon.
+#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+// The web and Android touch buttons send '[' and ']' to change weapon.
 int key_prevweapon = '[';
 int key_nextweapon = ']';
 #else
