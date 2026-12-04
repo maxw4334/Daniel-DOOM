@@ -896,10 +896,12 @@ void I_SetModernGamepadDefaults(void)
         { &joybnextweapon,  SDL_CONTROLLER_BUTTON_RIGHTSHOULDER },
         { &joybmenu,        SDL_CONTROLLER_BUTTON_START },
         { &joybautomap,     SDL_CONTROLLER_BUTTON_BACK },
+        { &joybjump,        SDL_CONTROLLER_BUTTON_X },
+        { &joybcrouch,      SDL_CONTROLLER_BUTTON_B },
     };
     int *unbound[] =
     {
-        &joybstrafe, &joybstrafeleft, &joybstraferight, &joybjump,
+        &joybstrafe, &joybstrafeleft, &joybstraferight,
         &joybuseartifact, &joybinvleft, &joybinvright,
         &joybflyup, &joybflydown, &joybflycenter,
     };
@@ -1030,6 +1032,58 @@ void I_StopRumble(void)
 }
 
 // Daniel DOOM: right stick up and down looks (with mouse look on).
+
+// Daniel DOOM: give an action a physical button in a config that already
+// has its own layout, only if the action has none and nothing else uses
+// that button.
+
+static void AddGamepadButton(int *var, int physical)
+{
+    int *actions[] =
+    {
+        &joybfire, &joybuse, &joybstrafe, &joybspeed, &joybstrafeleft,
+        &joybstraferight, &joybprevweapon, &joybnextweapon, &joybjump,
+        &joybcrouch, &joybmenu, &joybautomap, &joybuseartifact,
+        &joybinvleft, &joybinvright, &joybflyup, &joybflydown,
+        &joybflycenter,
+    };
+    boolean used[NUM_VIRTUAL_BUTTONS] = {0};
+    int i, free_slot = -1;
+
+    if (*var >= 0)
+    {
+        return;
+    }
+    for (i = 0; i < arrlen(actions); ++i)
+    {
+        if (*actions[i] >= 0 && *actions[i] < NUM_VIRTUAL_BUTTONS)
+        {
+            used[*actions[i]] = true;
+        }
+    }
+    for (i = 0; i < NUM_VIRTUAL_BUTTONS; ++i)
+    {
+        if (used[i] && joystick_physical_buttons[i] == physical)
+        {
+            return;     // the button already does something else
+        }
+        if (!used[i] && free_slot < 0)
+        {
+            free_slot = i;
+        }
+    }
+    if (free_slot >= 0)
+    {
+        *var = free_slot;
+        joystick_physical_buttons[free_slot] = physical;
+    }
+}
+
+void I_AddGamepadJumpCrouch(void)
+{
+    AddGamepadButton(&joybjump, SDL_CONTROLLER_BUTTON_X);
+    AddGamepadButton(&joybcrouch, SDL_CONTROLLER_BUTTON_B);
+}
 
 void I_SetGamepadLookDefaults(void)
 {

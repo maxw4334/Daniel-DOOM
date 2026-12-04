@@ -180,7 +180,8 @@ static void Open(void)
 #endif
     if (numconlines == 0)
     {
-        C_Printf("Daniel DOOM console. Type HELP for the commands.");
+        C_Printf("Daniel DOOM console, build " __DATE__ " " __TIME__ " UTC.");
+        C_Printf("Type HELP for the commands.");
     }
 }
 
@@ -751,9 +752,10 @@ static void Cmd_Pos(int argc, char **argv)
         C_Printf("Start a game first.");
         return;
     }
-    C_Printf("X %d  Y %d  Z %d  ANGLE %d", mo->x >> FRACBITS,
-             mo->y >> FRACBITS, mo->z >> FRACBITS,
-             (int) ((uint64_t) mo->angle * 360 >> 32));
+    C_Printf("X %d  Y %d  Z %d  ANGLE %d  EYES %d  HEIGHT %d",
+             mo->x >> FRACBITS, mo->y >> FRACBITS, mo->z >> FRACBITS,
+             (int) ((uint64_t) mo->angle * 360 >> 32),
+             (Player()->viewz - mo->z) >> FRACBITS, mo->height >> FRACBITS);
 }
 
 static void Cmd_Fps(int argc, char **argv)

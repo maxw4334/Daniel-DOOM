@@ -182,6 +182,9 @@ typedef struct player_s
 
     // [crispy] jumping
     unsigned int	jumpTics;
+    // [Daniel] crouching: shorter body, eyes lowered by crouchview
+    boolean	crouching;
+    fixed_t	crouchview;
 
     // [crispy] weapon recoil pitch
     fixed_t	recoilpitch, oldrecoilpitch;

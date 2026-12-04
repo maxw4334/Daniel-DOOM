@@ -56,7 +56,7 @@ static int external;
 
 enum
 {
-    B_FIRE, B_USE, B_RUN, B_PREV, B_NEXT, B_MAP, B_MENU, B_CON,
+    B_FIRE, B_USE, B_RUN, B_PREV, B_NEXT, B_MAP, B_MENU,
     B_UP, B_DOWN, B_LEFT, B_RIGHT, B_OK, B_BACK, B_YES, B_NO,
     NUM_BUTTONS
 };
@@ -80,7 +80,6 @@ static button_t buttons[NUM_BUTTONS] = {
     [B_NEXT]  = {"",     SHAPE_RIGHT, 0},
     [B_MAP]   = {"MAP",  SHAPE_TEXT,  0},
     [B_MENU]  = {"MENU", SHAPE_TEXT,  0},
-    [B_CON]   = {"CON",  SHAPE_TEXT,  0},
     [B_UP]    = {"",     SHAPE_UP,    1},
     [B_DOWN]  = {"",     SHAPE_DOWN,  1},
     [B_LEFT]  = {"",     SHAPE_LEFT,  1},
@@ -130,7 +129,6 @@ static void Layout(void)
 
     PLACE(B_MENU,  12 * u,     11 * u,     8);
     PLACE(B_MAP,   32 * u,     11 * u,     8);
-    PLACE(B_CON,   52 * u,     11 * u,     8);
     PLACE(B_PREV,  W - 44 * u, 11 * u,     8);
     PLACE(B_NEXT,  W - 24 * u, 11 * u,     8);
     PLACE(B_RUN,   W - 16 * u, H - 58 * u, 8);
@@ -211,7 +209,6 @@ static int ButtonKey(int b)
         case B_NEXT:  return key_nextweapon;
         case B_MAP:   return key_map_toggle;
         case B_MENU:  return KEY_ESCAPE;
-        case B_CON:   return key_console;
         case B_UP:    return KEY_UPARROW;
         case B_DOWN:  return KEY_DOWNARROW;
         case B_LEFT:  return KEY_LEFTARROW;

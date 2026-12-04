@@ -183,7 +183,6 @@
     holdButton('b-next', ACTION.nextweapon, action);
     holdButton('b-map', ACTION.map, action);
     holdButton('b-esc', ACTION.menu, action);
-    holdButton('b-con', ACTION.console, action);
     setupConsoleInput();
     holdButton('m-up', KEY.up);
     holdButton('m-down', KEY.down);

@@ -1304,6 +1304,7 @@ void ConfigJoystick(TXT_UNCAST_ARG(widget), void *user_data)
     if (gamemission == doom || gamemission == hexen || gamemission == strife) // [crispy]
     {
         AddJoystickControl(window, "Jump", &joybjump);
+        AddJoystickControl(window, "Crouch", &joybcrouch);
     }
 
     AddJoystickControl(window, "Activate menu", &joybmenu);

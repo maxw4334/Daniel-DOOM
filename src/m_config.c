@@ -257,6 +257,7 @@ static default_t	doom_defaults_list[] =
     //
 
     CONFIG_VARIABLE_KEY(key_jump),
+    CONFIG_VARIABLE_KEY(key_crouch),
 
     //!
     // @game heretic hexen
@@ -557,6 +558,7 @@ static default_t	doom_defaults_list[] =
     //
 
     CONFIG_VARIABLE_INT(joyb_jump),
+    CONFIG_VARIABLE_INT(joyb_crouch),
 
     //!
     // @game doom heretic hexen

@@ -117,6 +117,7 @@ void I_UpdateJoystick(void);
 void I_BindJoystickVariables(void);
 void I_SetModernGamepadDefaults(void);
 void I_SetGamepadLookDefaults(void);
+void I_AddGamepadJumpCrouch(void);
 
 // Daniel DOOM: haptic feedback on the gamepad.  low/high are the speeds
 // (0..1) of the low- and high-frequency motors, left/right those of the

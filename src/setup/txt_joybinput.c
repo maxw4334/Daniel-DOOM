@@ -56,6 +56,7 @@ static int *all_joystick_buttons[NUM_VIRTUAL_BUTTONS] =
     &joybprevweapon,
     &joybnextweapon,
     &joybjump,
+    &joybcrouch,
     &joybmenu,
     &joybautomap,
     &joybuseartifact,

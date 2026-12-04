@@ -39,7 +39,7 @@ static int *controls[] = { &key_left, &key_right, &key_up, &key_down,
                            &key_reverse, &key_toggleautorun, &key_togglenovert,
                            &key_strafeleft, &key_straferight, &key_fire,
                            &key_alt_strafeleft, &key_alt_straferight,
-                           &key_use, &key_strafe, &key_speed, &key_jump,
+                           &key_use, &key_strafe, &key_speed, &key_jump, &key_crouch,
                            &key_flyup, &key_flydown, &key_flycenter,
                            &key_lookup, &key_lookdown, &key_lookcenter,
                            &key_invleft, &key_invright, &key_invquery,
@@ -468,6 +468,7 @@ void ConfigKeyboard(TXT_UNCAST_ARG(widget), void *user_data)
     if (gamemission == doom) // Crispy
     {
         AddKeyControl(window, "Jump [*]", &key_jump);
+        AddKeyControl(window, "Crouch [*]", &key_crouch);
     }
 
     TXT_AddWidget(window, TXT_NewSeparator("Action"));

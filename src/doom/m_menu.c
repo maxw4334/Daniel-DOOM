@@ -2705,8 +2705,8 @@ boolean M_Responder (event_t* ev)
 #define JOY_BUTTON_MAPPED(x) ((x) >= 0)
 #define JOY_BUTTON_PRESSED(x) (JOY_BUTTON_MAPPED(x) && (ev->data1 & (1 << (x))) != 0)
 
-            // Daniel DOOM: gamepad A/B select and go back regardless of
-            // what they do in game.
+            // Daniel DOOM: gamepad A selects and B closes the menu,
+            // regardless of what they do in game.
             boolean joy_select = JOY_BUTTON_PRESSED(joybfire)
                               || (ev->data1 & JOY_MENU_SELECT_BIT) != 0;
             boolean joy_back = (ev->data1 & JOY_MENU_BACK_BIT) != 0
@@ -2749,7 +2749,8 @@ boolean M_Responder (event_t* ev)
                 }
                 else
                 {
-                    key = key_menu_back;
+                    // Daniel DOOM: B leaves the menu entirely
+                    key = key_menu_activate;
                 }
                 joywait = I_GetTime() + 5;
             }

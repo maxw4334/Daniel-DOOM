@@ -725,6 +725,13 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
         }
     }
 
+    // [Daniel] crouch, single player only like jumping
+    if (crispy->singleplayer &&
+        (gamekeydown[key_crouch] || joybuttons[joybcrouch]))
+    {
+        cmd->arti |= AFLAG_CROUCH;
+    }
+
     // buttons
     cmd->chatchar = HU_dequeueChatChar(); 
  
@@ -1716,6 +1723,7 @@ void G_PlayerFinishLevel (int player)
     p->lookdir = p->oldlookdir =
     p->centering =
     p->jumpTics =
+    p->crouching = p->crouchview =
     p->recoilpitch = p->oldrecoilpitch =
     p->btuse = p->btuse_tics = 0;
 } 

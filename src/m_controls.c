@@ -82,6 +82,7 @@ int key_arti_morph = 0;
 //
 
 int key_jump = '/';
+int key_crouch = 'c'; // [Daniel]
 
 int key_arti_all             = KEY_BACKSPACE;
 int key_arti_health          = '\\';
@@ -239,6 +240,7 @@ int joybstrafeleft = -1;
 int joybstraferight = -1;
 
 int joybjump = -1;
+int joybcrouch = -1; // [Daniel]
 
 int joybprevweapon = -1;
 int joybnextweapon = -1;
@@ -316,6 +318,8 @@ void M_BindBaseControls(void)
     M_BindIntVariable("key_jump",           &key_jump); // [crispy]
     M_BindIntVariable("mouseb_jump",        &mousebjump); // [crispy]
     M_BindIntVariable("joyb_jump",          &joybjump); // [crispy]
+    M_BindIntVariable("key_crouch",         &key_crouch); // [Daniel]
+    M_BindIntVariable("joyb_crouch",        &joybcrouch); // [Daniel]
 
     M_BindIntVariable("mouseb_mouselook",   &mousebmouselook); // [crispy]
     M_BindIntVariable("mouseb_reverse",     &mousebreverse); // [crispy]
@@ -537,13 +541,25 @@ void M_ApplyPlatformDefaults(void)
 // changes are left alone.
 //
 
-#define DANIEL_CONTROLS_VERSION 2
+#define DANIEL_CONTROLS_VERSION 3
 
 int M_UpgradeControls(void)
 {
     if (daniel_controls_version >= DANIEL_CONTROLS_VERSION)
     {
         return false;
+    }
+
+    // Version 3: jump and crouch (the caller adds the gamepad buttons).
+    if (!crispy->jump)
+    {
+        crispy->jump = JUMP_LOW;
+    }
+
+    if (daniel_controls_version >= 2)
+    {
+        daniel_controls_version = DANIEL_CONTROLS_VERSION;
+        return 3;   // only jump and crouch
     }
 
     // Version 2: up-and-down aiming for every game (mouse look, right

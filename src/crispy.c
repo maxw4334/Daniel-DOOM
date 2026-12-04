@@ -24,6 +24,7 @@
 static crispy_t crispy_s = {
 	0,
 	.extautomap = 1,
+	.jump = 1, // [Daniel DOOM] JUMP_LOW: the jump button works out of the box
 	.gamma = 9,  // default level is "OFF" for intermediate gamma levels
 	.hires = 1,
 	.mapfixes = 1,

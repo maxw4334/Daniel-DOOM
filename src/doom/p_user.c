@@ -98,7 +98,7 @@ void P_CalcHeight (player_t* player)
 
     if ((player->cheats & CF_NOMOMENTUM) || !onground)
     {
-	player->viewz = player->mo->z + VIEWHEIGHT;
+	player->viewz = player->mo->z + VIEWHEIGHT - player->crouchview;
 
 	if (player->viewz > player->mo->ceilingz-4*FRACUNIT)
 	    player->viewz = player->mo->ceilingz-4*FRACUNIT;
@@ -137,7 +137,8 @@ void P_CalcHeight (player_t* player)
 		player->deltaviewheight = 1;
 	}
     }
-    player->viewz = player->mo->z + player->viewheight + bob;
+    player->viewz = player->mo->z + player->viewheight + bob
+                  - player->crouchview; // [Daniel] crouch
 
     if (player->viewz > player->mo->ceilingz-4*FRACUNIT)
 	player->viewz = player->mo->ceilingz-4*FRACUNIT;
@@ -176,7 +177,8 @@ void P_MovePlayer (player_t* player)
     // usual 2048 per step (1.0's own input gives 50 * 2048 at full run).
     if (gameversion == exe_doom_1_0)
     {
-        const int scale = (demoplayback || demorecording) ? 900 : 2048;
+        const int scale = (demoplayback || demorecording) ? 900 :
+                          player->crouching ? 1024 : 2048;
 
         if (cmd->forwardmove && onground)
         {
@@ -193,7 +195,8 @@ void P_MovePlayer (player_t* player)
     }
     else
     if (cmd->forwardmove && onground)
-	P_Thrust (player, player->mo->angle, cmd->forwardmove*2048);
+	P_Thrust (player, player->mo->angle,
+	          cmd->forwardmove * (player->crouching ? 1024 : 2048));
     else
     // [crispy] in-air movement is only possible with jumping enabled
     if (cmd->forwardmove && critical->jump)
@@ -203,7 +206,8 @@ void P_MovePlayer (player_t* player)
         ;
     else
     if (cmd->sidemove && onground)
-	P_Thrust (player, player->mo->angle-ANG90, cmd->sidemove*2048);
+	P_Thrust (player, player->mo->angle-ANG90,
+	          cmd->sidemove * (player->crouching ? 1024 : 2048));
     else
     // [crispy] in-air movement is only possible with jumping enabled
     if (cmd->sidemove && critical->jump)
@@ -243,6 +247,51 @@ void P_MovePlayer (player_t* player)
 
 
 //
+// [Daniel] P_Crouch
+// Holding crouch shortens the body to CROUCHHEIGHT, so the player fits
+// under low ceilings, and lowers the eyes.  Letting go stands up again
+// once there is room overhead.
+//
+static void P_Crouch (player_t* player, ticcmd_t* cmd)
+{
+    mobj_t *const mo = player->mo;
+    const fixed_t full = mo->info->height;
+    fixed_t target;
+
+    if (crispy->singleplayer && (cmd->arti & AFLAG_CROUCH))
+    {
+        if (!player->crouching && full > CROUCHHEIGHT)
+        {
+            player->crouching = true;
+            mo->height = CROUCHHEIGHT;
+        }
+    }
+    else if (player->crouching || mo->height == CROUCHHEIGHT)
+    {
+        if (mo->ceilingz - mo->z >= full || (mo->flags & MF_NOCLIP))
+        {
+            player->crouching = false;
+            mo->height = full;
+        }
+    }
+
+    // ease the eyes down or up over a few tics
+    target = player->crouching ? CROUCHVIEW : 0;
+    if (player->crouchview < target)
+    {
+        player->crouchview += 2*FRACUNIT;
+        if (player->crouchview > target)
+            player->crouchview = target;
+    }
+    else if (player->crouchview > target)
+    {
+        player->crouchview -= 2*FRACUNIT;
+        if (player->crouchview < target)
+            player->crouchview = target;
+    }
+}
+
+//
 // P_DeathThink
 // Fall on your face when dying.
 // Decrease POV height to floor height.
@@ -255,6 +304,10 @@ void P_DeathThink (player_t* player)
     angle_t		delta;
 
     P_MovePsprites (player);
+
+    // [Daniel] the dead do not crouch
+    player->crouching = false;
+    player->crouchview = 0;
 	
     // fall to the ground
     if (player->viewheight > 6*FRACUNIT)
@@ -404,6 +457,8 @@ void P_PlayerThink (player_t* player)
 	player->mo->reactiontime--;
     else
 	P_MovePlayer (player);
+
+    P_Crouch (player, cmd); // [Daniel]
     
     P_CalcHeight (player);
 
@@ -415,7 +470,7 @@ void P_PlayerThink (player_t* player)
     {
         if ((cmd->arti & AFLAG_JUMP) && onground &&
             player->viewz < player->mo->ceilingz-16*FRACUNIT &&
-            !player->jumpTics)
+            !player->jumpTics && !player->crouching)
         {
             // [crispy] Hexen sets 9; Strife adds 8
             player->mo->momz = (7 + critical->jump) * FRACUNIT;

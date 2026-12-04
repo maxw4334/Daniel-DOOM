@@ -36,6 +36,7 @@ extern int key_speed;
 extern int key_demospeed;  // [crispy]
 
 extern int key_jump;
+extern int key_crouch;
 extern int key_toggleautorun;
 extern int key_togglenovert;
  
@@ -183,6 +184,7 @@ extern int joybspeed;
 extern int alwaysrun;
 
 extern int joybjump;
+extern int joybcrouch;
 
 extern int joybstrafeleft;
 extern int joybstraferight;

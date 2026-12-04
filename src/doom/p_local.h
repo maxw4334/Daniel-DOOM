@@ -36,6 +36,9 @@ extern boolean freeze_mode;
 
 #define TOCENTER                -8
 #define AFLAG_JUMP              0x80
+#define AFLAG_CROUCH            0x40 // [Daniel]
+#define CROUCHHEIGHT            (32*FRACUNIT)
+#define CROUCHVIEW              (16*FRACUNIT) // how far the eyes drop
 #define FLOATSPEED		(FRACUNIT*4)
 
 
