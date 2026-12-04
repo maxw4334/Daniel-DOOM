@@ -49,11 +49,14 @@ body.lefty #turnzone { right: auto; left: 0; }
 #b-run { right: 92px; top: 14px; }
 #b-run.on { background: rgba(200,160,40,.55); }
 #b-esc { left: 14px; top: 14px; }
+#b-con { left: 78px; top: 14px; }
+#conin { position: absolute; left: -1000px; top: 0; width: 10px; opacity: 0; }
 body.lefty #b-fire { right: auto; left: 28px; }
 body.lefty #b-use { right: auto; left: 140px; }
 body.lefty #b-prev { right: auto; left: 140px; }
 body.lefty #b-next { right: auto; left: 28px; }
 body.lefty #b-esc { left: auto; right: 14px; }
+body.lefty #b-con { left: auto; right: 78px; }
 body.lefty #b-map { right: auto; left: 28px; }
 body.lefty #b-run { right: auto; left: 92px; }
 

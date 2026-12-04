@@ -19,12 +19,13 @@
   let turnAccum = 0;
   let running = false;
   let lastMenuMode = -1;
+  let lastTyping = false;
 
   function $(id) { return document.getElementById(id); }
   // In-game buttons send actions (the engine looks up the current key
   // binding); menu buttons send fixed menu keys.
   const ACTION = { fire: 0, use: 1, prevweapon: 2, nextweapon: 3, map: 4,
-                   menu: 5, run: 6 };
+                   menu: 5, run: 6, console: 7 };
   function action(code, down) {
     if (window.Module && Module._daniel_web_action) Module._daniel_web_action(code, down ? 1 : 0);
   }
@@ -120,6 +121,15 @@
         lastMenuMode = menu;
         if (menu && stick) { stick = null; }
       }
+      // The console wants text: on a touch screen, bring up the phone's
+      // keyboard with a hidden text field and pass what is typed on.
+      const typing = !!(Module._daniel_web_typing && Module._daniel_web_typing());
+      if (typing !== lastTyping) {
+        lastTyping = typing;
+        if (!$('touch').hidden) {
+          if (typing) $('conin').focus(); else $('conin').blur();
+        }
+      }
       if (!menu && Module._daniel_web_move) {
         const sens = Number($('sens').value) / 8;
         const fwd = stick ? Math.round(-stick.dy / STICK_RADIUS * 100) : 0;
@@ -132,6 +142,30 @@
       }
     }
     requestAnimationFrame(frame);
+  }
+
+  function tap(code) { key(code, true); key(code, false); }
+
+  function setupConsoleInput() {
+    const el = $('conin');
+    el.addEventListener('beforeinput', (e) => {
+      e.preventDefault();
+      if (e.inputType === 'deleteContentBackward') tap(127);
+      else if (e.inputType === 'insertLineBreak') tap(KEY.enter);
+      else if (e.data) for (const c of e.data) {
+        const code = c.charCodeAt(0);
+        if (code >= 32 && code < 127) tap(code);
+      }
+    });
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); tap(KEY.enter); }
+      else if (e.key === 'Backspace') { e.preventDefault(); tap(127); }
+      else if (e.key === 'Escape') { e.preventDefault(); tap(27); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); tap(KEY.up); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); tap(KEY.down); }
+    });
+    // A tap on the game brings the keyboard back while the console is open.
+    $('game').addEventListener('touchend', () => { if (lastTyping) el.focus(); });
   }
 
   function start() {
@@ -149,6 +183,8 @@
     holdButton('b-next', ACTION.nextweapon, action);
     holdButton('b-map', ACTION.map, action);
     holdButton('b-esc', ACTION.menu, action);
+    holdButton('b-con', ACTION.console, action);
+    setupConsoleInput();
     holdButton('m-up', KEY.up);
     holdButton('m-down', KEY.down);
     holdButton('m-left', KEY.left);

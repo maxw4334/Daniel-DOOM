@@ -211,11 +211,18 @@ EMSCRIPTEN_KEEPALIVE void daniel_web_move(int forward, int strafe, int turn)
 // built for the web, so its globals can be named here.
 
 extern boolean menuactive;
+extern boolean consoleactive;
 extern int gamestate;
 
 EMSCRIPTEN_KEEPALIVE int daniel_web_menumode(void)
 {
-    return menuactive || gamestate != 0;   // 0 = GS_LEVEL
+    return menuactive || consoleactive || gamestate != 0;   // 0 = GS_LEVEL
+}
+
+// 1 while the console is open and wants typed text.
+EMSCRIPTEN_KEEPALIVE int daniel_web_typing(void)
+{
+    return consoleactive;
 }
 
 EMSCRIPTEN_KEEPALIVE void daniel_web_key(int key, int down)
@@ -246,6 +253,7 @@ EMSCRIPTEN_KEEPALIVE void daniel_web_action(int action, int down)
         case 4: key = key_map_toggle; break;
         case 5: key = KEY_ESCAPE; break;
         case 6: key = key_speed; break;
+        case 7: key = key_console; break;
         default: return;
     }
 
