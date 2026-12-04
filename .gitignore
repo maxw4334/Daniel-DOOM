@@ -80,3 +80,4 @@ build-web/
 web/dist/
 win-deps/soundfonts/
 daniel-doom-win64.zip
+*.apk
