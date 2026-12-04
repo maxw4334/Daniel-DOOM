@@ -69,6 +69,10 @@ int			centery;
 fixed_t			centerxfrac;
 fixed_t			centeryfrac;
 fixed_t			projection;
+// [Daniel DOOM] heights on screen: with square pixels a unit of height
+// takes 6/5 the pixels a unit of width does (Doom's pixels were tall)
+fixed_t			pixelaspect = FRACUNIT;
+fixed_t			projectiony;
 
 // just for profiling purposes
 int			framecount;	
@@ -539,7 +543,7 @@ fixed_t R_ScaleFromGlobalAngle (angle_t visangle)
     // both sines are allways positive
     sinea = finesine[anglea>>ANGLETOFINESHIFT];	
     sineb = finesine[angleb>>ANGLETOFINESHIFT];
-    num = FixedMul(projection,sineb)<<detailshift;
+    num = FixedMul(projectiony,sineb)<<detailshift;
     den = FixedMul(rw_distance,sinea);
 
     if (den > num>>FRACBITS)
@@ -662,6 +666,18 @@ void R_InitTextureMapping (void)
     }
 	
     clipangle = xtoviewangle[0];
+
+    // [Daniel DOOM] Negating an angle steps the tangent table one entry
+    // off, so with a widescreen view the right edge's angle mapped to the
+    // last column but one, and that column was never drawn. Angles at the
+    // right edge or past it belong at the edge.
+    for (i = 0; i <= (int) ((ANG90 - clipangle) >> ANGLETOFINESHIFT); i++)
+    {
+        if (viewangletox[i] < viewwidth)
+        {
+            viewangletox[i] = viewwidth;
+        }
+    }
 }
 
 
@@ -828,13 +844,13 @@ void R_ExecuteSetViewSize (void)
     }
     else
     {
-	scaledviewwidth_nonwide = HIRES((setblocks*32));
+	scaledviewwidth_nonwide = HIRESX((setblocks*32));
 	viewheight = HIRES(((setblocks*168/10)&~7));
 
 	// [crispy] regular viewwidth in non-widescreen mode
 	if (crispy->widescreen)
 	{
-		const int widescreen_edge_aligner = HIRES(8) - 1;
+		const int widescreen_edge_aligner = HIRESX(8) - 1;
 
 		scaledviewwidth = viewheight*SCREENWIDTH/(SCREENHEIGHT-(HIRES(ST_HEIGHT)));
 		// [crispy] make sure scaledviewwidth is an integer multiple of the bezel patch width
@@ -857,6 +873,8 @@ void R_ExecuteSetViewSize (void)
     centeryfrac = centery<<FRACBITS;
     centerxfrac_nonwide = (viewwidth_nonwide/2)<<FRACBITS;
     projection = centerxfrac_nonwide;
+    pixelaspect = SQUAREPIXELS ? FRACUNIT * 6 / 5 : FRACUNIT;
+    projectiony = SQUAREPIXELS ? FixedMul(projection, pixelaspect) : projection;
 
     if (!detailshift)
     {
@@ -892,7 +910,9 @@ void R_ExecuteSetViewSize (void)
     {
 	// [crispy] re-generate lookup-table for yslope[] (free look)
 	// whenever "detailshift" or "screenblocks" change
-	const fixed_t num = (viewwidth_nonwide<<detailshift)/2*FRACUNIT;
+	const fixed_t num = SQUAREPIXELS
+	    ? FixedMul((viewwidth_nonwide<<detailshift)/2*FRACUNIT, pixelaspect)
+	    : (viewwidth_nonwide<<detailshift)/2*FRACUNIT;
 	for (j = 0; j < LOOKDIRS; j++)
 	{
 	dy = ((i-(viewheight/2 + HIRES(j-LOOKDIRMIN) * (screenblocks < 11 ? screenblocks : 11) / 10))<<FRACBITS)+FRACUNIT/2;

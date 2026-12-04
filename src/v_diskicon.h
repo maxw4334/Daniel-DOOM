@@ -23,7 +23,7 @@
 
 // Dimensions of the flashing "loading" disk icon
 
-#define LOADING_DISK_W (HIRES(16))
+#define LOADING_DISK_W (HIRESX(16))
 #define LOADING_DISK_H (HIRES(16))
 
 extern void V_EnableLoadingDisk(const char *lump_name, int xoffs, int yoffs);

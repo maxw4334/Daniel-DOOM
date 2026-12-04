@@ -355,7 +355,7 @@ boolean D_Display (void)
 	    y = 4;
 	else
 	    y = (LORES(viewwindowy))+4;
-	V_DrawPatchDirect((LORES(viewwindowx)) + ((LORES(scaledviewwidth)) - 68) / 2 - WIDESCREENDELTA, y,
+	V_DrawPatchDirect((LORESX(viewwindowx)) + ((LORESX(scaledviewwidth)) - 68) / 2 - WIDESCREENDELTA, y,
                           W_CacheLumpName (DEH_String("M_PAUSE"), PU_CACHE));
     }
 
@@ -494,6 +494,7 @@ void D_BindVariables(void)
     M_BindIntVariable("crispy_hires",           &crispy->hires);
     M_BindIntVariable("crispy_resolution",      &crispy->resolution);
     M_BindIntVariable("crispy_renderthreads",   &crispy->renderthreads);
+    M_BindIntVariable("crispy_squarepixels",    &crispy->squarepixels);
     M_BindIntVariable("crispy_jump",            &crispy->jump);
     M_BindIntVariable("crispy_leveltime",       &crispy->leveltime);
     M_BindIntVariable("crispy_mouselook",       &crispy->mouselook);

@@ -411,7 +411,7 @@ void ST_refreshBackground(boolean force)
 	// [crispy] this is our own local copy of R_FillBackScreen() to
 	// fill the entire background of st_backing_screen with the bezel pattern,
 	// so it appears to the left and right of the status bar in widescreen mode
-	if ((LORES(SCREENWIDTH)) != ST_WIDTH)
+	if ((LORESX(SCREENWIDTH)) != ST_WIDTH)
 	{
 		byte *src;
 		pixel_t *dest;
@@ -465,7 +465,7 @@ void ST_refreshBackground(boolean force)
 	// to the left and right of the status bar in widescreen mode
 	if (!force)
 	{
-	    V_CopyRect(ST_X, 0, st_backing_screen, LORES(SCREENWIDTH), ST_HEIGHT, ST_X, ST_Y);
+	    V_CopyRect(ST_X, 0, st_backing_screen, LORESX(SCREENWIDTH), ST_HEIGHT, ST_X, ST_Y);
 	}
 	else if (WIDESCREENDELTA > 0 && !st_firsttime)
 	{
@@ -2431,7 +2431,7 @@ void ST_DrawDemoTimer (const int time)
 
 	n = M_snprintf(buffer, sizeof(buffer), "%02i %05.02f", mins, secs);
 
-	x = (LORES(viewwindowx)) + (LORES(scaledviewwidth)) - WIDESCREENDELTA;
+	x = (LORESX(viewwindowx)) + (LORESX(scaledviewwidth)) - WIDESCREENDELTA;
 
 	// [crispy] draw the Demo Timer widget with gray numbers
 	dp_translation = cr[CR_GRAY];

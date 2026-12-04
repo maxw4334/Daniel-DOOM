@@ -1268,35 +1268,35 @@ void R_FillBackScreen (void)
 
     patch = W_CacheLumpName(DEH_String("brdr_t"),PU_CACHE);
 
-    for (x=0 ; x<(LORES(scaledviewwidth)) ; x+=8)
-	V_DrawPatch((LORES(viewwindowx))+x-WIDESCREENDELTA, (LORES(viewwindowy))-8, patch);
+    for (x=0 ; x<(LORESX(scaledviewwidth)) ; x+=8)
+	V_DrawPatch((LORESX(viewwindowx))+x-WIDESCREENDELTA, (LORES(viewwindowy))-8, patch);
     patch = W_CacheLumpName(DEH_String("brdr_b"),PU_CACHE);
 
-    for (x=0 ; x<(LORES(scaledviewwidth)) ; x+=8)
-	V_DrawPatch((LORES(viewwindowx))+x-WIDESCREENDELTA, (LORES(viewwindowy))+(LORES(viewheight)), patch);
+    for (x=0 ; x<(LORESX(scaledviewwidth)) ; x+=8)
+	V_DrawPatch((LORESX(viewwindowx))+x-WIDESCREENDELTA, (LORES(viewwindowy))+(LORES(viewheight)), patch);
     patch = W_CacheLumpName(DEH_String("brdr_l"),PU_CACHE);
 
     for (y=0 ; y<(LORES(viewheight)) ; y+=8)
-	V_DrawPatch((LORES(viewwindowx))-8-WIDESCREENDELTA, (LORES(viewwindowy))+y, patch);
+	V_DrawPatch((LORESX(viewwindowx))-8-WIDESCREENDELTA, (LORES(viewwindowy))+y, patch);
     patch = W_CacheLumpName(DEH_String("brdr_r"),PU_CACHE);
 
     for (y=0 ; y<(LORES(viewheight)) ; y+=8)
-	V_DrawPatch((LORES(viewwindowx))+(LORES(scaledviewwidth))-WIDESCREENDELTA, (LORES(viewwindowy))+y, patch);
+	V_DrawPatch((LORESX(viewwindowx))+(LORESX(scaledviewwidth))-WIDESCREENDELTA, (LORES(viewwindowy))+y, patch);
 
     // Draw beveled edge. 
-    V_DrawPatch((LORES(viewwindowx))-8-WIDESCREENDELTA,
+    V_DrawPatch((LORESX(viewwindowx))-8-WIDESCREENDELTA,
                 (LORES(viewwindowy))-8,
                 W_CacheLumpName(DEH_String("brdr_tl"),PU_CACHE));
     
-    V_DrawPatch((LORES(viewwindowx))+(LORES(scaledviewwidth))-WIDESCREENDELTA,
+    V_DrawPatch((LORESX(viewwindowx))+(LORESX(scaledviewwidth))-WIDESCREENDELTA,
                 (LORES(viewwindowy))-8,
                 W_CacheLumpName(DEH_String("brdr_tr"),PU_CACHE));
     
-    V_DrawPatch((LORES(viewwindowx))-8-WIDESCREENDELTA,
+    V_DrawPatch((LORESX(viewwindowx))-8-WIDESCREENDELTA,
                 (LORES(viewwindowy))+(LORES(viewheight)),
                 W_CacheLumpName(DEH_String("brdr_bl"),PU_CACHE));
     
-    V_DrawPatch((LORES(viewwindowx))+(LORES(scaledviewwidth))-WIDESCREENDELTA,
+    V_DrawPatch((LORESX(viewwindowx))+(LORESX(scaledviewwidth))-WIDESCREENDELTA,
                 (LORES(viewwindowy))+(LORES(viewheight)),
                 W_CacheLumpName(DEH_String("brdr_br"),PU_CACHE));
 

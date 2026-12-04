@@ -37,9 +37,18 @@
 #define MAXHEIGHT 2160
 #define MAXWIDTH  (ORIGWIDTH * MAXHEIGHT / ORIGHEIGHT * 2) // [crispy] room for 21:9
 
-// Scale a 320x200 coordinate to the render buffer, and back.
+// Scale a 320x200 coordinate to the render buffer, and back: HIRES and
+// LORES for y, HIRESX and LORESX for x. They differ only with square
+// pixels, when 200 lines span the height that 240 square ones would.
 #define HIRES(v) ((v) * SCREENHEIGHT / ORIGHEIGHT)
 #define LORES(v) ((v) * ORIGHEIGHT / SCREENHEIGHT)
+#define HIRESX(v) ((v) * NONWIDEWIDTH / ORIGWIDTH)
+#define LORESX(v) ((v) * ORIGWIDTH / NONWIDEWIDTH)
+
+// [Daniel DOOM] Square pixels: the buffer is shown as it is, not 20%
+// taller, so a 3840x2160 screen gets 2160 rendered lines.
+extern int SQUAREPIXELS;
+#define ASPECTHEIGHT(h) (SQUAREPIXELS ? (h) : 6 * (h) / 5)
 
 extern int SCREENWIDTH;
 extern int SCREENHEIGHT;

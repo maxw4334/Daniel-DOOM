@@ -504,7 +504,7 @@ fixed_t R_ScaleFromGlobalAngle (angle_t visangle)
     angle_t	anglea = ANG90 + (visangle - viewangle);
     angle_t	angleb = ANG90 + (visangle - rw_normalangle);
     int		den = FixedMul(rw_distance, finesine[anglea >> ANGLETOFINESHIFT]);
-    fixed_t	num = FixedMul(projection, finesine[angleb >> ANGLETOFINESHIFT])<<detailshift;
+    fixed_t	num = FixedMul(projectiony, finesine[angleb >> ANGLETOFINESHIFT])<<detailshift;
     fixed_t 	scale;
 
     if (den > (num >> 16))
@@ -620,7 +620,7 @@ R_StoreWallRange
 			
 	    gxt = FixedMul(trx,viewcos); 
 	    gyt = -FixedMul(try,viewsin); 
-	    ds_p->scale1 = FixedDiv(projection, gxt-gyt)<<detailshift;
+	    ds_p->scale1 = FixedDiv(projectiony, gxt-gyt)<<detailshift;
 	}
 #endif
 	ds_p->scale2 = ds_p->scale1;

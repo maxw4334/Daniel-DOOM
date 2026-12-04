@@ -171,8 +171,11 @@ multiitem_t multiitem_widgets[NUM_WIDGETS] =
     {WIDGETS_STBAR, "status bar"},
 };
 
-// [Daniel DOOM] rendering resolution: lines rendered (crispy->resolution).
-// Doom's pixels are 20% taller than wide, so 900 lines fill 1080 on screen.
+// [Daniel DOOM] rendering resolution: lines rendered (crispy->resolution)
+// and whether pixels are square (crispy->squarepixels). Doom's pixels are
+// 20% taller than wide, so 900 of them fill 1080 lines on screen; the
+// square ones fill a screen line for line.
+#define SQUARE 0x10000
 multiitem_t multiitem_resolution[NUM_RESOLUTIONS] =
 {
     {200, "200 (Original)"},
@@ -180,20 +183,31 @@ multiitem_t multiitem_resolution[NUM_RESOLUTIONS] =
     {600, "600 (720p)"},
     {800, "800"},
     {900, "900 (1080p)"},
+    {1080 | SQUARE, "1080p Square"},
     {1200, "1200 (1440p)"},
+    {1440 | SQUARE, "1440p Square"},
     {1600, "1600"},
     {1800, "1800 (4K)"},
+    {2160 | SQUARE, "4K Square"},
 };
 
-// The menu entry for the current resolution (the nearest one at or below
+// The menu entry for the current resolution (or the nearest one below
 // it, for a value set by hand in the config).
 int M_ResolutionIndex(void)
 {
+    const int want = crispy->resolution | (crispy->squarepixels ? SQUARE : 0);
     int i;
 
+    for (i = 0; i < NUM_RESOLUTIONS; i++)
+    {
+        if (multiitem_resolution[i].value == want)
+        {
+            return i;
+        }
+    }
     for (i = NUM_RESOLUTIONS - 1; i > 0; i--)
     {
-        if (crispy->resolution >= multiitem_resolution[i].value)
+        if (crispy->resolution >= (multiitem_resolution[i].value & ~SQUARE))
         {
             break;
         }
@@ -458,7 +472,8 @@ static void M_CrispyToggleHiresHook (void)
     int i = M_ResolutionIndex();
 
     ChangeSettingEnum(&i, hookchoice, NUM_RESOLUTIONS);
-    crispy->resolution = multiitem_resolution[i].value;
+    crispy->resolution = multiitem_resolution[i].value & ~SQUARE;
+    crispy->squarepixels = (multiitem_resolution[i].value & SQUARE) != 0;
 
     // [crispy] re-initialize framebuffers, textures and renderer
     I_ReInitGraphics(REINIT_FRAMEBUFFERS | REINIT_TEXTURES | REINIT_ASPECTRATIO);

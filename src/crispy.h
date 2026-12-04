@@ -66,6 +66,7 @@ typedef struct
 	int hires;
 	int resolution; // [Daniel DOOM] render lines (Doom only)
 	int renderthreads; // [Daniel DOOM] 0: one per core
+	int squarepixels; // [Daniel DOOM] see SQUAREPIXELS
 	int jump;
 	int leveltime;
 	int mouselook;

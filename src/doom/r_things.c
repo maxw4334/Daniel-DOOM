@@ -515,7 +515,8 @@ R_DrawVisSprite
 #endif
     }
 	
-    dc_iscale = abs(vis->xiscale)>>detailshift;
+    dc_iscale = (SQUAREPIXELS ? FixedDiv(abs(vis->xiscale), pixelaspect)
+                               : abs(vis->xiscale))>>detailshift;
     dc_texturemid = vis->texturemid;
     frac = vis->startfrac;
     spryscale = vis->scale;
@@ -567,7 +568,7 @@ void R_ProjectSprite (mobj_t* thing)
     fixed_t		tx;
     fixed_t		tz;
 
-    fixed_t		xscale;
+    fixed_t		xscale, yscale;
     
     int			x1;
     int			x2;
@@ -627,6 +628,7 @@ void R_ProjectSprite (mobj_t* thing)
 	return;
     
     xscale = FixedDiv(projection, tz);
+    yscale = SQUAREPIXELS ? FixedMul(xscale, pixelaspect) : xscale; // [Daniel DOOM]
 	
     gxt = -FixedMul(tr_x,viewsin); 
     gyt = FixedMul(tr_y,viewcos); 
@@ -730,8 +732,8 @@ void R_ProjectSprite (mobj_t* thing)
     
     // [JN] killough 4/9/98: clip things which are out of view due to height
     gzt = interpz + spritetopoffset[lump];
-    if (interpz > viewz + FixedDiv(viewheight << FRACBITS, xscale) ||
-        gzt < (int64_t)viewz - FixedDiv((viewheight << FRACBITS)-viewheight, xscale))
+    if (interpz > viewz + FixedDiv(viewheight << FRACBITS, yscale) ||
+        gzt < (int64_t)viewz - FixedDiv((viewheight << FRACBITS)-viewheight, yscale))
     {
 	return;
     }
@@ -746,7 +748,7 @@ void R_ProjectSprite (mobj_t* thing)
     vis = R_NewVisSprite ();
     vis->translation = NULL; // [crispy] no color translation
     vis->mobjflags = thing->flags;
-    vis->scale = xscale<<detailshift;
+    vis->scale = yscale<<detailshift;
     vis->gx = interpx;
     vis->gy = interpy;
     vis->gz = interpz;
@@ -791,7 +793,7 @@ void R_ProjectSprite (mobj_t* thing)
     else
     {
 	// diminished light
-	index = LORES((int64_t) xscale)>>(LIGHTSCALESHIFT-detailshift);
+	index = LORES((int64_t) yscale)>>(LIGHTSCALESHIFT-detailshift);
 
 	if (index >= MAXLIGHTSCALE) 
 	    index = MAXLIGHTSCALE-1;
@@ -883,7 +885,7 @@ byte *R_LaserspotColor (void)
 // [crispy] generate a vissprite for the laser spot
 static void R_DrawLSprite (void)
 {
-    fixed_t		xscale;
+    fixed_t		xscale, yscale;
     fixed_t		tx, tz;
     vissprite_t*	vis;
 
@@ -915,6 +917,7 @@ static void R_DrawLSprite (void)
     xscale = FixedDiv(projection, tz);
     // [crispy] the original patch has 5x5 pixels, cap the projection at 20x20
     xscale = (xscale > 4*FRACUNIT) ? 4*FRACUNIT : xscale;
+    yscale = SQUAREPIXELS ? FixedMul(xscale, pixelaspect) : xscale; // [Daniel DOOM]
 
     tx = -(FixedMul(laserspot->y - viewy, viewcos) -
            FixedMul(laserspot->x - viewx, viewsin));
@@ -934,7 +937,7 @@ static void R_DrawLSprite (void)
 #endif
     vis->xiscale = FixedDiv (FRACUNIT, xscale);
     vis->texturemid = laserspot->z - viewz;
-    vis->scale = xscale<<detailshift;
+    vis->scale = yscale<<detailshift;
 
     tx -= SHORT(patch->width/2)<<FRACBITS;
     vis->x1 =  (centerxfrac + FixedMul(tx, xscale))>>FRACBITS;
@@ -1068,7 +1071,7 @@ void R_DrawPSprite (pspdef_t* psp, psprnum_t psprnum) // [crispy] differentiate 
     vis->texturemid = (BASEYCENTER<<FRACBITS)+FRACUNIT/(HIRES(2))-(psp->sy2-spritetopoffset[lump]);
     vis->x1 = x1 < 0 ? 0 : x1;
     vis->x2 = x2 >= viewwidth ? viewwidth-1 : x2;	
-    vis->scale = pspritescale<<detailshift;
+    vis->scale = (SQUAREPIXELS ? FixedMul(pspritescale, pixelaspect) : pspritescale)<<detailshift;
     
     if (flip)
     {
@@ -1155,7 +1158,8 @@ void R_DrawPSprite (pspdef_t* psp, psprnum_t psprnum) // [crispy] differentiate 
     }
 
     // [crispy] free look
-    vis->texturemid += FixedMul(((centery - viewheight / 2) << FRACBITS), pspriteiscale) >> detailshift;
+    vis->texturemid += FixedMul(((centery - viewheight / 2) << FRACBITS),
+        SQUAREPIXELS ? FixedDiv(pspriteiscale, pixelaspect) : pspriteiscale) >> detailshift;
 
     R_DrawVisSprite (vis, vis->x1, vis->x2);
 }

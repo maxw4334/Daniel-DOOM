@@ -981,7 +981,7 @@ AM_Responder
 	if (!followplayer && (ev->data2 || ev->data3))
 	{
 		// [crispy] mouse sensitivity for strafe
-		const int flip_x = (ev->data2*(mouseSensitivity_x2+5)/(LORES(160)));
+		const int flip_x = (ev->data2*(mouseSensitivity_x2+5)/(LORESX(160)));
 		m_paninc2.x = crispy->fliplevels ? -FTOM(flip_x) : FTOM(flip_x);
 		m_paninc2.y = FTOM(ev->data3*(mouseSensitivity_x2+5)/(LORES(160)));
 		rc = true;
@@ -998,14 +998,14 @@ AM_Responder
             // if not following the player
             if (!followplayer)
                 m_paninc.x = crispy->fliplevels ?
-                    -FTOM(HIRES(f_paninc)) : FTOM(HIRES(f_paninc));
+                    -FTOM(HIRESX(f_paninc)) : FTOM(HIRESX(f_paninc));
             else rc = false;
         }
         else if (key == key_map_west)     // pan left
         {
             if (!followplayer)
                 m_paninc.x = crispy->fliplevels ?
-                    FTOM(HIRES(f_paninc)) : -FTOM(HIRES(f_paninc));
+                    FTOM(HIRESX(f_paninc)) : -FTOM(HIRESX(f_paninc));
             else rc = false;
         }
         else if (key == key_map_north)    // pan up
@@ -2181,10 +2181,10 @@ void AM_drawMarks(void)
 	    {
 		AM_rotatePoint(&pt);
 	    }
-	    fx = (LORES(CXMTOF(pt.x))) - 1;
+	    fx = (LORESX(CXMTOF(pt.x))) - 1;
 	    fy = (LORES(CYMTOF(pt.y))) - 2;
-	    fx_flip = LORES(flipscreenwidth[CXMTOF(pt.x)]) - 1;
-	    if (fx >= f_x && fx <= (LORES(f_w)) - w && fy >= f_y && fy <= (LORES(f_h)) - h)
+	    fx_flip = LORESX(flipscreenwidth[CXMTOF(pt.x)]) - 1;
+	    if (fx >= f_x && fx <= (LORESX(f_w)) - w && fy >= f_y && fy <= (LORES(f_h)) - h)
 		V_DrawPatch(fx_flip - WIDESCREENDELTA, fy, marknums[i]);
 	}
     }

@@ -53,6 +53,7 @@
 #include "z_zone.h"
 
 int SCREENWIDTH, SCREENHEIGHT, SCREENHEIGHT_4_3;
+int SQUAREPIXELS; // [Daniel DOOM]
 int NONWIDEWIDTH; // [crispy] non-widescreen SCREENWIDTH
 int WIDESCREENDELTA; // [crispy] horizontal widescreen offset
 
@@ -1656,7 +1657,7 @@ static void SetVideoMode(void)
 
         // [Daniel DOOM] the minimum follows the 320x200 base size, not the
         // rendering resolution, so 1280x800 and up still fit a window.
-        SDL_SetWindowMinimumSize(screen, LORES(SCREENWIDTH),
+        SDL_SetWindowMinimumSize(screen, LORESX(SCREENWIDTH),
                                  LORES(actualheight));
 
         I_InitWindowTitle();
@@ -1878,11 +1879,15 @@ void I_GetScreenDimensions (void)
 	// [Daniel DOOM] any number of lines, not just 200 << n
 	SCREENHEIGHT = crispy->resolution > 0 ? crispy->resolution
 	                                      : ORIGHEIGHT << crispy->hires;
-	SCREENWIDTH = ORIGWIDTH * SCREENHEIGHT / ORIGHEIGHT;
+	// [Daniel DOOM] square pixels: a 4:3 view is 4/3 as wide as it is
+	// tall, rather than 8/5 and then stretched
+	SQUAREPIXELS = crispy->squarepixels && aspect_ratio_correct == 1;
+	SCREENWIDTH = SQUAREPIXELS ? (4 * SCREENHEIGHT / 3) & ~1
+	                           : ORIGWIDTH * SCREENHEIGHT / ORIGHEIGHT;
 
 	NONWIDEWIDTH = SCREENWIDTH;
 
-	ah = (aspect_ratio_correct == 1) ? (6 * SCREENHEIGHT / 5) : SCREENHEIGHT;
+	ah = (aspect_ratio_correct == 1) ? ASPECTHEIGHT(SCREENHEIGHT) : SCREENHEIGHT;
 
 	if (SDL_GetCurrentDisplayMode(video_display, &mode) == 0)
 	{
@@ -1922,7 +1927,7 @@ void I_GetScreenDimensions (void)
 		SCREENWIDTH = MIN(SCREENWIDTH, MAXWIDTH);
 	}
 
-	WIDESCREENDELTA = LORES(SCREENWIDTH - NONWIDEWIDTH) / 2;
+	WIDESCREENDELTA = LORESX(SCREENWIDTH - NONWIDEWIDTH) / 2;
 }
 
 // [crispy] calls native SDL vsync toggle
@@ -1992,7 +1997,7 @@ void I_InitGraphics(void)
 
     if (aspect_ratio_correct == 1)
     {
-        actualheight = 6 * SCREENHEIGHT / 5;
+        actualheight = ASPECTHEIGHT(SCREENHEIGHT);
     }
     else
     {
@@ -2106,7 +2111,7 @@ void I_ReInitGraphics (int reinit)
 	{
 		if (reinit & REINIT_ASPECTRATIO)
 		{
-			actualheight = aspect_ratio_correct == 1 ? 6 * SCREENHEIGHT / 5
+			actualheight = aspect_ratio_correct == 1 ? ASPECTHEIGHT(SCREENHEIGHT)
 			                                         : SCREENHEIGHT;
 		}
 		I_GL_SetBufferSize(SCREENWIDTH, SCREENHEIGHT, actualheight);
@@ -2160,7 +2165,7 @@ void I_ReInitGraphics (int reinit)
 	{
 		if (aspect_ratio_correct == 1)
 		{
-			actualheight = 6 * SCREENHEIGHT / 5;
+			actualheight = ASPECTHEIGHT(SCREENHEIGHT);
 		}
 		else
 		{

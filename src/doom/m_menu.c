@@ -1431,9 +1431,9 @@ static void M_DimRect(int x, int y, int w, int h)
 {
     int i, j;
     pixel_t *row;
-    const int x0 = HIRES((x + WIDESCREENDELTA));
+    const int x0 = HIRESX((x + WIDESCREENDELTA));
     const int y0 = HIRES(y);
-    const int x1 = HIRES((x + w + WIDESCREENDELTA));
+    const int x1 = HIRESX((x + w + WIDESCREENDELTA));
     const int y1 = HIRES((y + h));
 
     for (j = y0; j < y1 && j < SCREENHEIGHT; ++j)
@@ -1457,14 +1457,17 @@ static void M_DrawPatch2x(int x, int y, patch_t *patch)
     int col, w, sx, sy;
     column_t *column;
     byte *source;
-    const int scale = HIRES(2);
 
-    x = HIRES((x + WIDESCREENDELTA - SHORT(patch->leftoffset) * 2));
-    y = HIRES((y - SHORT(patch->topoffset) * 2));
+    // [Daniel DOOM] in 320x200 units, scaled per pixel: x and y scales
+    // differ with square pixels and need not be whole numbers
+    x = x + WIDESCREENDELTA - SHORT(patch->leftoffset) * 2;
+    y = y - SHORT(patch->topoffset) * 2;
     w = SHORT(patch->width);
 
     for (col = 0; col < w; ++col)
     {
+        const int px0 = HIRESX(x + col * 2), px1 = HIRESX(x + col * 2 + 2);
+
         column = (column_t *) ((byte *) patch + LONG(patch->columnofs[col]));
 
         while (column->topdelta != 0xff)
@@ -1475,13 +1478,16 @@ static void M_DrawPatch2x(int x, int y, patch_t *patch)
 
             for (k = 0; k < column->length; ++k)
             {
-                for (sy = 0; sy < scale; ++sy)
-                {
-                    int py = y + (column->topdelta + k) * scale + sy;
+                const int py0 = HIRES(y + (column->topdelta + k) * 2);
+                const int py1 = HIRES(y + (column->topdelta + k) * 2 + 2);
 
-                    for (sx = 0; sx < scale; ++sx)
+                for (sy = py0; sy < py1; ++sy)
+                {
+                    int py = sy;
+
+                    for (sx = px0; sx < px1; ++sx)
                     {
-                        int px = x + col * scale + sx;
+                        int px = sx;
 
                         if (px >= 0 && px < SCREENWIDTH
                          && py >= 0 && py < SCREENHEIGHT)
