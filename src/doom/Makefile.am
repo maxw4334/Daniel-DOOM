@@ -9,6 +9,7 @@ noinst_LIBRARIES=libdoom.a
 libdoom_a_SOURCES =             \
 am_map.c           am_map.h     \
 c_console.c        c_console.h  \
+d_launch.c         d_launch.h   \
 deh_ammo.c                      \
 deh_bexstr.c                    \
 deh_bexincl.c                   \

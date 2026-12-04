@@ -82,7 +82,8 @@
 
 #include "d_main.h"
 #include "i_touch.h" // [Daniel DOOM] touch controls
-#include "c_console.h" // [Daniel DOOM]
+#include "c_console.h"
+#include "d_launch.h" // [Daniel DOOM] Change Game
 
 #include "doom_icon.c"
 
@@ -505,6 +506,7 @@ void D_BindVariables(void)
     M_BindIntVariable("crispy_mouselook",       &crispy->mouselook);
     M_BindIntVariable("crispy_showfps",         &crispy->showfps);
     M_BindIntVariable("crispy_fov",             &crispy->fov);
+    D_BindLauncherVariables(); // [Daniel DOOM] Change Game
     M_BindIntVariable("touch_look",             &touch_look);
     M_BindIntVariable("crispy_neghealth",       &crispy->neghealth);
     M_BindIntVariable("crispy_overunder",       &crispy->overunder);
@@ -2081,6 +2083,7 @@ void D_DoomMain (void)
     I_AtExit(M_SaveDefaults, true); // [crispy] always save configuration at exit
 
     // Find main IWAD file and load it.
+    D_ApplyLauncherChoice(); // [Daniel DOOM] Change Game
     iwadfile = D_FindIWAD(IWAD_MASK_DOOM, &gamemission);
 
     // None found?

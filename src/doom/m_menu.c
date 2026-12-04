@@ -73,6 +73,7 @@
 #include "v_trans.h" // [crispy] colored "invert mouse" message
 
 #include "d_pwad.h" // [crispy] kex secret level
+#include "d_launch.h" // [Daniel DOOM] Change Game
 
 //
 // defaulted values
@@ -269,6 +270,10 @@ static int  M_StringHeight(const char *string);
 static void M_StartMessage(const char *string, void *routine, boolean input);
 static void M_ClearMenus (void);
 
+// [Daniel DOOM] Change Game
+static void M_ChangeGame(int choice);
+static void M_DrawChangeGame(void);
+
 // [crispy] Crispness menu
 static void M_CrispnessCur(int choice);
 static void M_CrispnessNext(int choice);
@@ -407,6 +412,7 @@ enum
     mousesens,
     soundvol,
     crispness, // [crispy] Crispness menu
+    changegame, // [Daniel DOOM] Change Game
     opt_end
 } options_e;
 
@@ -419,7 +425,10 @@ menuitem_t OptionsMenu[]=
     {-1,"",0,'\0'},
     {1,"M_MSENS",	M_Mouse,'m', "Mouse Sensitivity"}, // [crispy] mouse sensitivity menu
     {1,"M_SVOL",	M_Sound,'s', "Sound Volume"},
-    {1,"M_CRISPY",	M_CrispnessCur,'c', "Crispness"} // [crispy] Crispness menu
+    {1,"M_CRISPY",	M_CrispnessCur,'c', "Crispness"}, // [crispy] Crispness menu
+    // [Daniel DOOM] no graphic: drawn as text by M_DrawOptions, so the
+    // other items keep theirs
+    {1,"",	M_ChangeGame,'g'},
 };
 
 menu_t  OptionsDef =
@@ -428,7 +437,7 @@ menu_t  OptionsDef =
     &MainDef,
     OptionsMenu,
     M_DrawOptions,
-    60,37,
+    60,30, // [Daniel DOOM] 7 higher (was 37): room for Change Game above the status bar
     0
 };
 
@@ -522,6 +531,38 @@ static menu_t  Crispness1Def =
     &OptionsDef,
     Crispness1Menu,
     M_DrawCrispness1,
+    48,18,
+    1
+};
+
+// [Daniel DOOM] Change Game page
+enum
+{
+    launch_sep_game,
+    launch_game,
+    launch_version,
+    launch_sep_game_,
+    launch_sep_mods,
+    launch_mod0,
+    launch_mod_last = launch_mod0 + LAUNCH_MAX_MODS - 1,
+    launch_sep_mods_,
+    launch_start,
+    launch_end
+} launch_e;
+
+static void M_LaunchGame(int choice);
+static void M_LaunchVersion(int choice);
+static void M_LaunchMod(int choice);
+static void M_LaunchStart(int choice);
+
+static menuitem_t LaunchMenu[launch_end];
+
+static menu_t  LaunchDef =
+{
+    launch_end,
+    &OptionsDef,
+    LaunchMenu,
+    M_DrawChangeGame,
     48,18,
     1
 };
@@ -1657,6 +1698,10 @@ void M_DrawOptions(void)
 
     M_DrawThermo(OptionsDef.x,OptionsDef.y+LINEHEIGHT*(scrnsize+1),
 		 9 + (crispy->widescreen ? 6 : 3),screenSize); // [crispy] Crispy HUD
+
+    // [Daniel DOOM] Change Game, in text whatever the other items use
+    M_WriteText(OptionsDef.x, OptionsDef.y + LINEHEIGHT * changegame + 3,
+                "Change Game");
 }
 
 // [crispy] mouse sensitivity menu
@@ -2012,6 +2057,103 @@ static void M_Mouse(int choice)
     }
 
     M_SetupNextMenu(&MouseDef);
+}
+
+// [Daniel DOOM] Change Game
+
+static void M_ChangeGame(int choice)
+{
+    int i;
+
+    if (!D_CanRelaunch())
+    {
+        // phones and the web: back to the game picker
+        D_LauncherStart();
+        return;
+    }
+
+    D_LauncherOpen();
+    for (i = 0; i < launch_end; i++)
+    {
+        LaunchMenu[i] = (menuitem_t) {-1, "", NULL, '\0'};
+    }
+    LaunchMenu[launch_game] = (menuitem_t) {3, "", M_LaunchGame, 'g'};
+    LaunchMenu[launch_version] = (menuitem_t) {3, "", M_LaunchVersion, 'v'};
+    for (i = 0; i < D_LauncherNumMods() && i < LAUNCH_MAX_MODS; i++)
+    {
+        LaunchMenu[launch_mod0 + i] = (menuitem_t) {3, "", M_LaunchMod, 'm'};
+    }
+    LaunchMenu[launch_start] = (menuitem_t) {1, "", M_LaunchStart, 's'};
+    LaunchDef.lastOn = launch_start;
+    M_SetupNextMenu(&LaunchDef);
+}
+
+static void M_LaunchGame(int choice)
+{
+    D_LauncherCycleGame(choice ? 1 : -1);
+}
+
+static void M_LaunchVersion(int choice)
+{
+    D_LauncherCycleVersion(choice ? 1 : -1);
+}
+
+static void M_LaunchMod(int choice)
+{
+    D_LauncherToggleMod(itemOn - launch_mod0);
+}
+
+static void M_LaunchStart(int choice)
+{
+    if (D_LauncherNumGames() > 0)
+    {
+        D_LauncherStart();
+    }
+}
+
+static void M_DrawChangeGame(void)
+{
+    int i;
+
+    M_DrawCrispnessBackground();
+    M_DrawCrispnessHeader("Change Game");
+
+    M_DrawCrispnessSeparator(launch_sep_game, "Game");
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text), "%sGame: %s%s",
+               crstr[CR_NONE], crstr[CR_GREEN],
+               D_LauncherGameName(D_LauncherGame()));
+    M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_game,
+                crispy_menu_text);
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text), "%sVersion: %s%s",
+               crstr[CR_NONE], crstr[CR_GREEN], D_LauncherVersionName());
+    M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_version,
+                crispy_menu_text);
+
+    M_DrawCrispnessSeparator(launch_sep_mods, "Mods (the mods folder)");
+    if (D_LauncherNumMods() == 0)
+    {
+        M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+                   "%sPut .wad and .deh files in mods", crstr[CR_DARK]);
+        M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_mod0,
+                    crispy_menu_text);
+    }
+    for (i = 0; i < D_LauncherNumMods() && i < LAUNCH_MAX_MODS; i++)
+    {
+        const boolean on = D_LauncherModOn(i);
+
+        M_snprintf(crispy_menu_text, sizeof(crispy_menu_text), "%s%s: %s%s",
+                   crstr[CR_NONE], D_LauncherModName(i),
+                   on ? crstr[CR_GREEN] : crstr[CR_DARK], on ? "On" : "Off");
+        M_WriteText(LaunchDef.x,
+                    LaunchDef.y + CRISPY_LINEHEIGHT * (launch_mod0 + i),
+                    crispy_menu_text);
+    }
+
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text), "%sStart >",
+               crstr[CR_NONE]);
+    M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_start,
+                crispy_menu_text);
+    dp_translation = NULL;
 }
 
 static void M_CrispnessCur(int choice)
@@ -3584,7 +3726,8 @@ void M_Drawer (void)
 
     
     // DRAW SKULL
-    if (currentMenu == CrispnessMenus[crispness_cur])
+    if (currentMenu == CrispnessMenus[crispness_cur]
+     || currentMenu == &LaunchDef) // [Daniel DOOM]
     {
 	char item[4];
 	M_snprintf(item, sizeof(item), "%s>", whichSkull ? crstr[CR_NONE] : crstr[CR_DARK]);

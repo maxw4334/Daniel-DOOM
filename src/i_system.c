@@ -258,6 +258,10 @@ void I_BindVariables(void)
 // I_Quit
 //
 
+// [Daniel DOOM] run after everything else on a normal quit (Change Game
+// starts the game again here)
+void (*I_AfterQuit)(void) = NULL;
+
 void I_Quit (void)
 {
     atexit_listentry_t *entry;
@@ -273,6 +277,11 @@ void I_Quit (void)
     }
 
     SDL_Quit();
+
+    if (I_AfterQuit != NULL)
+    {
+        I_AfterQuit();
+    }
 
     exit(0);
 }

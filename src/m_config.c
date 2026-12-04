@@ -2562,6 +2562,9 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(crispy_mouselook),
     CONFIG_VARIABLE_INT(crispy_showfps),
     CONFIG_VARIABLE_INT(crispy_fov),
+    CONFIG_VARIABLE_STRING(launcher_game),
+    CONFIG_VARIABLE_STRING(launcher_version),
+    CONFIG_VARIABLE_STRING(launcher_mods),
     CONFIG_VARIABLE_INT(touch_look),
 
     //!

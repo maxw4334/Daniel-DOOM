@@ -58,6 +58,8 @@ char *M_StringReplace(const char *haystack, const char *needle,
 char *M_StringJoin(const char *s, ...);
 boolean M_StringStartsWith(const char *s, const char *prefix);
 boolean M_StringEndsWith(const char *s, const char *suffix);
+char **M_ListFolder(const char *path, int max); // [Daniel DOOM]
+void M_FreeFolderList(char **names);
 int M_vsnprintf(char *buf, size_t buf_len, const char *s, va_list args);
 int M_snprintf(char *buf, size_t buf_len, const char *s, ...) PRINTF_ATTR(3, 4);
 void M_NormalizeSlashes(char *str);

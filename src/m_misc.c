@@ -31,6 +31,7 @@
 #include <direct.h>
 #else
 #include <sys/types.h>
+#include <dirent.h> // [Daniel DOOM] M_ListFolder
 #endif
 
 #include "doomtype.h"
@@ -819,6 +820,75 @@ boolean M_StringStartsWith(const char *s, const char *prefix)
 }
 
 // Returns true if 's' ends with the specified suffix.
+
+// [Daniel DOOM] The names in a folder (not "." or ".."), as a NULL-ended
+// array of newly allocated strings; NULL if the folder cannot be read.
+// Free with M_FreeFolderList.  On Windows this goes through the wide
+// API: MinGW's readdir() returned garbage names in our builds.
+char **M_ListFolder(const char *path, int max)
+{
+    char **names = calloc(max + 1, sizeof(char *));
+    int n = 0;
+#ifdef _WIN32
+    char *pattern = M_StringJoin(path, "\\*", NULL);
+    wchar_t *wpattern = M_ConvertUtf8ToWide(pattern);
+    WIN32_FIND_DATAW fd;
+    HANDLE h = wpattern != NULL ? FindFirstFileW(wpattern, &fd)
+                                : INVALID_HANDLE_VALUE;
+
+    free(pattern);
+    free(wpattern);
+    if (h == INVALID_HANDLE_VALUE)
+    {
+        free(names);
+        return NULL;
+    }
+    do
+    {
+        char *name = M_ConvertWideToUtf8(fd.cFileName);
+
+        if (name != NULL && strcmp(name, ".") && strcmp(name, "..") && n < max)
+        {
+            names[n++] = name;
+        }
+        else
+        {
+            free(name);
+        }
+    } while (FindNextFileW(h, &fd));
+    FindClose(h);
+#else
+    DIR *dir = opendir(path);
+    struct dirent *e;
+
+    if (dir == NULL)
+    {
+        free(names);
+        return NULL;
+    }
+    while ((e = readdir(dir)) != NULL && n < max)
+    {
+        if (strcmp(e->d_name, ".") && strcmp(e->d_name, ".."))
+        {
+            names[n++] = M_StringDuplicate(e->d_name);
+        }
+    }
+    closedir(dir);
+#endif
+    names[n] = NULL;
+    return names;
+}
+
+void M_FreeFolderList(char **names)
+{
+    int i;
+
+    for (i = 0; names != NULL && names[i] != NULL; i++)
+    {
+        free(names[i]);
+    }
+    free(names);
+}
 
 boolean M_StringEndsWith(const char *s, const char *suffix)
 {

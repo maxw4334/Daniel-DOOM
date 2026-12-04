@@ -20,7 +20,6 @@
 #include <stdlib.h>
 #include <ctype.h>
 #include <string.h>
-#include <dirent.h>
 #include "SDL.h"
 #include <sys/stat.h>
 
@@ -923,9 +922,8 @@ static boolean IsFolder(const char *path)
 static char *FindWADNearby(const char *name, char *searched, size_t len)
 {
     char *exedir, *parent, *found;
-    DIR *dir;
-    struct dirent *entry;
-    int checked = 0;
+    char **names;
+    int i;
 
     {
         char *base = SDL_GetBasePath();   // absolute, ends in a separator
@@ -950,28 +948,24 @@ static char *FindWADNearby(const char *name, char *searched, size_t len)
         found = FindInFolder(parent, name);
     }
 
-    dir = found == NULL ? opendir(parent) : NULL;
-    while (dir != NULL && found == NULL && checked < 500
-        && (entry = readdir(dir)) != NULL)
+    // [Daniel DOOM] M_ListFolder: readdir() gave garbage on Windows
+    names = found == NULL ? M_ListFolder(parent, 500) : NULL;
+    for (i = 0; names != NULL && names[i] != NULL && found == NULL; i++)
     {
         char *sub;
 
-        ++checked;
-        if (entry->d_name[0] == '.')
+        if (names[i][0] == '.')
         {
             continue;
         }
-        sub = M_StringJoin(parent, DIR_SEPARATOR_S, entry->d_name, NULL);
+        sub = M_StringJoin(parent, DIR_SEPARATOR_S, names[i], NULL);
         if (IsFolder(sub))
         {
             found = FindInFolder(sub, name);
         }
         free(sub);
     }
-    if (dir != NULL)
-    {
-        closedir(dir);
-    }
+    M_FreeFolderList(names);
 
     free(parent);
     free(exedir);
