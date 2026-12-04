@@ -85,6 +85,8 @@ extern void M_CrispyToggleAlwaysRun(int choice);
 extern void M_CrispyToggleRenderer(int choice);
 extern void M_CrispyTogglePitchShift(int choice);
 extern void M_CrispyToggleRumble(int choice);
+void M_CrispyToggleShowFPS(int choice);
+void M_CrispyToggleTouchLook(int choice);
 extern multiitem_t multiitem_midireset[4];
 extern int M_MusicDeviceIndex(void);
 extern const char *M_MusicDeviceName(void);

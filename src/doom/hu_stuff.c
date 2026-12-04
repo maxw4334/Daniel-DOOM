@@ -962,7 +962,7 @@ void HU_Drawer(void)
 	HUlib_drawTextLine(&w_coorda, false);
     }
 
-    if (plr->powers[pw_showfps])
+    if (plr->powers[pw_showfps] || crispy->showfps)
     {
 	HUlib_drawTextLine(&w_fps, false);
     }
@@ -1277,7 +1277,7 @@ void HU_Ticker(void)
 	    HUlib_addCharToTextLine(&w_coorda, *(s++));
     }
 
-    if (plr->powers[pw_showfps])
+    if (plr->powers[pw_showfps] || crispy->showfps)
     {
 	M_snprintf(str, sizeof(str), "%s%-4d %sFPS", crstr[CR_GRAY], crispy->fps, cr_stat2);
 	HUlib_clearTextLine(&w_fps);

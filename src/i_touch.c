@@ -47,6 +47,8 @@ int (*I_Touch_StartScreen) (void);
 // On Android always; elsewhere with -touch (a Windows tablet, or testing).
 static int enabled;
 
+int touch_look = 0;
+
 enum
 {
     B_FIRE, B_USE, B_RUN, B_PREV, B_NEXT, B_MAP, B_MENU,
@@ -137,6 +139,16 @@ static void Layout(void)
     PLACE(B_YES,   W - 52 * u, H - 14 * u, 8);
     PLACE(B_NO,    W - 52 * u, H - 36 * u, 8);
 #undef PLACE
+}
+
+int I_Touch_Visible(void)
+{
+    return enabled && visible;
+}
+
+int I_Touch_LookOff(void)
+{
+    return enabled && visible && !touch_look;
 }
 
 void I_Touch_Init(SDL_Renderer *r)
@@ -511,12 +523,16 @@ void I_Touch_Tic(void)
     }
     stick_was_active = active;
 
+    if (!touch_look)
+    {
+        turn_y = 0;
+    }
     if (turn_x != 0 || turn_y != 0)
     {
         // Screen heights to mouse units: a drag the height of the screen
         // turns about half way round at the default mouse speed.
         int mx = (int) (turn_x / height * 4000);
-        int my = (int) (-turn_y / height * 2500);
+        int my = touch_look ? (int) (-turn_y / height * 2500) : 0;
 
         if (mx != 0 || my != 0)
         {

@@ -340,7 +340,7 @@ boolean PIT_CheckThing (mobj_t* thing)
     {
 	// [crispy] mobj or actual sprite height
 	const fixed_t thingheight = (tmthing->target && tmthing->target->player &&
-	                            critical->freeaim == FREEAIM_DIRECT) ?
+	                            FREEAIM_NOW == FREEAIM_DIRECT) ?
 	                            thing->info->actualheight : thing->height;
 	// see if it went over / under
 	if (tmthing->z > thing->z + thingheight)
@@ -1153,7 +1153,7 @@ boolean PTR_ShootTraverse (intercept_t* in)
     // check angles to see if the thing can be aimed at
     dist = FixedMul (attackrange, in->frac);
     // [crispy] mobj or actual sprite height
-    thingheight = (shootthing->player && critical->freeaim == FREEAIM_DIRECT) ?
+    thingheight = (shootthing->player && FREEAIM_NOW == FREEAIM_DIRECT) ?
                   th->info->actualheight : th->height;
     thingtopslope = FixedDiv (th->z+thingheight - shootz , dist);
 
@@ -1300,7 +1300,7 @@ P_LineLaser
     // [crispy] set the linetarget pointer
     lslope = P_AimLineAttack(t1, angle, distance);
 
-    if (critical->freeaim == FREEAIM_DIRECT)
+    if (FREEAIM_NOW == FREEAIM_DIRECT)
     {
 	lslope = slope;
     }
@@ -1319,7 +1319,7 @@ P_LineLaser
 	    an -= 2<<26;
 	    lslope = P_AimLineAttack(t1, an, distance);
 
-	    if (!linetarget && critical->freeaim == FREEAIM_BOTH)
+	    if (!linetarget && FREEAIM_NOW == FREEAIM_BOTH)
 	    {
 		lslope = slope;
 	    }
@@ -1331,7 +1331,7 @@ P_LineLaser
     if ((crispy->crosshair & ~CROSSHAIR_INTERCEPT) == CROSSHAIR_PROJECTED)
     {
 	// [crispy] don't aim at Spectres
-	if (linetarget && !(linetarget->flags & MF_SHADOW) && (critical->freeaim != FREEAIM_DIRECT))
+	if (linetarget && !(linetarget->flags & MF_SHADOW) && (FREEAIM_NOW != FREEAIM_DIRECT))
 		P_LineAttack(t1, angle, distance, aimslope, INT_MIN);
 	else
 		// [crispy] double the auto aim distance

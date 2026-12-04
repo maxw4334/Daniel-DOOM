@@ -219,7 +219,7 @@ void A_FireOldBFG(mobj_t *mobj, player_t *player, pspdef_t *psp)
 	  // killough 8/2/98: make autoaiming prefer enemies
 	  int mask = 0;//MF_FRIEND;
 	  fixed_t slope;
-	  if (critical->freeaim == FREEAIM_DIRECT)
+	  if (FREEAIM_NOW == FREEAIM_DIRECT)
 	    slope = PLAYER_SLOPE(player);
 	  else
 	  do
@@ -230,7 +230,7 @@ void A_FireOldBFG(mobj_t *mobj, player_t *player, pspdef_t *psp)
 	      if (!linetarget)
 		slope = P_AimLineAttack(mo, an -= 2<<26, 16*64*FRACUNIT);//, mask);
 	      if (!linetarget)
-		slope = (critical->freeaim == FREEAIM_BOTH) ? PLAYER_SLOPE(player) : 0, an = mo->angle;
+		slope = (FREEAIM_NOW == FREEAIM_BOTH) ? PLAYER_SLOPE(player) : 0, an = mo->angle;
 	    }
 	  while (mask && (mask=0, !linetarget));     // killough 8/2/98
 	  an1 += an - mo->angle;

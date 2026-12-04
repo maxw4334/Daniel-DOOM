@@ -76,6 +76,7 @@ typedef struct
 	int pitch;
 	int playercoords;
 	int secretmessage;
+	int showfps; // [Daniel DOOM] keep the FPS counter on
 	int smoothlight;
 	int smoothmap;
 	int soundfix;

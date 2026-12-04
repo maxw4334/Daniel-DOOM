@@ -26,6 +26,15 @@
 extern int (*I_Touch_MenuMode) (void);
 extern int (*I_Touch_StartScreen) (void);
 
+// Whether dragging looks up and down (config "touch_look", off: phones
+// play like the original, with the view level and autoaim).
+extern int touch_look;
+
+// True while the touch controls are the input in use, and then also when
+// they do not look up and down.
+int I_Touch_Visible(void);
+int I_Touch_LookOff(void);
+
 // Called once the renderer exists.
 void I_Touch_Init(SDL_Renderer *renderer);
 

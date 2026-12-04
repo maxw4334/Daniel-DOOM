@@ -2557,6 +2557,8 @@ static default_t extra_defaults_list[] =
     //
 
     CONFIG_VARIABLE_INT(crispy_mouselook),
+    CONFIG_VARIABLE_INT(crispy_showfps),
+    CONFIG_VARIABLE_INT(touch_look),
 
     //!
     // @game doom

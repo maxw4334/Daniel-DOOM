@@ -499,6 +499,8 @@ void D_BindVariables(void)
     M_BindIntVariable("crispy_jump",            &crispy->jump);
     M_BindIntVariable("crispy_leveltime",       &crispy->leveltime);
     M_BindIntVariable("crispy_mouselook",       &crispy->mouselook);
+    M_BindIntVariable("crispy_showfps",         &crispy->showfps);
+    M_BindIntVariable("touch_look",             &touch_look);
     M_BindIntVariable("crispy_neghealth",       &crispy->neghealth);
     M_BindIntVariable("crispy_overunder",       &crispy->overunder);
     M_BindIntVariable("crispy_mapfixes",        &crispy->mapfixes);

@@ -20,6 +20,12 @@
 #ifndef __P_LOCAL__
 #define __P_LOCAL__
 
+#include "i_touch.h"
+
+// [Daniel DOOM] Vertical aiming as it applies now: while the touch
+// controls are in use without Touch Look, Doom's own autoaim.
+#define FREEAIM_NOW (I_Touch_LookOff() ? FREEAIM_AUTO : critical->freeaim)
+
 #ifndef __R_LOCAL__
 #include "r_local.h"
 #endif

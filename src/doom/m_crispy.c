@@ -27,6 +27,7 @@
 #include "r_sky.h" // [crispy] R_InitSkyMap()
 
 #include "m_crispy.h"
+#include "i_touch.h" // [Daniel DOOM] touch_look
 #include "m_controls.h" // [Daniel DOOM] alwaysrun
 #include "i_glvideo.h" // [Daniel DOOM] hardware renderer
 #include "i_joystick.h" // [Daniel DOOM] rumble
@@ -548,6 +549,19 @@ multiitem_t multiitem_rumble[4] =
     {2, "Medium"},
     {3, "Full"},
 };
+
+// [Daniel DOOM]
+void M_CrispyToggleShowFPS(int choice)
+{
+    choice = 0;
+    crispy->showfps = !crispy->showfps;
+}
+
+void M_CrispyToggleTouchLook(int choice)
+{
+    choice = 0;
+    touch_look = !touch_look;
+}
 
 void M_CrispyToggleRumble(int choice)
 {

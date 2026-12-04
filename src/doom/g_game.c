@@ -76,6 +76,7 @@
 
 
 #include "g_game.h"
+#include "i_touch.h" // [Daniel DOOM] touch controls
 #include "v_trans.h" // [crispy] colored "always run" message
 #include "p_beta.h"
 
@@ -834,7 +835,7 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
 
     // [crispy] mouse look
     if ((crispy->freelook && mousebuttons[mousebmouselook]) ||
-         crispy->mouselook)
+         crispy->mouselook || (I_Touch_Visible() && touch_look))
     {
         const double vert = CalcMouseVert(mousey);
         cmd->lookdir += mouse_y_invert ? CarryPitch(-vert) : CarryPitch(vert);
@@ -918,6 +919,13 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
     localview.angle = 0;
     localview.rawangle = 0.0;
     prevcarry = carry;
+
+    // [Daniel DOOM] touch controls without Touch Look: keep the view level
+    // (a controller may have tilted it).
+    if (I_Touch_LookOff() && player->lookdir != 0 && look == 0)
+    {
+        look = TOCENTER;
+    }
 
     // [crispy] lookdir delta is stored in the lower 4 bits of the lookfly variable
     if (player->playerstate == PST_LIVE)
@@ -1411,7 +1419,7 @@ void G_PrepTiccmd (void)
         mousex = 0;
     }
 
-    if (mousey && crispy->mouselook)
+    if (mousey && (crispy->mouselook || (I_Touch_Visible() && touch_look)))
     {
         const double vert = CalcMouseVert(mousey);
         basecmd.lookdir += mouse_y_invert ?
