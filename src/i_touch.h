@@ -25,6 +25,8 @@
 // from.
 extern int (*I_Touch_MenuMode) (void);
 extern int (*I_Touch_StartScreen) (void);
+// True while text is typed (the console): a tap brings the keyboard back.
+extern int (*I_Touch_Typing) (void);
 
 // Whether dragging looks up and down (config "touch_look", off: phones
 // play like the original, with the view level and autoaim).

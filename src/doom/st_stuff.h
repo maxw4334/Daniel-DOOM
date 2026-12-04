@@ -47,6 +47,12 @@ extern int defdemotics, deftotaldemotics;
 // Called by main loop.
 boolean ST_Responder (event_t* ev);
 
+// [Daniel DOOM] console cheats
+void ST_ConsoleGive(int health, int armor, int weapons, int ammo, int keys,
+                    int backpack);
+int ST_ConsoleMassacre(void);
+boolean ST_ConsoleResurrect(void);
+
 // Called by main loop.
 void ST_Ticker (void);
 

@@ -20,6 +20,7 @@
 
 #include "z_zone.h"
 #include "p_local.h"
+#include "c_console.h"
 #include "s_musinfo.h" // [crispy] T_MAPMusic()
 
 #include "doomstat.h"
@@ -94,6 +95,9 @@ void P_AllocateThinker (thinker_t*	thinker)
 //
 // P_RunThinkers
 //
+// [Daniel DOOM] see c_console.c
+boolean freeze_mode = false;
+
 void P_RunThinkers (void)
 {
     thinker_t *currentthinker, *nextthinker;
@@ -111,7 +115,12 @@ void P_RunThinkers (void)
 	}
 	else
 	{
-	    if (currentthinker->function.acp1)
+	    // [Daniel DOOM] console "freeze": monsters, projectiles and
+	    // everything else that moves stand still; players do not.
+	    if (currentthinker->function.acp1
+	     && !(freeze_mode && !demoplayback && !netgame
+	          && currentthinker->function.acp1 == (actionf_p1) P_MobjThinker
+	          && ((mobj_t *) currentthinker)->player == NULL))
 		currentthinker->function.acp1 (currentthinker);
             nextthinker = currentthinker->next;
 	}
@@ -138,7 +147,7 @@ void P_Ticker (void)
 		
     // pause if in menu and at least one tic has been run
     if ( !netgame
-	 && menuactive
+	 && (menuactive || consoleactive)
 	 && !demoplayback
 	 && players[consoleplayer].viewz != 1)
     {

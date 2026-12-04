@@ -1880,6 +1880,7 @@ static default_t extra_defaults_list[] =
     //
 
     CONFIG_VARIABLE_KEY(key_menu_nextlevel),
+    CONFIG_VARIABLE_KEY(key_console),
 
     //!
     // Keyboard shortcut to restart current level or demo.
@@ -3250,6 +3251,63 @@ float M_GetFloatVariable(const char *name)
     }
 
     return *variable->location.f;
+}
+
+// [Daniel DOOM] For the console: a bound variable's value as text (keys
+// as their internal key code), or NULL if there is no such variable.
+
+const char *M_GetVariableText(const char *name)
+{
+    static char buf[256];
+    default_t *v = SearchCollection(&doom_defaults, name);
+
+    if (v == NULL)
+    {
+        v = SearchCollection(&extra_defaults, name);
+    }
+    if (v == NULL || !v->bound)
+    {
+        return NULL;
+    }
+    switch (v->type)
+    {
+        case DEFAULT_INT:
+        case DEFAULT_KEY:
+            M_snprintf(buf, sizeof(buf), "%i", *v->location.i);
+            break;
+        case DEFAULT_INT_HEX:
+            M_snprintf(buf, sizeof(buf), "0x%x", *v->location.i);
+            break;
+        case DEFAULT_FLOAT:
+            M_snprintf(buf, sizeof(buf), "%g", *v->location.f);
+            break;
+        case DEFAULT_STRING:
+            M_snprintf(buf, sizeof(buf), "\"%s\"",
+                       *v->location.s ? *v->location.s : "");
+            break;
+    }
+    return buf;
+}
+
+// The n-th bound variable's name, for listing and completion; NULL past
+// the end.
+
+const char *M_GetVariableName(int n)
+{
+    default_collection_t *c[2] = {&doom_defaults, &extra_defaults};
+    int i, k;
+
+    for (k = 0; k < 2; k++)
+    {
+        for (i = 0; i < c[k]->numdefaults; i++)
+        {
+            if (c[k]->defaults[i].bound && n-- == 0)
+            {
+                return c[k]->defaults[i].name;
+            }
+        }
+    }
+    return NULL;
 }
 
 // Get the path to the default configuration dir to use, if NULL

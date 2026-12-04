@@ -2453,3 +2453,102 @@ void ST_DrawDemoTimer (const int time)
 	dp_translucent = false;
 }
 
+
+//
+// [Daniel DOOM] The console's cheats (c_console.c), sharing the code of
+// the typed ones.  They work on any skill.
+//
+
+void ST_ConsoleGive(int health, int armor, int weapons, int ammo, int keys,
+                    int backpack)
+{
+    int i;
+
+    plyr = &players[consoleplayer];
+    if (plyr->playerstate != PST_LIVE || plyr->mo == NULL)
+    {
+        return;
+    }
+    if (health)
+    {
+        if (plyr->health < deh_max_health)
+        {
+            plyr->health = deh_max_health;
+        }
+        plyr->mo->health = plyr->health;
+    }
+    if (armor)
+    {
+        plyr->armorpoints = deh_idkfa_armor;
+        plyr->armortype = deh_idkfa_armor_class;
+    }
+    if (backpack)
+    {
+        GiveBackpack(true);
+    }
+    if (weapons)
+    {
+        for (i = 0; i < NUMWEAPONS; i++)
+        {
+            if (WeaponAvailable(i))
+            {
+                plyr->weaponowned[i] = true;
+            }
+        }
+    }
+    if (ammo)
+    {
+        for (i = 0; i < NUMAMMO; i++)
+        {
+            plyr->ammo[i] = plyr->maxammo[i];
+        }
+    }
+    if (keys)
+    {
+        for (i = 0; i < NUMCARDS; i++)
+        {
+            plyr->cards[i] = true;
+        }
+    }
+    plyr->bonuscount += 2;
+}
+
+int ST_ConsoleMassacre(void)
+{
+    plyr = &players[consoleplayer];
+    return ST_cheat_massacre();
+}
+
+void P_SpawnPlayer (mapthing_t* mthing);
+
+// Bring a dead player back where they fell, with starting health.
+boolean ST_ConsoleResurrect(void)
+{
+    mapthing_t mt = {0};
+    mobj_t *corpse;
+    signed int an;
+
+    plyr = &players[consoleplayer];
+    if (plyr->playerstate != PST_DEAD || plyr->mo == NULL)
+    {
+        return false;
+    }
+
+    corpse = plyr->mo;
+    mt.x = corpse->x >> FRACBITS;
+    mt.y = corpse->y >> FRACBITS;
+    mt.angle = (corpse->angle + ANG45/2)*(uint64_t)45/ANG45;
+    mt.type = consoleplayer + 1;
+
+    plyr->health = deh_initial_health;
+    corpse->player = NULL;
+    P_SpawnPlayer(&mt);
+    plyr->mo->angle = corpse->angle;
+    plyr->lookdir = 0;
+
+    an = plyr->mo->angle >> ANGLETOFINESHIFT;
+    P_SpawnMobj(plyr->mo->x+20*finecosine[an], plyr->mo->y+20*finesine[an],
+                plyr->mo->z, MT_TFOG);
+    S_StartSound(plyr->mo, sfx_slop);
+    return true;
+}

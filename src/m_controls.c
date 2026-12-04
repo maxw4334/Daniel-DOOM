@@ -219,6 +219,7 @@ int key_menu_screenshot = 0;
 int key_menu_cleanscreenshot = 0; // [crispy]
 int key_menu_del = KEY_DEL; // [crispy]
 int key_menu_nextlevel = 0; // [crispy]
+int key_console = '`'; // [Daniel DOOM] c_console.c
 int key_menu_reloadlevel = 0; // [crispy]
 
 
@@ -501,6 +502,7 @@ void M_BindMenuControls(void)
     M_BindIntVariable("key_demo_quit",      &key_demo_quit);
     M_BindIntVariable("key_spy",            &key_spy);
     M_BindIntVariable("key_menu_nextlevel", &key_menu_nextlevel); // [crispy]
+    M_BindIntVariable("key_console",        &key_console); // [Daniel DOOM]
     M_BindIntVariable("key_menu_reloadlevel", &key_menu_reloadlevel); // [crispy]
 }
 

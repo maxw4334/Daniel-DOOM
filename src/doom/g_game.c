@@ -77,6 +77,7 @@
 
 #include "g_game.h"
 #include "i_touch.h" // [Daniel DOOM] touch controls
+#include "c_console.h" // [Daniel DOOM] pauses like the menu
 #include "v_trans.h" // [crispy] colored "always run" message
 #include "p_beta.h"
 
@@ -1518,7 +1519,7 @@ void G_Ticker (void)
     }
     
     // [crispy] demo sync of revenant tracers and RNG (from prboom-plus)
-    if (paused & 2 || (!demoplayback && menuactive && !netgame))
+    if (paused & 2 || (!demoplayback && (menuactive || consoleactive) && !netgame))
     {
         demostarttic++;
     }
@@ -1643,7 +1644,7 @@ void G_Ticker (void)
 
     // [crispy] no pause at intermission screen during demo playback 
     // to avoid desyncs (from prboom-plus)
-    if ((paused & 2 || (!demoplayback && menuactive && !netgame)) 
+    if ((paused & 2 || (!demoplayback && (menuactive || consoleactive) && !netgame)) 
         && gamestate != GS_LEVEL)
     {
     return;

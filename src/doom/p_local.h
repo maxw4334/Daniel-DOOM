@@ -20,7 +20,11 @@
 #ifndef __P_LOCAL__
 #define __P_LOCAL__
 
+#include "doomtype.h"
 #include "i_touch.h"
+
+// [Daniel DOOM] console "freeze" (p_tick.c)
+extern boolean freeze_mode;
 
 // [Daniel DOOM] Vertical aiming as it applies now: while the touch
 // controls are in use without Touch Look, Doom's own autoaim.

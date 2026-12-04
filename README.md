@@ -35,6 +35,25 @@ No id Software data is included or will be committed. You need your own:
 | The Ultimate Doom / Doom | `DOOM.WAD` |
 | Doom II | `DOOM2.WAD` |
 
+## Console
+
+Press `` ` `` (the key left of 1; rebindable as `key_console`), or tap **CON**
+on the touch controls. The game pauses while it is open. Tab completes,
+Up/Down recall earlier lines, PgUp/PgDn scroll. `HELP` lists everything:
+
+| Command | Does |
+|---|---|
+| `map E1M3` / `map 7` / `map 2 3` | go to a level |
+| `next`, `prev`, `restart` | next, previous or the same level |
+| `skill [1-5]` | show or change the skill |
+| `freeze` | stop every monster and projectile (you still move) |
+| `resurrect`, `die` | come back to life where you fell; die |
+| `god`, `noclip`, `give all`/`health`/`ammo`/..., `kill` | cheats |
+| `pos`, `fps` | where you are; FPS counter |
+| `set NAME VALUE`, `cvarlist [part]`, or just `NAME [VALUE]` | any config setting |
+
+Cheats and level changes are off in net games and demos, so demos stay in sync.
+
 ## Building
 
 Linux:

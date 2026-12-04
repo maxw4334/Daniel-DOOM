@@ -82,6 +82,7 @@
 
 #include "d_main.h"
 #include "i_touch.h" // [Daniel DOOM] touch controls
+#include "c_console.h" // [Daniel DOOM]
 
 #include "doom_icon.c"
 
@@ -151,6 +152,8 @@ void D_ProcessEvents (void)
 	
     while ((ev = D_PopEvent()) != NULL)
     {
+	if (C_Responder (ev))
+	    continue;               // [Daniel DOOM] the console ate it
 	if (M_Responder (ev))
 	    continue;               // menu ate the event
 	G_Responder (ev);
@@ -363,6 +366,7 @@ boolean D_Display (void)
 
     // menus go directly to the screen
     M_Drawer ();          // menu is drawn even on top of everything
+    C_Drawer ();          // [Daniel DOOM] and the console on top of that
     NetUpdate ();         // send out any new accumulation
 
     return wipe;
@@ -1809,12 +1813,18 @@ void D_AddBetaSoundSource(const char *iwadfile)
 // the title (with its demos), an intermission or a finale is up.
 static int TouchMenuMode(void)
 {
-    return menuactive || gamestate != GS_LEVEL || demoplayback;
+    return menuactive || consoleactive || gamestate != GS_LEVEL || demoplayback;
 }
 
 static int TouchStartScreen(void)
 {
-    return !menuactive && (gamestate != GS_LEVEL || demoplayback);
+    return !menuactive && !consoleactive
+        && (gamestate != GS_LEVEL || demoplayback);
+}
+
+static int TouchTyping(void)
+{
+    return consoleactive;
 }
 
 void D_DoomMain (void)
@@ -1830,6 +1840,7 @@ void D_DoomMain (void)
 
     I_Touch_MenuMode = TouchMenuMode;
     I_Touch_StartScreen = TouchStartScreen;
+    I_Touch_Typing = TouchTyping;
 
     // print banner
 
