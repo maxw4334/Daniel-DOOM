@@ -35,6 +35,10 @@ extern int touch_look;
 int I_Touch_Visible(void);
 int I_Touch_LookOff(void);
 
+// For touch controls drawn outside the engine (the web page): called on
+// each touch input, so the rules above apply until another input is used.
+void I_Touch_External(void);
+
 // Called once the renderer exists.
 void I_Touch_Init(SDL_Renderer *renderer);
 

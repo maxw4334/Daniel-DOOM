@@ -146,6 +146,7 @@ int main(int argc, char **argv)
 #include "m_fixed.h"
 #include "m_controls.h"
 #include "doomkeys.h"
+#include "i_touch.h"
 
 //
 // Daniel DOOM web build: the page calls this (ccall, async) once the WADs
@@ -180,6 +181,13 @@ EMSCRIPTEN_KEEPALIVE int daniel_web_main(const char *cmdline)
 EMSCRIPTEN_KEEPALIVE void daniel_web_move(int forward, int strafe, int turn)
 {
     event_t ev = {0};
+
+    // [Daniel DOOM] the page's touch controls are in use: level view and
+    // autoaim unless Touch Look is on (see i_touch.c).
+    if (forward != 0 || strafe != 0 || turn != 0)
+    {
+        I_Touch_External();
+    }
 
     use_analog = 1;
     ev.type = ev_joystick;
@@ -226,6 +234,8 @@ EMSCRIPTEN_KEEPALIVE void daniel_web_key(int key, int down)
 EMSCRIPTEN_KEEPALIVE void daniel_web_action(int action, int down)
 {
     int key;
+
+    I_Touch_External();
 
     switch (action)
     {

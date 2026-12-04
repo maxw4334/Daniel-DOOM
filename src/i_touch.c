@@ -49,6 +49,10 @@ static int enabled;
 
 int touch_look = 0;
 
+// Touch controls drawn by someone else (the web page's): they report use
+// through I_Touch_External, and the look and aim rules still apply.
+static int external;
+
 enum
 {
     B_FIRE, B_USE, B_RUN, B_PREV, B_NEXT, B_MAP, B_MENU,
@@ -143,12 +147,18 @@ static void Layout(void)
 
 int I_Touch_Visible(void)
 {
-    return enabled && visible;
+    return (enabled || external) && visible;
 }
 
 int I_Touch_LookOff(void)
 {
-    return enabled && visible && !touch_look;
+    return I_Touch_Visible() && !touch_look;
+}
+
+void I_Touch_External(void)
+{
+    external = 1;
+    visible = 1;
 }
 
 void I_Touch_Init(SDL_Renderer *r)
@@ -432,6 +442,17 @@ int I_Touch_Event(const SDL_Event *ev)
 {
     if (!enabled)
     {
+        // Someone else's touch controls: only notice the other inputs
+        // taking over.
+        if (external
+         && (ev->type == SDL_KEYDOWN || ev->type == SDL_MOUSEBUTTONDOWN
+          || ev->type == SDL_CONTROLLERBUTTONDOWN
+          || ev->type == SDL_JOYBUTTONDOWN
+          || (ev->type == SDL_CONTROLLERAXISMOTION
+           && (ev->caxis.value > 16000 || ev->caxis.value < -16000))))
+        {
+            visible = 0;
+        }
         return 0;
     }
     switch (ev->type)
