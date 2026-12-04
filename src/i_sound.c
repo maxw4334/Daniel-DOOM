@@ -60,7 +60,11 @@ char *snd_musiccmd = "";
 
 int snd_pitchshift = -1;
 
+#ifdef HAVE_FLUIDSYNTH
+int snd_musicdevice = SNDDEVICE_FSYNTH; // [Daniel] bundled GeneralUser GS
+#else
 int snd_musicdevice = SNDDEVICE_SB;
+#endif
 int snd_sfxdevice = SNDDEVICE_SB;
 
 // Low-level sound and music modules we are using
@@ -287,6 +291,18 @@ void I_InitSound(GameMission_t mission)
         if (!nomusic)
         {
             InitMusicModule();
+
+            // [Daniel] No SoundFont (or MIDI device) to be had: fall back
+            // to the OPL synth rather than play nothing.
+            if (music_module == NULL && snd_musicdevice != SNDDEVICE_NONE
+             && snd_musicdevice != SNDDEVICE_SB)
+            {
+                fprintf(stderr, "I_InitSound: music device %d failed, "
+                        "using OPL\n", snd_musicdevice);
+                snd_musicdevice = SNDDEVICE_SB;
+                InitMusicModule();
+            }
+
             active_music_module = music_module;
 
             printf("I_InitSound: music device %d -> %s\n", snd_musicdevice,
@@ -294,6 +310,9 @@ void I_InitSound(GameMission_t mission)
                    music_module == &music_opl_module ? "OPL synth" :
 #ifdef _WIN32
                    music_module == &music_win_module ? "Windows MIDI" :
+#endif
+#ifdef HAVE_FLUIDSYNTH
+                   music_module == &music_fl_module ? "FluidSynth" :
 #endif
                    "SDL_mixer MIDI");
         }
@@ -437,6 +456,52 @@ void I_PrecacheSounds(sfxinfo_t *sounds, int num_sounds)
 
 void I_InitMusic(void)
 {
+}
+
+// [Daniel] Switch the music device while the game runs. The caller
+// stops the current song first and restarts it afterwards. Falls back
+// to the OPL synth if the requested device cannot be opened (e.g. no
+// SoundFont was found). Returns the device actually in use.
+
+int I_ChangeMusicDevice(int device)
+{
+    if (music_module != NULL
+#ifndef DISABLE_SDL2MIXER
+     && music_module != &music_sdl_module
+#endif
+       )
+    {
+        music_module->Shutdown();
+    }
+
+    snd_musicdevice = device;
+    InitMusicModule();
+
+    if (music_module == NULL && device != SNDDEVICE_SB)
+    {
+        fprintf(stderr, "I_ChangeMusicDevice: device %d failed, using OPL\n",
+                device);
+        snd_musicdevice = SNDDEVICE_SB;
+        InitMusicModule();
+    }
+
+    active_music_module = music_module;
+    return snd_musicdevice;
+}
+
+// [Daniel] Which of the menu's music devices this build can use.
+
+boolean I_MusicDeviceAvailable(int device)
+{
+    for (int i = 0; music_modules[i] != NULL; ++i)
+    {
+        if (SndDeviceInList(device, music_modules[i]->sound_devices,
+                            music_modules[i]->num_sound_devices))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 void I_ShutdownMusic(void)

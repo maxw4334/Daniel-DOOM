@@ -221,6 +221,8 @@ typedef struct
 
 void I_InitMusic(void);
 void I_ShutdownMusic(void);
+int I_ChangeMusicDevice(int device);
+boolean I_MusicDeviceAvailable(int device);
 void I_SetMusicVolume(int volume);
 void I_PauseSong(void);
 void I_ResumeSong(void);

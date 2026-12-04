@@ -89,6 +89,7 @@ set(GAME_SOURCE_FILES
     i_winaudio.c       i_winaudio.h
     i_glvideo.c        i_glvideo.h
     i_sound.c           i_sound.h
+    i_musicsel.c        i_musicsel.h
     i_timer.c           i_timer.h
     i_truecolor.c       i_truecolor.h
     i_video.c           i_video.h

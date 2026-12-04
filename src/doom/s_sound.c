@@ -105,6 +105,7 @@ static boolean mus_paused;
 // Music currently being played
 
 static musicinfo_t *mus_playing = NULL;
+static int mus_looping = 1; // [Daniel] for restarting on a device change
 
 // Number of channels to use
 
@@ -1080,6 +1081,7 @@ void S_ChangeMusic(int musicnum, int looping)
     handle = I_RegisterSong(music->data, W_LumpLength(music->lumpnum));
     music->handle = handle;
     I_PlaySong(handle, looping);
+    mus_looping = looping;
     // [crispy] log played music
     {
         char name[9];
@@ -1134,6 +1136,7 @@ void S_ChangeMusInfoMusic (int lumpnum, int looping)
     music->handle = I_RegisterSong(music->data, W_LumpLength(music->lumpnum));
 
     I_PlaySong(music->handle, looping);
+    mus_looping = looping;
     // [crispy] log played music
     {
         char name[9];
@@ -1167,6 +1170,36 @@ void S_StopMusic(void)
         mus_playing->data = NULL;
         mus_playing = NULL;
     }
+}
+
+// [Daniel] Switch the music device and carry on with the same song.
+// Returns the device in use (the OPL synth if the requested one failed).
+
+int S_ChangeMusicDevice(int device)
+{
+    musicinfo_t *music = mus_playing;
+    const boolean paused = mus_paused;
+    int result;
+
+    S_StopMusic();
+    result = I_ChangeMusicDevice(device);
+    S_SetMusicVolume(musicVolume * 8);
+
+    if (music != NULL)
+    {
+        music->data = W_CacheLumpNum(music->lumpnum, PU_STATIC);
+        music->handle = I_RegisterSong(music->data,
+                                       W_LumpLength(music->lumpnum));
+        I_PlaySong(music->handle, mus_looping);
+        mus_playing = music;
+
+        if (paused)
+        {
+            I_PauseSong();
+        }
+    }
+
+    return result;
 }
 
 // [crispy] variable number of sound channels

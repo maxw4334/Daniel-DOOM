@@ -37,6 +37,7 @@ typedef fluid_long_long_t fluid_int_t;
 
 #include "doomtype.h"
 #include "i_system.h"
+#include "i_musicsel.h"
 #include "i_sound.h"
 #include "m_misc.h"
 #include "memio.h"
@@ -79,6 +80,18 @@ static void FL_Mix_Callback(void *udata, Uint8 *stream, int len)
 static boolean I_FL_InitMusic(void)
 {
     int sf_id;
+
+    // [Daniel] No SoundFont configured, or it has gone: use the bundled
+    // GeneralUser GS (or the first one found in a soundfonts folder).
+    if (strlen(fsynth_sf_path) == 0 || !M_FileExists(fsynth_sf_path))
+    {
+        const char *sf = I_DefaultSoundFont();
+
+        if (sf != NULL)
+        {
+            fsynth_sf_path = M_StringDuplicate(sf);
+        }
+    }
 
     if (strlen(fsynth_sf_path) == 0)
     {
@@ -166,7 +179,10 @@ static void I_FL_SetMusicVolume(int volume)
     }
     // FluidSynth's default is 0.2. Make 1.0 the maximum.
     // 0 -- 0.2 -- 10.0
-    fluid_synth_set_gain(synth, ((float) volume / 127) * fsynth_gain);
+    // [Daniel] 0.45 of headroom: at gain 1.0 GeneralUser GS clips on
+    // Doom II MAP01 at full music volume; at 0.45 it peaks just below
+    // full scale, before sound effects are mixed in.
+    fluid_synth_set_gain(synth, ((float) volume / 127) * fsynth_gain * 0.45f);
 }
 
 static void I_FL_PauseSong(void)

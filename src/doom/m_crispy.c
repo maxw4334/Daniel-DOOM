@@ -30,6 +30,9 @@
 #include "m_controls.h" // [Daniel DOOM] alwaysrun
 #include "i_glvideo.h" // [Daniel DOOM] hardware renderer
 #include "i_joystick.h" // [Daniel DOOM] rumble
+#include "i_musicsel.h" // [Daniel] music menu
+#include "i_sound.h"
+#include "m_misc.h"
 
 multiitem_t multiitem_bobfactor[NUM_BOBFACTORS] =
 {
@@ -721,4 +724,168 @@ void M_CrispyToggleWidescreen(int choice)
     hookchoice = choice;
 
     crispy->post_rendering_hook = M_CrispyToggleWidescreenHook;
+}
+
+// [Daniel] Music page: device, SoundFont, MIDI output, reset, OPL chip.
+
+static const int music_devices[] =
+{
+    SNDDEVICE_SB,
+#ifdef HAVE_FLUIDSYNTH
+    SNDDEVICE_FSYNTH,
+#endif
+    SNDDEVICE_GENMIDI,
+};
+
+int M_MusicDeviceIndex(void)
+{
+    for (int i = 0; i < (int) arrlen(music_devices); i++)
+    {
+        if (music_devices[i] == snd_musicdevice)
+        {
+            return i;
+        }
+    }
+    return snd_musicdevice == SNDDEVICE_ADLIB ? 0 : -1;
+}
+
+const char *M_MusicDeviceName(void)
+{
+    switch (snd_musicdevice)
+    {
+        case SNDDEVICE_ADLIB:
+        case SNDDEVICE_SB:
+            return "OPL Synth";
+        case SNDDEVICE_FSYNTH:
+            return "SoundFont";
+        case SNDDEVICE_GENMIDI:
+#ifdef _WIN32
+            return "MIDI Out";
+#else
+            return "System MIDI";
+#endif
+        case SNDDEVICE_NONE:
+            return "Off";
+        default:
+            return "Other";
+    }
+}
+
+void M_CrispyToggleMusicDevice(int choice)
+{
+    int index = M_MusicDeviceIndex();
+
+    if (index < 0)
+    {
+        index = 0;
+    }
+    else
+    {
+        ChangeSettingEnum(&index, choice, arrlen(music_devices));
+    }
+
+    S_ChangeMusicDevice(music_devices[index]);
+}
+
+void M_CrispyToggleSoundFont(int choice)
+{
+#ifdef HAVE_FLUIDSYNTH
+    const int n = I_NumSoundFonts();
+    int index = I_CurrentSoundFont(fsynth_sf_path);
+
+    if (n == 0)
+    {
+        return;
+    }
+
+    if (index < 0)
+    {
+        index = 0;
+    }
+    else
+    {
+        ChangeSettingEnum(&index, choice, n);
+    }
+
+    fsynth_sf_path = M_StringDuplicate(I_SoundFontPath(index));
+
+    if (snd_musicdevice == SNDDEVICE_FSYNTH)
+    {
+        S_ChangeMusicDevice(SNDDEVICE_FSYNTH);
+    }
+#endif
+}
+
+void M_CrispyToggleSoundFontFx(int choice)
+{
+#ifdef HAVE_FLUIDSYNTH
+    choice = !(fsynth_reverb_active || fsynth_chorus_active);
+    fsynth_reverb_active = fsynth_chorus_active = choice;
+
+    if (snd_musicdevice == SNDDEVICE_FSYNTH)
+    {
+        S_ChangeMusicDevice(SNDDEVICE_FSYNTH);
+    }
+#endif
+}
+
+void M_CrispyToggleMidiOut(int choice)
+{
+#ifdef _WIN32
+    const int n = I_NumMidiOuts();
+    int index = I_CurrentMidiOut(winmm_midi_device);
+
+    if (n == 0)
+    {
+        return;
+    }
+
+    ChangeSettingEnum(&index, choice, n);
+    winmm_midi_device = M_StringDuplicate(I_MidiOutName(index));
+
+    if (snd_musicdevice == SNDDEVICE_GENMIDI)
+    {
+        S_ChangeMusicDevice(SNDDEVICE_GENMIDI);
+    }
+#endif
+}
+
+multiitem_t multiitem_midireset[4] =
+{
+    {0, "None"},
+    {1, "GM"},
+    {2, "GS (SC-55)"},
+    {3, "XG"},
+};
+
+void M_CrispyToggleMidiReset(int choice)
+{
+#ifdef _WIN32
+    ChangeSettingEnum(&winmm_reset_type, choice, arrlen(multiitem_midireset));
+
+    if (snd_musicdevice == SNDDEVICE_GENMIDI)
+    {
+        S_ChangeMusicDevice(SNDDEVICE_GENMIDI);
+    }
+#endif
+}
+
+boolean M_OPL3Enabled(void)
+{
+    return snd_dmxoption != NULL && strstr(snd_dmxoption, "-opl3") != NULL;
+}
+
+void M_CrispyToggleOPLChip(int choice)
+{
+    const boolean reverse = snd_dmxoption != NULL
+                         && strstr(snd_dmxoption, "-reverse") != NULL;
+    const boolean opl3 = !M_OPL3Enabled();
+
+    snd_dmxoption = M_StringDuplicate(opl3 ? (reverse ? "-opl3 -reverse" : "-opl3")
+                                           : (reverse ? "-reverse" : ""));
+
+    if (snd_musicdevice == SNDDEVICE_SB || snd_musicdevice == SNDDEVICE_ADLIB)
+    {
+        S_ChangeMusicDevice(snd_musicdevice);
+    }
 }

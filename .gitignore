@@ -78,3 +78,4 @@ win-deps/dl/
 *.LMP
 build-web/
 web/dist/
+win-deps/soundfonts/

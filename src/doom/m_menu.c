@@ -63,7 +63,9 @@
 
 #include "m_menu.h"
 #include "i_glvideo.h" // [Daniel DOOM] I_GL_Active()
-#include "m_crispy.h" // [crispy] Crispness menu
+#include "m_crispy.h"
+#include "i_musicsel.h" // [Daniel] music page
+#include "i_sound.h" // [crispy] Crispness menu
 
 #include "v_trans.h" // [crispy] colored "invert mouse" message
 
@@ -692,12 +694,56 @@ static menu_t  Crispness4Def =
     1
 };
 
+// [Daniel] Music page
+enum
+{
+    crispness_sep_music,
+    crispness_musicdevice,
+    crispness_soundfont,
+    crispness_soundfontfx,
+    crispness_midiout,
+    crispness_midireset,
+    crispness_oplchip,
+    crispness_sep_music_,
+
+    crispness5_next,
+    crispness5_prev,
+    crispness5_end
+} crispness5_e;
+
+static menuitem_t Crispness5Menu[]=
+{
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleMusicDevice,'m'},
+    {3,"",	M_CrispyToggleSoundFont,'s'},
+    {3,"",	M_CrispyToggleSoundFontFx,'e'},
+    {3,"",	M_CrispyToggleMidiOut,'o'},
+    {3,"",	M_CrispyToggleMidiReset,'r'},
+    {3,"",	M_CrispyToggleOPLChip,'c'},
+    {-1,"",0,'\0'},
+    {1,"",	M_CrispnessNext,'n'},
+    {1,"",	M_CrispnessPrev,'p'},
+};
+
+static void M_DrawCrispness5(void);
+
+static menu_t  Crispness5Def =
+{
+    crispness5_end,
+    &OptionsDef,
+    Crispness5Menu,
+    M_DrawCrispness5,
+    48,18,
+    1
+};
+
 static menu_t *CrispnessMenus[] =
 {
 	&Crispness1Def,
 	&Crispness2Def,
 	&Crispness3Def,
 	&Crispness4Def,
+	&Crispness5Def,
 };
 
 static int crispness_cur;
@@ -1701,11 +1747,75 @@ static void M_DrawCrispnessGoto(int y, const char *item)
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * y, crispy_menu_text);
 }
 
+// [Daniel] An item whose value is a name rather than On/Off.
+static void M_DrawCrispnessTextItem(int y, const char *item, const char *value, boolean cond)
+{
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%s%s: %s%s", cond ? crstr[CR_NONE] : crstr[CR_DARK], item,
+               cond ? crstr[CR_GREEN] : crstr[CR_DARK], value);
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * y, crispy_menu_text);
+}
+
+static void M_DrawCrispness5(void)
+{
+    const boolean opl = snd_musicdevice == SNDDEVICE_SB
+                     || snd_musicdevice == SNDDEVICE_ADLIB;
+    const boolean midiout = snd_musicdevice == SNDDEVICE_GENMIDI;
+    const char *sf = "Not built in";
+    const char *out = "System default";
+    int reset = 0;
+    boolean fx = false;
+    boolean have_sf = false, have_out = false;
+
+#ifdef HAVE_FLUIDSYNTH
+    sf = I_NumSoundFonts() > 0 ? I_SoundFontName(fsynth_sf_path) : "None found";
+    if (strlen(sf) > 18)
+    {
+        static char shortname[19];
+        M_StringCopy(shortname, sf, sizeof(shortname));
+        sf = shortname;
+    }
+    have_sf = I_NumSoundFonts() > 0;
+    fx = fsynth_reverb_active || fsynth_chorus_active;
+#endif
+#ifdef _WIN32
+    out = winmm_midi_device != NULL && *winmm_midi_device ? winmm_midi_device
+                                                          : "MIDI Mapper";
+    if (!strcasecmp(out, "Microsoft MIDI Mapper"))
+    {
+        out = "MIDI Mapper";
+    }
+    have_out = true;
+    reset = winmm_reset_type;
+#endif
+
+    M_DrawCrispnessBackground();
+
+    M_DrawCrispnessHeader("Crispness 5/5");
+
+    M_DrawCrispnessSeparator(crispness_sep_music, "Music");
+    M_DrawCrispnessTextItem(crispness_musicdevice, "Music Device", M_MusicDeviceName(), true);
+    M_DrawCrispnessTextItem(crispness_soundfont, "SoundFont", sf,
+                            have_sf && snd_musicdevice == SNDDEVICE_FSYNTH);
+    M_DrawCrispnessItem(crispness_soundfontfx, "Reverb and Chorus", fx,
+                        have_sf && snd_musicdevice == SNDDEVICE_FSYNTH);
+    M_DrawCrispnessTextItem(crispness_midiout, "MIDI Out", out, have_out && midiout);
+    M_DrawCrispnessTextItem(crispness_midireset, "MIDI Reset",
+                            multiitem_midireset[reset].name, have_out && midiout);
+    M_DrawCrispnessTextItem(crispness_oplchip, "OPL Chip",
+                            M_OPL3Enabled() ? "OPL3" : "OPL2 (as DOS Doom)", opl);
+
+    M_DrawCrispnessGoto(crispness5_next, "First Page >");
+    M_DrawCrispnessGoto(crispness5_prev, "< Prev Page");
+
+    dp_translation = NULL;
+}
+
 static void M_DrawCrispness1(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 1/4");
+    M_DrawCrispnessHeader("Crispness 1/5");
 
     M_DrawCrispnessSeparator(crispness_sep_rendering, "Rendering");
     M_DrawCrispnessMultiItem(crispness_hires, "Resolution", multiitem_resolution, crispy->hires, true);
@@ -1733,7 +1843,7 @@ static void M_DrawCrispness2(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 2/4");
+    M_DrawCrispnessHeader("Crispness 2/5");
 
     M_DrawCrispnessSeparator(crispness_sep_audible, "Audible");
     M_DrawCrispnessItem(crispness_soundfull, "Play sounds in full length", crispy->soundfull, true);
@@ -1761,7 +1871,7 @@ static void M_DrawCrispness3(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 3/4");
+    M_DrawCrispnessHeader("Crispness 3/5");
 
     M_DrawCrispnessSeparator(crispness_sep_tactical, "Tactical");
 
@@ -1791,7 +1901,7 @@ static void M_DrawCrispness4(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 4/4");
+    M_DrawCrispnessHeader("Crispness 4/5");
 
     M_DrawCrispnessSeparator(crispness_sep_physical, "Physical");
 
@@ -1815,7 +1925,7 @@ static void M_DrawCrispness4(void)
     M_DrawCrispnessMultiItem(crispness_renderscale, "3D Resolution",
         multiitem_renderscale, M_RenderScaleIndex(), I_GL_Active());
 
-    M_DrawCrispnessGoto(crispness4_next, "First Page >");
+    M_DrawCrispnessGoto(crispness4_next, "Next Page >");
     M_DrawCrispnessGoto(crispness4_prev, "< Prev Page");
 
     dp_translation = NULL;
