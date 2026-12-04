@@ -2,6 +2,7 @@
 # Cross-compile the Windows build: ./build-windows.sh  ->  build-win/src/*.exe
 set -e
 cd "$(dirname "$0")"
+touch src/doom/c_console.c   # the console shows this build's date and time
 [ -f win-deps/lib/libSDL2.dll.a ] || win-deps/setup.sh
 [ -f win-deps/lib/libfluidsynth.a ] && [ -f "win-deps/soundfonts/GeneralUser GS.sf2" ] || win-deps/fluidsynth.sh
 D=$PWD/win-deps

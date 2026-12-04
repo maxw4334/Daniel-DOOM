@@ -6,6 +6,7 @@
 # ends up in web/dist; serve that directory over HTTP(S).
 set -e
 cd "$(dirname "$0")/.."
+touch src/doom/c_console.c   # the console shows this build's date and time
 PREFIX=${WEB_SDL_PREFIX:-$(cd .. && pwd)/websrc/prefix}
 mkdir -p build-web
 cd build-web

@@ -9,6 +9,7 @@ set -e
 cd "$(dirname "$0")"
 A=$PWD
 ROOT=$(cd .. && pwd)
+touch "$ROOT/src/doom/c_console.c"   # the console shows this build's date and time
 ABI=arm64-v8a
 API=24
 : "${ANDROID_HOME:=$HOME/android-sdk}"
