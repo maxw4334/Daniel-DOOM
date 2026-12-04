@@ -10,7 +10,6 @@ cmake -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw64-toolchain.cmake -DCMAKE_
   -DSDL2_INCLUDE_DIR=$D/include/SDL2 -DSDL2_LIBRARY=$D/lib/libSDL2.dll.a -DSDL2_MAIN_LIBRARY=$D/lib/libSDL2main.a \
   -DSDL2_MIXER_INCLUDE_DIR=$D/include/SDL2 -DSDL2_MIXER_LIBRARY=$D/lib/libSDL2_mixer.dll.a \
   -DFluidSynth_DIR=$D \
-  -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix \
   "-DCMAKE_EXE_LINKER_FLAGS=-static-libgcc -static-libstdc++" \
   "-DCMAKE_C_STANDARD_LIBRARIES=-Wl,-Bstatic -lstdc++ -lwinpthread -Wl,-Bdynamic -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32" \
   -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON \
