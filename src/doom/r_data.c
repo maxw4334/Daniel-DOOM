@@ -40,6 +40,7 @@
 
 #include "r_data.h"
 #include "v_trans.h" // [crispy] tranmap, CRMAX
+#include "i_glvideo.h" // [Daniel DOOM] I_GL_HOLE
 #include "r_bmaps.h" // [crispy] R_BrightmapForTexName()
 #include "r_gl.h" // [Daniel DOOM] hardware renderer
 #include <string.h>
@@ -1095,7 +1096,10 @@ static void R_InitTranMap()
     if (lump != -1 && W_LumpLength(lump) == 256*256)
     {
         // Set a pointer to the translucency filter maps.
-        tranmap = W_CacheLumpNum(lump, PU_STATIC);
+        // [Daniel DOOM] a copy, so the hardware renderer's marks can be
+        // set in it (below)
+        tranmap = Z_Malloc(256*256, PU_STATIC, 0);
+        memcpy(tranmap, W_CacheLumpNum(lump, PU_CACHE), 256*256);
         // [crispy] loaded from a lump
         printf(":");
     }
@@ -1142,6 +1146,18 @@ static void R_InitTranMap()
 	printf(".");
 
 	W_ReleaseLumpName("PLAYPAL");
+    }
+    // [Daniel DOOM] the hardware renderer marks its see-through 2D
+    // pixels with I_GL_HOLE, an index no graphic in the IWADs uses: a
+    // sprite blended over one gives the sprite's own colour, never the
+    // marker's purple.
+    {
+        int j;
+
+        for (j = 0; j < 256; j++)
+        {
+            tranmap[I_GL_HOLE * 256 + j] = j;
+        }
     }
 }
 #endif

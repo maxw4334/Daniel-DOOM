@@ -1282,7 +1282,9 @@ void I_InitWindowTitle(void)
 {
     char *buf;
 
-    buf = M_StringJoin(window_title, " - ", PACKAGE_STRING, NULL);
+    // [Daniel DOOM] the build time, so it is plain which exe is running
+    buf = M_StringJoin(window_title, " - ", PACKAGE_STRING,
+                       " (build " __DATE__ " " __TIME__ " UTC)", NULL);
     SDL_SetWindowTitle(screen, buf);
     free(buf);
 }
