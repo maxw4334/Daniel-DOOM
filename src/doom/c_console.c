@@ -27,6 +27,7 @@
 #include "SDL.h"
 
 #include "c_console.h"
+#include "i_joystick.h"
 #include "crispy.h"
 #include "d_main.h"
 #include "deh_main.h"
@@ -743,6 +744,11 @@ static void Cmd_Die(int argc, char **argv)
     C_Printf("You died. RESURRECT brings you back.");
 }
 
+static void Cmd_Pad(int argc, char **argv)
+{
+    I_DescribeGamepad(C_Printf);
+}
+
 static void Cmd_Pos(int argc, char **argv)
 {
     mobj_t *mo = Player()->mo;
@@ -855,6 +861,7 @@ static const command_t commands[] = {
     {"die",       "suicide",  Cmd_Die,       "",           "kill yourself"},
     {"spawn",     "summon",   Cmd_Spawn,     "NAME",       "put a monster or thing in front of you"},
     {"pos",       NULL,       Cmd_Pos,       "",           "where you are"},
+    {"pad",       NULL,       Cmd_Pad,       "",           "the gamepad, as the game sees it"},
     {"tp",        "teleport", Cmd_Tp,        "X Y [ANGLE]", "go to a place on the map"},
     {"fov",       NULL,       Cmd_Fov,       "[DEGREES]",  "field of view"},
     {"fps",       NULL,       Cmd_Fps,       "",           "FPS counter on or off"},

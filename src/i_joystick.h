@@ -135,5 +135,8 @@ extern int joystick_triggers;
 boolean I_HasAdaptiveTriggers(void);
 void I_SetTriggerEffects(const unsigned char *right, const unsigned char *left);
 
+// Daniel DOOM: lines describing the gamepad, for the console.
+void I_DescribeGamepad(void (*print)(const char *fmt, ...));
+
 #endif /* #ifndef __I_JOYSTICK__ */
 

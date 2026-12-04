@@ -1048,6 +1048,9 @@ void I_StopRumble(void)
 
 static Uint8 trigger_sent[2][DS5_TRIGGER_BYTES];
 static boolean trigger_known;    // trigger_sent is what the pad has
+static Uint32 trigger_time;      // when it was last sent
+static int trigger_sends, trigger_fails;
+static char trigger_error[128];
 
 static boolean IsDualSense(void)
 {
@@ -1068,11 +1071,24 @@ static void SendTriggerEffects(const Uint8 *right, const Uint8 *left)
     state[0] = 0x04 | 0x08;      // set the right and the left trigger
     memcpy(&state[10], right, DS5_TRIGGER_BYTES);
     memcpy(&state[21], left, DS5_TRIGGER_BYTES);
+    trigger_time = SDL_GetTicks();
     if (SDL_GameControllerSendEffect(gamepad, state, sizeof(state)) == 0)
     {
         memcpy(trigger_sent[0], right, DS5_TRIGGER_BYTES);
         memcpy(trigger_sent[1], left, DS5_TRIGGER_BYTES);
         trigger_known = true;
+        if (trigger_sends++ == 0)
+        {
+            printf("I_SetTriggerEffects: first effect sent\n");
+        }
+    }
+    else
+    {
+        M_StringCopy(trigger_error, SDL_GetError(), sizeof(trigger_error));
+        if (trigger_fails++ == 0)
+        {
+            printf("I_SetTriggerEffects: failed: %s\n", trigger_error);
+        }
     }
 #endif
 }
@@ -1109,12 +1125,64 @@ void I_SetTriggerEffects(const unsigned char *right, const unsigned char *left)
     {
         left = trigger_off;
     }
-    if (trigger_known && !memcmp(trigger_sent[0], right, DS5_TRIGGER_BYTES)
-     && !memcmp(trigger_sent[1], left, DS5_TRIGGER_BYTES))
+    // Unchanged: sent again now and then, in case a report was lost (as
+    // it can be while the pad switches to its extended reports), and at
+    // most twice a second after a failure.
+    if (SDL_GetTicks() - trigger_time < (trigger_known ? 2000 : 500)
+     && (!trigger_known
+      || (!memcmp(trigger_sent[0], right, DS5_TRIGGER_BYTES)
+       && !memcmp(trigger_sent[1], left, DS5_TRIGGER_BYTES))))
     {
         return;
     }
     SendTriggerEffects(right, left);
+}
+
+// Daniel DOOM: what SDL makes of the gamepad, for the console's PAD.
+
+static const char *TypeName(int type)
+{
+    static const char *const names[] =
+    {
+        "unknown", "Xbox 360", "Xbox One", "PS3", "PS4", "Switch Pro",
+        "virtual", "PS5 (DualSense)", "Amazon Luna", "Google Stadia",
+        "NVIDIA Shield", "Joy-Con (L)", "Joy-Con (R)", "Joy-Con pair",
+    };
+
+    return type >= 0 && type < (int) arrlen(names) ? names[type] : "other";
+}
+
+void I_DescribeGamepad(void (*print)(const char *fmt, ...))
+{
+    if (gamepad == NULL)
+    {
+        print("No gamepad open%s.", use_gamepad ? "" : " (gamepad use is off)");
+        return;
+    }
+    print("Pad: %s", SDL_GameControllerName(gamepad));
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    print("Type: %s; rumble %s; trigger rumble %s",
+          TypeName(SDL_GameControllerGetType(gamepad)),
+          SDL_GameControllerHasRumble(gamepad) ? "yes" : "no",
+          SDL_GameControllerHasRumbleTriggers(gamepad) ? "yes" : "no");
+#endif
+#if SDL_VERSION_ATLEAST(2, 24, 0)
+    {
+        const char *path = SDL_GameControllerPath(gamepad);
+        print("Path: %s", path != NULL ? path : "(none)");
+    }
+#endif
+    if (!IsDualSense())
+    {
+        print("Adaptive triggers: SDL does not see a DualSense here.");
+        print("(Steam Input, DS4Windows or DSX can hide it.)");
+    }
+    else
+    {
+        print("Adaptive triggers: %s; %d sent, %d failed%s%s",
+              joystick_triggers ? "on" : "off", trigger_sends, trigger_fails,
+              trigger_fails ? ": " : "", trigger_fails ? trigger_error : "");
+    }
 }
 
 // Daniel DOOM: right stick up and down looks (with mouse look on).

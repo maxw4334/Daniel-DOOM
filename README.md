@@ -51,6 +51,7 @@ Up/Down recall earlier lines, PgUp/PgDn scroll. `HELP` lists everything:
 | `god`, `noclip`, `give all`/`health`/`ammo`/..., `kill` | cheats |
 | `spawn imp` / `spawn spectre` / `spawn 3001` | put a monster or thing in front of you |
 | `pos`, `tp X Y [ANGLE]`, `fps` | where you are; go somewhere; FPS counter |
+| `pad` | the gamepad as SDL sees it, and whether DualSense trigger effects get through |
 | `fov [DEGREES]` | field of view, 60 to 130 (Doom's own is 90); also in Crispness, page 1 |
 | (menu) Options > Change Game | pick game, version and mods; the game starts again with them |
 | `set NAME VALUE`, `cvarlist [part]`, or just `NAME [VALUE]` | any config setting |
