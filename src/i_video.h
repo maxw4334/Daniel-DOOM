@@ -30,10 +30,16 @@
 #define ORIGWIDTH  320 // [crispy]
 #define ORIGHEIGHT 200 // [crispy]
 
-// [Daniel DOOM] crispy->hires is a shift: 0 = 320x200 ... 3 = 2560x1600
+// [Daniel DOOM] Doom renders any number of lines (crispy->resolution),
+// up to MAXHEIGHT; Heretic, Hexen and Strife still use the crispy->hires
+// shift (0 = 320x200 ... MAXHIRES = 2560x1600).
 #define MAXHIRES  3
-#define MAXWIDTH  (ORIGWIDTH << (MAXHIRES + 1)) // [crispy] room for 21:9
-#define MAXHEIGHT (ORIGHEIGHT << MAXHIRES) // [crispy]
+#define MAXHEIGHT 2160
+#define MAXWIDTH  (ORIGWIDTH * MAXHEIGHT / ORIGHEIGHT * 2) // [crispy] room for 21:9
+
+// Scale a 320x200 coordinate to the render buffer, and back.
+#define HIRES(v) ((v) * SCREENHEIGHT / ORIGHEIGHT)
+#define LORES(v) ((v) * ORIGHEIGHT / SCREENHEIGHT)
 
 extern int SCREENWIDTH;
 extern int SCREENHEIGHT;
@@ -45,7 +51,7 @@ void I_ToggleVsync (void); // [crispy] calls native SDL vsync toggle
 // Screen height used when aspect_ratio_correct=true.
 
 #define ORIGHEIGHT_4_3 240 // [crispy]
-#define MAXHEIGHT_4_3 (ORIGHEIGHT_4_3 << MAXHIRES) // [crispy]
+#define MAXHEIGHT_4_3 (MAXHEIGHT * ORIGHEIGHT_4_3 / ORIGHEIGHT) // [crispy]
 
 extern int SCREENHEIGHT_4_3;
 

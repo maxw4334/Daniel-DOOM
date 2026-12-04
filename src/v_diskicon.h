@@ -23,8 +23,8 @@
 
 // Dimensions of the flashing "loading" disk icon
 
-#define LOADING_DISK_W (16 << crispy->hires)
-#define LOADING_DISK_H (16 << crispy->hires)
+#define LOADING_DISK_W (HIRES(16))
+#define LOADING_DISK_H (HIRES(16))
 
 extern void V_EnableLoadingDisk(const char *lump_name, int xoffs, int yoffs);
 extern void V_BeginRead(size_t nbytes);

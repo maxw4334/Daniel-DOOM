@@ -411,7 +411,7 @@ void ST_refreshBackground(boolean force)
 	// [crispy] this is our own local copy of R_FillBackScreen() to
 	// fill the entire background of st_backing_screen with the bezel pattern,
 	// so it appears to the left and right of the status bar in widescreen mode
-	if ((SCREENWIDTH >> crispy->hires) != ST_WIDTH)
+	if ((LORES(SCREENWIDTH)) != ST_WIDTH)
 	{
 		byte *src;
 		pixel_t *dest;
@@ -421,7 +421,7 @@ void ST_refreshBackground(boolean force)
 		dest = st_backing_screen;
 
 		// [crispy] use unified flat filling function
-		V_FillFlat(SCREENHEIGHT-(ST_HEIGHT<<crispy->hires), SCREENHEIGHT, 0, SCREENWIDTH, src, dest);
+		V_FillFlat(SCREENHEIGHT-(HIRES(ST_HEIGHT)), SCREENHEIGHT, 0, SCREENWIDTH, src, dest);
 
 		// [crispy] preserve bezel bottom edge
 		if (scaledviewwidth == SCREENWIDTH)
@@ -465,7 +465,7 @@ void ST_refreshBackground(boolean force)
 	// to the left and right of the status bar in widescreen mode
 	if (!force)
 	{
-	    V_CopyRect(ST_X, 0, st_backing_screen, SCREENWIDTH >> crispy->hires, ST_HEIGHT, ST_X, ST_Y);
+	    V_CopyRect(ST_X, 0, st_backing_screen, LORES(SCREENWIDTH), ST_HEIGHT, ST_X, ST_Y);
 	}
 	else if (WIDESCREENDELTA > 0 && !st_firsttime)
 	{
@@ -2417,7 +2417,7 @@ void ST_Init (void)
     }
 
     ST_loadData();
-    st_backing_screen = (pixel_t *) Z_Malloc(MAXWIDTH * (ST_HEIGHT << MAXHIRES) * sizeof(*st_backing_screen), PU_STATIC, 0);
+    st_backing_screen = (pixel_t *) Z_Malloc(MAXWIDTH * (ST_HEIGHT * MAXHEIGHT / ORIGHEIGHT) * sizeof(*st_backing_screen), PU_STATIC, 0);
 }
 
 // [crispy] Demo Timer widget
@@ -2431,7 +2431,7 @@ void ST_DrawDemoTimer (const int time)
 
 	n = M_snprintf(buffer, sizeof(buffer), "%02i %05.02f", mins, secs);
 
-	x = (viewwindowx >> crispy->hires) + (scaledviewwidth >> crispy->hires) - WIDESCREENDELTA;
+	x = (LORES(viewwindowx)) + (LORES(scaledviewwidth)) - WIDESCREENDELTA;
 
 	// [crispy] draw the Demo Timer widget with gray numbers
 	dp_translation = cr[CR_GRAY];
@@ -2445,7 +2445,7 @@ void ST_DrawDemoTimer (const int time)
 
 		if (c >= 0 && c <= 9)
 		{
-			V_DrawPatch(x, viewwindowy >> crispy->hires, shortnum[c]);
+			V_DrawPatch(x, LORES(viewwindowy), shortnum[c]);
 		}
 	}
 

@@ -169,14 +169,35 @@ multiitem_t multiitem_widgets[NUM_WIDGETS] =
     {WIDGETS_STBAR, "status bar"},
 };
 
-// [Daniel DOOM] rendering resolution (crispy->hires); sizes are for 4:3.
+// [Daniel DOOM] rendering resolution: lines rendered (crispy->resolution).
+// Doom's pixels are 20% taller than wide, so 900 lines fill 1080 on screen.
 multiitem_t multiitem_resolution[NUM_RESOLUTIONS] =
 {
-    {0, "320x200"},
-    {1, "640x400"},
-    {2, "1280x800"},
-    {3, "2560x1600"},
+    {200, "200 (Original)"},
+    {400, "400"},
+    {600, "600 (720p)"},
+    {800, "800"},
+    {900, "900 (1080p)"},
+    {1200, "1200 (1440p)"},
+    {1600, "1600"},
+    {1800, "1800 (4K)"},
 };
+
+// The menu entry for the current resolution (the nearest one at or below
+// it, for a value set by hand in the config).
+int M_ResolutionIndex(void)
+{
+    int i;
+
+    for (i = NUM_RESOLUTIONS - 1; i > 0; i--)
+    {
+        if (crispy->resolution >= multiitem_resolution[i].value)
+        {
+            break;
+        }
+    }
+    return i;
+}
 
 multiitem_t multiitem_widescreen[NUM_RATIOS] =
 {
@@ -432,7 +453,10 @@ void M_CrispyToggleFullsounds(int choice)
 static void M_CrispyToggleHiresHook (void)
 {
     // [Daniel DOOM] cycle through every resolution, not just on/off
-    ChangeSettingEnum(&crispy->hires, hookchoice, NUM_RESOLUTIONS);
+    int i = M_ResolutionIndex();
+
+    ChangeSettingEnum(&i, hookchoice, NUM_RESOLUTIONS);
+    crispy->resolution = multiitem_resolution[i].value;
 
     // [crispy] re-initialize framebuffers, textures and renderer
     I_ReInitGraphics(REINIT_FRAMEBUFFERS | REINIT_TEXTURES | REINIT_ASPECTRATIO);

@@ -822,19 +822,19 @@ void R_ExecuteSetViewSize (void)
     {
 	scaledviewwidth_nonwide = NONWIDEWIDTH;
 	scaledviewwidth = SCREENWIDTH;
-	viewheight = SCREENHEIGHT-(ST_HEIGHT<<crispy->hires);
+	viewheight = SCREENHEIGHT-(HIRES(ST_HEIGHT));
     }
     else
     {
-	scaledviewwidth_nonwide = (setblocks*32)<<crispy->hires;
-	viewheight = ((setblocks*168/10)&~7)<<crispy->hires;
+	scaledviewwidth_nonwide = HIRES((setblocks*32));
+	viewheight = HIRES(((setblocks*168/10)&~7));
 
 	// [crispy] regular viewwidth in non-widescreen mode
 	if (crispy->widescreen)
 	{
-		const int widescreen_edge_aligner = (8 << crispy->hires) - 1;
+		const int widescreen_edge_aligner = HIRES(8) - 1;
 
-		scaledviewwidth = viewheight*SCREENWIDTH/(SCREENHEIGHT-(ST_HEIGHT<<crispy->hires));
+		scaledviewwidth = viewheight*SCREENWIDTH/(SCREENHEIGHT-(HIRES(ST_HEIGHT)));
 		// [crispy] make sure scaledviewwidth is an integer multiple of the bezel patch width
 		scaledviewwidth = (scaledviewwidth + widescreen_edge_aligner) & (int)~widescreen_edge_aligner;
 		scaledviewwidth = MIN(scaledviewwidth, SCREENWIDTH);
@@ -893,7 +893,7 @@ void R_ExecuteSetViewSize (void)
 	const fixed_t num = (viewwidth_nonwide<<detailshift)/2*FRACUNIT;
 	for (j = 0; j < LOOKDIRS; j++)
 	{
-	dy = ((i-(viewheight/2 + ((j-LOOKDIRMIN) * (1 << crispy->hires)) * (screenblocks < 11 ? screenblocks : 11) / 10))<<FRACBITS)+FRACUNIT/2;
+	dy = ((i-(viewheight/2 + HIRES(j-LOOKDIRMIN) * (screenblocks < 11 ? screenblocks : 11) / 10))<<FRACBITS)+FRACUNIT/2;
 	dy = abs(dy);
 	yslopes[j][i] = FixedDiv (num, dy);
 	}
@@ -1098,7 +1098,7 @@ void R_SetupFrame (player_t* player)
 	pitch = -LOOKDIRMIN;
 
     // apply new yslope[] whenever "lookdir", "detailshift" or "screenblocks" change
-    tempCentery = viewheight/2 + (pitch * (1 << crispy->hires)) * (screenblocks < 11 ? screenblocks : 11) / 10;
+    tempCentery = viewheight/2 + HIRES(pitch) * (screenblocks < 11 ? screenblocks : 11) / 10;
     if (centery != tempCentery)
     {
         centery = tempCentery;

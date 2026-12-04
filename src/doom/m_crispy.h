@@ -20,7 +20,7 @@
 #ifndef __M_CRISPY__
 #define __M_CRISPY__
 
-#include "i_video.h" // MAXHIRES
+#include "i_video.h"
 
 typedef struct
 {
@@ -55,8 +55,9 @@ extern multiitem_t multiitem_statsformat[NUM_STATSFORMATS];
 extern multiitem_t multiitem_translucency[NUM_TRANSLUCENCY];
 extern multiitem_t multiitem_widgets[NUM_WIDGETS];
 extern multiitem_t multiitem_widescreen[NUM_RATIOS];
-#define NUM_RESOLUTIONS (MAXHIRES + 1)
+#define NUM_RESOLUTIONS 8
 extern multiitem_t multiitem_resolution[NUM_RESOLUTIONS];
+extern int M_ResolutionIndex(void);
 extern multiitem_t multiitem_difficulties[NUM_SKILLS];
 
 extern void M_CrispyToggleAutomapstats(int choice);

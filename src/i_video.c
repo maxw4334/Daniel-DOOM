@@ -1603,8 +1603,8 @@ static void SetVideoMode(void)
 
         // [Daniel DOOM] the minimum follows the 320x200 base size, not the
         // rendering resolution, so 1280x800 and up still fit a window.
-        SDL_SetWindowMinimumSize(screen, SCREENWIDTH >> crispy->hires,
-                                 actualheight >> crispy->hires);
+        SDL_SetWindowMinimumSize(screen, LORES(SCREENWIDTH),
+                                 LORES(actualheight));
 
         I_InitWindowTitle();
         I_InitWindowIcon();
@@ -1822,8 +1822,10 @@ void I_GetScreenDimensions (void)
 	int w = 16, h = 10;
 	int ah;
 
-	SCREENWIDTH = ORIGWIDTH << crispy->hires;
-	SCREENHEIGHT = ORIGHEIGHT << crispy->hires;
+	// [Daniel DOOM] any number of lines, not just 200 << n
+	SCREENHEIGHT = crispy->resolution > 0 ? crispy->resolution
+	                                      : ORIGHEIGHT << crispy->hires;
+	SCREENWIDTH = ORIGWIDTH * SCREENHEIGHT / ORIGHEIGHT;
 
 	NONWIDEWIDTH = SCREENWIDTH;
 
@@ -1862,12 +1864,12 @@ void I_GetScreenDimensions (void)
 
 		SCREENWIDTH = w * ah / h;
 		// [crispy] make sure SCREENWIDTH is an integer multiple of 4 ...
-		SCREENWIDTH = (SCREENWIDTH + (crispy->hires ? 0 : 3)) & (int)~3;
+		SCREENWIDTH = (SCREENWIDTH + (SCREENHEIGHT > ORIGHEIGHT ? 0 : 3)) & (int)~3;
 		// [crispy] ... but never exceeds MAXWIDTH (array size!)
 		SCREENWIDTH = MIN(SCREENWIDTH, MAXWIDTH);
 	}
 
-	WIDESCREENDELTA = ((SCREENWIDTH - NONWIDEWIDTH) >> crispy->hires) / 2;
+	WIDESCREENDELTA = LORES(SCREENWIDTH - NONWIDEWIDTH) / 2;
 }
 
 // [crispy] calls native SDL vsync toggle

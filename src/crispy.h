@@ -64,6 +64,7 @@ typedef struct
 	int freelook_hh;
 	int gamma;
 	int hires;
+	int resolution; // [Daniel DOOM] render lines (Doom only)
 	int jump;
 	int leveltime;
 	int mouselook;

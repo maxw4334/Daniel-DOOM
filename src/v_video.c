@@ -104,12 +104,12 @@ void V_CopyRect(int srcx, int srcy, pixel_t *source,
     pixel_t *src;
     pixel_t *dest;
  
-    srcx <<= crispy->hires;
-    srcy <<= crispy->hires;
-    width <<= crispy->hires;
-    height <<= crispy->hires;
-    destx <<= crispy->hires;
-    desty <<= crispy->hires;
+    srcx = HIRES(srcx);
+    srcy = HIRES(srcy);
+    width = HIRES(width);
+    height = HIRES(height);
+    destx = HIRES(destx);
+    desty = HIRES(desty);
 
 #ifdef RANGECHECK 
     if (srcx < 0
@@ -370,7 +370,7 @@ void V_DrawPatch(int x, int y, patch_t *patch)
 
 void V_DrawPatchFullScreen(patch_t *patch, boolean flipped)
 {
-    int x = ((SCREENWIDTH >> crispy->hires) - SHORT(patch->width)) / 2 - WIDESCREENDELTA;
+    int x = ((LORES(SCREENWIDTH)) - SHORT(patch->width)) / 2 - WIDESCREENDELTA;
     static int black = -1;
 
     patch->leftoffset = 0;
@@ -557,9 +557,9 @@ void V_DrawTLPatch(int x, int y, patch_t * patch)
     x += WIDESCREENDELTA; // [crispy] horizontal widescreen offset
 
     if (x < 0
-     || x + SHORT(patch->width) > (SCREENWIDTH >> crispy->hires)
+     || x + SHORT(patch->width) > (LORES(SCREENWIDTH))
      || y < 0
-     || y + SHORT(patch->height) > (SCREENHEIGHT >> crispy->hires))
+     || y + SHORT(patch->height) > (LORES(SCREENHEIGHT)))
     {
         I_Error("Bad V_DrawTLPatch");
     }
@@ -671,9 +671,9 @@ void V_DrawAltTLPatch(int x, int y, patch_t * patch)
     x += WIDESCREENDELTA; // [crispy] horizontal widescreen offset
 
     if (x < 0
-     || x + SHORT(patch->width) > (SCREENWIDTH >> crispy->hires)
+     || x + SHORT(patch->width) > (LORES(SCREENWIDTH))
      || y < 0
-     || y + SHORT(patch->height) > (SCREENHEIGHT >> crispy->hires))
+     || y + SHORT(patch->height) > (LORES(SCREENHEIGHT)))
     {
         I_Error("Bad V_DrawAltTLPatch");
     }
@@ -731,9 +731,9 @@ void V_DrawShadowedPatch(int x, int y, patch_t *patch)
     x += WIDESCREENDELTA; // [crispy] horizontal widescreen offset
 
     if (x < 0
-     || x + SHORT(patch->width) > (SCREENWIDTH >> crispy->hires)
+     || x + SHORT(patch->width) > (LORES(SCREENWIDTH))
      || y < 0
-     || y + SHORT(patch->height) > (SCREENHEIGHT >> crispy->hires))
+     || y + SHORT(patch->height) > (LORES(SCREENHEIGHT)))
     {
         I_Error("Bad V_DrawShadowedPatch");
     }
@@ -812,7 +812,7 @@ void V_DrawBlock(int x, int y, int width, int height, pixel_t *src)
  
     V_MarkRect (x, y, width, height); 
  
-    dest = dest_screen + (y << crispy->hires) * SCREENWIDTH + x;
+    dest = dest_screen + (HIRES(y)) * SCREENWIDTH + x;
 
     while (height--) 
     { 
@@ -828,10 +828,10 @@ void V_DrawScaledBlock(int x, int y, int width, int height, byte *src)
     pixel_t *dest;
     int i, j;
 
-    const int rx = (x + WIDESCREENDELTA) << crispy->hires;
-    const int ry = y << crispy->hires;
-    const int rw = width << crispy->hires;
-    const int rh = height << crispy->hires;
+    const int rx = HIRES((x + WIDESCREENDELTA));
+    const int ry = HIRES(y);
+    const int rw = HIRES(width);
+    const int rh = HIRES(height);
 
     int dx0 = rx;
     int dy0 = ry;
@@ -874,12 +874,12 @@ void V_DrawScaledBlock(int x, int y, int width, int height, byte *src)
 
     for (i = 0; i < dh; ++i)
     {
-        const int src_y = (i + yoff) >> crispy->hires;
+        const int src_y = LORES((i + yoff));
         const byte *src_row = src + src_y * width;
 
         for (j = 0; j < dw; ++j)
         {
-            const int src_x = (j + xoff) >> crispy->hires;
+            const int src_x = LORES((j + xoff));
 #ifndef CRISPY_TRUECOLOR
             dest[i * SCREENWIDTH + j] = src_row[src_x];
 #else
@@ -951,14 +951,14 @@ void V_DrawBox(int x, int y, int w, int h, int c)
 static void V_DrawRawScreen(byte *raw, int size)
 {
     int width = size / ORIGHEIGHT;
-    int x = ((SCREENWIDTH >> crispy->hires) - width) / 2 - WIDESCREENDELTA;
+    int x = ((LORES(SCREENWIDTH)) - width) / 2 - WIDESCREENDELTA;
 
     // [crispy] pillar boxing
     if (SCREENWIDTH != NONWIDEWIDTH)
     {
-        V_DrawFilledBox(0, 0, WIDESCREENDELTA << crispy->hires, SCREENHEIGHT, 0);
-        V_DrawFilledBox(SCREENWIDTH - (WIDESCREENDELTA << crispy->hires), 0,
-                        WIDESCREENDELTA << crispy->hires, SCREENHEIGHT, 0);
+        V_DrawFilledBox(0, 0, HIRES(WIDESCREENDELTA), SCREENHEIGHT, 0);
+        V_DrawFilledBox(SCREENWIDTH - (HIRES(WIDESCREENDELTA)), 0,
+                        HIRES(WIDESCREENDELTA), SCREENHEIGHT, 0);
     }
 
     V_DrawScaledBlock(x, 0, width, ORIGHEIGHT, raw);

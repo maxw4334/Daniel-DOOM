@@ -252,7 +252,7 @@ static int 	grid = 0;
 
 boolean    	automapactive = false;
 //static int 	finit_width = SCREENWIDTH;
-//static int 	finit_height = SCREENHEIGHT - (ST_HEIGHT << crispy->hires);
+//static int 	finit_height = SCREENHEIGHT - (HIRES(ST_HEIGHT));
 
 // location of window on screen
 static int 	f_x;
@@ -634,7 +634,7 @@ void AM_LevelInit(boolean reinit)
 
     f_x = f_y = 0;
     f_w = SCREENWIDTH;
-    f_h = SCREENHEIGHT - (ST_HEIGHT << crispy->hires);
+    f_h = SCREENHEIGHT - (HIRES(ST_HEIGHT));
 
     AM_drawFline = crispy->smoothmap ? AM_drawFline_Smooth : AM_drawFline_Vanilla;
 
@@ -736,7 +736,7 @@ void AM_ResetIDDTcheat (void)
 static void AM_SetMapCenter(fixed_t px, fixed_t py)
 {
 	// [crispy] FTOM(MTOF()) is needed to fix map line jitter in follow mode.
-	if (crispy->hires)
+	if (SCREENHEIGHT > ORIGHEIGHT)
 	{
 		m_x = (px >> FRACTOMAPBITS) - m_w/2;
 		m_y = (py >> FRACTOMAPBITS) - m_h/2;
@@ -981,9 +981,9 @@ AM_Responder
 	if (!followplayer && (ev->data2 || ev->data3))
 	{
 		// [crispy] mouse sensitivity for strafe
-		const int flip_x = (ev->data2*(mouseSensitivity_x2+5)/(160 >> crispy->hires));
+		const int flip_x = (ev->data2*(mouseSensitivity_x2+5)/(LORES(160)));
 		m_paninc2.x = crispy->fliplevels ? -FTOM(flip_x) : FTOM(flip_x);
-		m_paninc2.y = FTOM(ev->data3*(mouseSensitivity_x2+5)/(160 >> crispy->hires));
+		m_paninc2.y = FTOM(ev->data3*(mouseSensitivity_x2+5)/(LORES(160)));
 		rc = true;
 	}
     }
@@ -998,26 +998,26 @@ AM_Responder
             // if not following the player
             if (!followplayer)
                 m_paninc.x = crispy->fliplevels ?
-                    -FTOM(f_paninc << crispy->hires) : FTOM(f_paninc << crispy->hires);
+                    -FTOM(HIRES(f_paninc)) : FTOM(HIRES(f_paninc));
             else rc = false;
         }
         else if (key == key_map_west)     // pan left
         {
             if (!followplayer)
                 m_paninc.x = crispy->fliplevels ?
-                    FTOM(f_paninc << crispy->hires) : -FTOM(f_paninc << crispy->hires);
+                    FTOM(HIRES(f_paninc)) : -FTOM(HIRES(f_paninc));
             else rc = false;
         }
         else if (key == key_map_north)    // pan up
         {
             if (!followplayer)
-                m_paninc.y = FTOM(f_paninc << crispy->hires);
+                m_paninc.y = FTOM(HIRES(f_paninc));
             else rc = false;
         }
         else if (key == key_map_south)    // pan down
         {
             if (!followplayer)
-                m_paninc.y = -FTOM(f_paninc << crispy->hires);
+                m_paninc.y = -FTOM(HIRES(f_paninc));
             else rc = false;
         }
         else if (key == key_map_zoomout)  // zoom out
@@ -2181,10 +2181,10 @@ void AM_drawMarks(void)
 	    {
 		AM_rotatePoint(&pt);
 	    }
-	    fx = (CXMTOF(pt.x) >> crispy->hires) - 1;
-	    fy = (CYMTOF(pt.y) >> crispy->hires) - 2;
-	    fx_flip = (flipscreenwidth[CXMTOF(pt.x)] >> crispy->hires) - 1;
-	    if (fx >= f_x && fx <= (f_w >> crispy->hires) - w && fy >= f_y && fy <= (f_h >> crispy->hires) - h)
+	    fx = (LORES(CXMTOF(pt.x))) - 1;
+	    fy = (LORES(CYMTOF(pt.y))) - 2;
+	    fx_flip = LORES(flipscreenwidth[CXMTOF(pt.x)]) - 1;
+	    if (fx >= f_x && fx <= (LORES(f_w)) - w && fy >= f_y && fy <= (LORES(f_h)) - h)
 		V_DrawPatch(fx_flip - WIDESCREENDELTA, fy, marknums[i]);
 	}
     }

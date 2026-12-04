@@ -354,8 +354,8 @@ boolean D_Display (void)
 	if (automapactive && !crispy->automapoverlay)
 	    y = 4;
 	else
-	    y = (viewwindowy >> crispy->hires)+4;
-	V_DrawPatchDirect((viewwindowx >> crispy->hires) + ((scaledviewwidth >> crispy->hires) - 68) / 2 - WIDESCREENDELTA, y,
+	    y = (LORES(viewwindowy))+4;
+	V_DrawPatchDirect((LORES(viewwindowx)) + ((LORES(scaledviewwidth)) - 68) / 2 - WIDESCREENDELTA, y,
                           W_CacheLumpName (DEH_String("M_PAUSE"), PU_CACHE));
     }
 
@@ -492,6 +492,7 @@ void D_BindVariables(void)
     M_BindIntVariable("crispy_freelook",        &crispy->freelook);
     M_BindIntVariable("crispy_gamma",           &crispy->gamma);
     M_BindIntVariable("crispy_hires",           &crispy->hires);
+    M_BindIntVariable("crispy_resolution",      &crispy->resolution);
     M_BindIntVariable("crispy_jump",            &crispy->jump);
     M_BindIntVariable("crispy_leveltime",       &crispy->leveltime);
     M_BindIntVariable("crispy_mouselook",       &crispy->mouselook);
@@ -2009,11 +2010,17 @@ void D_DoomMain (void)
     D_BindVariables();
     M_LoadDefaults();
 
-    // [Daniel DOOM] crispy_hires is a resolution shift (0..MAXHIRES).
+    // [Daniel DOOM] crispy_resolution is the number of lines rendered.
+    // A config without it carries over the old crispy_hires shift.
     if (crispy->hires < 0 || crispy->hires > MAXHIRES)
     {
         crispy->hires = crispy->hires < 0 ? 0 : MAXHIRES;
     }
+    if (crispy->resolution <= 0)
+    {
+        crispy->resolution = ORIGHEIGHT << crispy->hires;
+    }
+    crispy->resolution = BETWEEN(ORIGHEIGHT, MAXHEIGHT, crispy->resolution) & ~1;
 
     // Daniel DOOM: move old configs (and fresh installs) to WASD, mouse
     // turning only, and the twin-stick gamepad layout.  Runs once.

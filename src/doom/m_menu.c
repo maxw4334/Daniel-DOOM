@@ -1423,10 +1423,10 @@ static void M_DimRect(int x, int y, int w, int h)
 {
     int i, j;
     pixel_t *row;
-    const int x0 = (x + WIDESCREENDELTA) << crispy->hires;
-    const int y0 = y << crispy->hires;
-    const int x1 = (x + w + WIDESCREENDELTA) << crispy->hires;
-    const int y1 = (y + h) << crispy->hires;
+    const int x0 = HIRES((x + WIDESCREENDELTA));
+    const int y0 = HIRES(y);
+    const int x1 = HIRES((x + w + WIDESCREENDELTA));
+    const int y1 = HIRES((y + h));
 
     for (j = y0; j < y1 && j < SCREENHEIGHT; ++j)
     {
@@ -1449,10 +1449,10 @@ static void M_DrawPatch2x(int x, int y, patch_t *patch)
     int col, w, sx, sy;
     column_t *column;
     byte *source;
-    const int scale = 2 << crispy->hires;
+    const int scale = HIRES(2);
 
-    x = (x + WIDESCREENDELTA - SHORT(patch->leftoffset) * 2) << crispy->hires;
-    y = (y - SHORT(patch->topoffset) * 2) << crispy->hires;
+    x = HIRES((x + WIDESCREENDELTA - SHORT(patch->leftoffset) * 2));
+    y = HIRES((y - SHORT(patch->topoffset) * 2));
     w = SHORT(patch->width);
 
     for (col = 0; col < w; ++col)
@@ -1828,7 +1828,7 @@ static void M_DrawCrispness1(void)
     M_DrawCrispnessHeader("Crispness 1/5");
 
     M_DrawCrispnessSeparator(crispness_sep_rendering, "Rendering");
-    M_DrawCrispnessMultiItem(crispness_hires, "Resolution", multiitem_resolution, crispy->hires, true);
+    M_DrawCrispnessMultiItem(crispness_hires, "Resolution", multiitem_resolution, M_ResolutionIndex(), true);
     M_DrawCrispnessMultiItem(crispness_widescreen, "Aspect Ratio", multiitem_widescreen, crispy->widescreen, aspect_ratio_correct == 1);
     M_DrawCrispnessItem(crispness_uncapped, "Uncapped Framerate", crispy->uncapped, true);
     M_DrawCrispnessNumericItem(crispness_fpslimit, "Framerate Limit", crispy->fpslimit, "None", crispy->uncapped, "35");
