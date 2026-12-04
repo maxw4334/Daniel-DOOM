@@ -604,6 +604,114 @@ static void Cmd_Give(int argc, char **argv)
     C_Printf("Given.");
 }
 
+// Names for spawn; any thing's editor number works too.
+static const struct { const char *name; mobjtype_t type; } spawnnames[] = {
+    {"zombieman", MT_POSSESSED}, {"zombie", MT_POSSESSED},
+    {"shotgunguy", MT_SHOTGUY}, {"sergeant", MT_SHOTGUY},
+    {"chaingunner", MT_CHAINGUY}, {"imp", MT_TROOP},
+    {"demon", MT_SERGEANT}, {"pinky", MT_SERGEANT},
+    {"spectre", MT_SHADOWS}, {"lostsoul", MT_SKULL},
+    {"cacodemon", MT_HEAD}, {"caco", MT_HEAD},
+    {"hellknight", MT_KNIGHT}, {"baron", MT_BRUISER},
+    {"revenant", MT_UNDEAD}, {"mancubus", MT_FATSO},
+    {"arachnotron", MT_BABY}, {"painelemental", MT_PAIN},
+    {"archvile", MT_VILE}, {"cyberdemon", MT_CYBORG},
+    {"spidermastermind", MT_SPIDER}, {"ss", MT_WOLFSS},
+    {"barrel", MT_BARREL},
+};
+
+static void Cmd_Spawn(int argc, char **argv)
+{
+    player_t *p = Player();
+    mobjtype_t type = NUMMOBJTYPES;
+    mobj_t *mo;
+    fixed_t dist;
+    angle_t an;
+    int i;
+
+    if (!CanCheat())
+    {
+        return;
+    }
+    if (argc < 2 || p->mo == NULL)
+    {
+        C_Printf("Usage: SPAWN NAME (IMP, DEMON, SPECTRE ...) or number.");
+        return;
+    }
+    for (i = 0; i < arrlen(spawnnames); i++)
+    {
+        if (!strcasecmp(argv[1], spawnnames[i].name))
+        {
+            type = spawnnames[i].type;
+        }
+    }
+    if (type == NUMMOBJTYPES && isdigit((unsigned char) argv[1][0]))
+    {
+        const int num = atoi(argv[1]);
+
+        for (i = 0; i < NUMMOBJTYPES; i++)
+        {
+            if (mobjinfo[i].doomednum == num)
+            {
+                type = i;
+                break;
+            }
+        }
+    }
+    if (type == NUMMOBJTYPES)
+    {
+        C_Printf("No thing called %s.", argv[1]);
+        return;
+    }
+    an = p->mo->angle >> ANGLETOFINESHIFT;
+    dist = p->mo->radius + mobjinfo[type].radius + 32 * FRACUNIT;
+    mo = P_SpawnMobj(p->mo->x + FixedMul(dist, finecosine[an]),
+                     p->mo->y + FixedMul(dist, finesine[an]),
+                     ONFLOORZ, type);
+    mo->angle = p->mo->angle + ANG180;
+    if (mo->flags & MF_COUNTKILL)
+    {
+        totalkills++;
+    }
+    C_Printf("Spawned.");
+}
+
+static void Cmd_Tp(int argc, char **argv)
+{
+    player_t *p = Player();
+    fixed_t x, y;
+
+    if (!CanCheat())
+    {
+        return;
+    }
+    if (argc < 3 || p->mo == NULL)
+    {
+        C_Printf("Usage: TP X Y [ANGLE]. POS shows where you are.");
+        return;
+    }
+    x = atoi(argv[1]) * FRACUNIT;
+    y = atoi(argv[2]) * FRACUNIT;
+    if (!P_TeleportMove(p->mo, x, y))
+    {
+        C_Printf("Something is in the way there.");
+        return;
+    }
+    p->mo->z = p->mo->floorz;
+    p->viewz = p->mo->z + p->viewheight;
+    if (argc > 3)
+    {
+        p->mo->angle = (angle_t) (((int64_t) atoi(argv[3]) % 360) * ANG1);
+    }
+    // No interpolation from the old place.
+    p->mo->oldx = p->mo->x;
+    p->mo->oldy = p->mo->y;
+    p->mo->oldz = p->mo->z;
+    p->mo->oldangle = p->mo->angle;
+    p->oldviewz = p->viewz;
+    C_Printf("X %d  Y %d", x >> FRACBITS, y >> FRACBITS);
+}
+
 static void Cmd_Kill(int argc, char **argv)
 {
     int n;
@@ -731,7 +839,9 @@ static const command_t commands[] = {
     {"give",      NULL,       Cmd_Give,      "WHAT",       "ALL HEALTH ARMOR WEAPONS AMMO KEYS BACKPACK"},
     {"kill",      "killem",   Cmd_Kill,      "",           "kill every monster"},
     {"die",       "suicide",  Cmd_Die,       "",           "kill yourself"},
+    {"spawn",     "summon",   Cmd_Spawn,     "NAME",       "put a monster or thing in front of you"},
     {"pos",       NULL,       Cmd_Pos,       "",           "where you are"},
+    {"tp",        "teleport", Cmd_Tp,        "X Y [ANGLE]", "go to a place on the map"},
     {"fps",       NULL,       Cmd_Fps,       "",           "FPS counter on or off"},
     {"set",       "get",      Cmd_Set,       "NAME [VALUE]", "show or change any setting"},
     {"cvarlist",  NULL,       Cmd_CvarList,  "[PART]",     "list the settings"},

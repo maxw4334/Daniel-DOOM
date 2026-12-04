@@ -67,6 +67,9 @@ typedef struct
 #define MODE_SCALE 0.0f
 #define MODE_FLAT  1.0f
 #define MODE_FULL  2.0f
+// A wall section with no texture: the plane at height u shows through,
+// as the software renderer's visplanes bleed into it (MODE_FLAT light).
+#define MODE_FILL  3.0f
 
 typedef struct
 {
@@ -157,7 +160,9 @@ static const char world_vs[] =
     "out vec2 v_uv;\n"
     "out vec2 v_light;\n"
     "out float v_depth;\n"
+    "out vec3 v_world;\n"
     "void main() {\n"
+    "    v_world = a_pos;\n"
     "    if (u_full != 0) {\n"
     "        vec2 p = vec2((gl_VertexID & 1) * 2 - 1,"
     " (gl_VertexID >> 1) * 2 - 1);\n"
@@ -194,32 +199,48 @@ static const char world_fs[] =
     "uniform vec4 u_lightparams;\n"
     "uniform float u_alpha;\n"
     "uniform int u_shadow;\n"
+    "uniform vec2 u_viewpos;\n"
+    "uniform float u_viewz;\n"
+    "in vec3 v_world;\n"
     "void main() {\n"
-    "    vec2 t = texture(u_tex, v_uv).rg;\n"
+    "    vec2 uv = v_uv;\n"
+    "    vec2 light = v_light;\n"
+    "    float vdepth = v_depth;\n"
+    "    if (v_light.y > 2.5) {\n"
+    // Where the eye's ray through this point meets the plane at height
+    // v_uv.x: the flat there, lit as a flat at that distance.
+    "        float k = (v_uv.x - u_viewz) / (v_world.z - u_viewz);\n"
+    "        if (k <= 0.0) discard;\n"
+    "        vec2 hit = u_viewpos + (v_world.xy - u_viewpos) * k;\n"
+    "        uv = vec2(hit.x, -hit.y) / 64.0;\n"
+    "        light = vec2(v_light.x, 1.0);\n"
+    "        vdepth = v_depth * k;\n"
+    "    }\n"
+    "    vec2 t = texture(u_tex, uv).rg;\n"
     "    if (t.g < 0.5) discard;\n"
     "    if (u_shadow != 0) { color = vec4(0.0, 0.0, 0.0, u_alpha);"
     " return; }\n"
     "    int index = int(t.r * 255.0 + 0.5);\n"
     "    int row;\n"
-    "    float depth = max(v_depth, 1.0);\n"
+    "    float depth = max(vdepth, 1.0);\n"
     "    if (u_fixedrow >= 0) {\n"
     "        row = u_fixedrow;\n"
-    "    } else if (v_light.y > 1.5) {\n"
+    "    } else if (light.y > 1.5) {\n"
     "        row = 0;\n"
-    "    } else if (v_light.y > 0.5) {\n"
+    "    } else if (light.y > 0.5) {\n"
     // zlight[][]: distance in units of 2^LIGHTZSHIFT fixed
     "        float j = min(floor(depth * 65536.0 / exp2(u_lightparams.z)),\n"
     "                      u_lightparams.w - 1.0);\n"
     "        float scale = floor(floor(160.0 * 4294967296.0 /\n"
     "                      ((j + 1.0) * exp2(u_lightparams.z)))\n"
     "                      / exp2(u_lightparams.x));\n"
-    "        row = int(v_light.x) - int(scale) / 2;\n"
+    "        row = int(light.x) - int(scale) / 2;\n"
     "    } else {\n"
     // scalelight[][]: projection 160 at 320 wide
     "        float j = min(floor(160.0 * 65536.0 / depth\n"
     "                      / exp2(u_lightparams.x)),\n"
     "                      u_lightparams.y - 1.0);\n"
-    "        row = int(v_light.x) - int(j) / 2;\n"
+    "        row = int(light.x) - int(j) / 2;\n"
     "    }\n"
     "    row = clamp(row, 0, 31);\n"
     "    if (u_fixedrow >= 0) row = u_fixedrow;\n"
@@ -560,6 +581,45 @@ static void AddWallQuad(gltex_t *t, float x1, float y1, float x2, float y2,
     SetVert(&v[5], x2, y2, ztop, u2 * iw, vt, light, MODE_SCALE);
 }
 
+// A wall section with no texture (a mapping error the original renderer
+// hides): the plane at planez, flat t, is projected through it, as the
+// software renderer's visplane of the sector behind bleeds into the gap.
+static void AddFillQuad(gltex_t *t, float x1, float y1, float x2, float y2,
+                        float zbot, float ztop, float planez, float light)
+{
+    glvert_t *v;
+
+    if (t == NULL || ztop <= zbot)
+    {
+        return;
+    }
+    v = AddVerts(t, 6);
+    SetVert(&v[0], x1, y1, ztop, planez, 0, light, MODE_FILL);
+    SetVert(&v[1], x1, y1, zbot, planez, 0, light, MODE_FILL);
+    SetVert(&v[2], x2, y2, zbot, planez, 0, light, MODE_FILL);
+    v[3] = v[0];
+    v[4] = v[2];
+    SetVert(&v[5], x2, y2, ztop, planez, 0, light, MODE_FILL);
+}
+
+static void AddSkyQuad(float x1, float y1, float x2, float y2,
+                       float zbot, float ztop)
+{
+    glvert_t *v;
+
+    if (ztop <= zbot)
+    {
+        return;
+    }
+    v = AddVerts(&sky_batch, 6);
+    SetVert(&v[0], x1, y1, ztop, 0, 0, 0, 0);
+    SetVert(&v[1], x1, y1, zbot, 0, 0, 0, 0);
+    SetVert(&v[2], x2, y2, zbot, 0, 0, 0, 0);
+    v[3] = v[0];
+    v[4] = v[2];
+    SetVert(&v[5], x2, y2, ztop, 0, 0, 0, 0);
+}
+
 // ---------------------------------------------------------------------
 // Light
 
@@ -824,6 +884,19 @@ static void AddSeg(const seg_t *seg)
                             u1, u2, vtop + side->rowoffset / 65536.0f,
                             light);
             }
+            else if (side->toptexture == 0)
+            {
+                if (IsSky(back->ceilingpic))
+                {
+                    AddSkyQuad(x1, y1, x2, y2, MAX(bceil, ffloor), fceil);
+                }
+                else if (view_z < bceil)
+                {
+                    AddFillQuad(FlatTexture(flattranslation[back->ceilingpic]),
+                                x1, y1, x2, y2, MAX(bceil, ffloor), fceil,
+                                bceil, (float) StartMap(SectorLight(back)));
+                }
+            }
         }
 
         // Lower
@@ -839,6 +912,13 @@ static void AddSeg(const seg_t *seg)
                 AddWallQuad(t, x1, y1, x2, y2, ffloor, MIN(bfloor, fceil),
                             u1, u2, vtop + side->rowoffset / 65536.0f,
                             light);
+            }
+            else if (side->bottomtexture == 0 && !IsSky(back->floorpic)
+                     && view_z > bfloor)
+            {
+                AddFillQuad(FlatTexture(flattranslation[back->floorpic]),
+                            x1, y1, x2, y2, ffloor, MIN(bfloor, fceil),
+                            bfloor, (float) StartMap(SectorLight(back)));
             }
         }
 

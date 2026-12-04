@@ -49,7 +49,8 @@ Up/Down recall earlier lines, PgUp/PgDn scroll. `HELP` lists everything:
 | `freeze` | stop every monster and projectile (you still move) |
 | `resurrect`, `die` | come back to life where you fell; die |
 | `god`, `noclip`, `give all`/`health`/`ammo`/..., `kill` | cheats |
-| `pos`, `fps` | where you are; FPS counter |
+| `spawn imp` / `spawn spectre` / `spawn 3001` | put a monster or thing in front of you |
+| `pos`, `tp X Y [ANGLE]`, `fps` | where you are; go somewhere; FPS counter |
 | `set NAME VALUE`, `cvarlist [part]`, or just `NAME [VALUE]` | any config setting |
 
 Cheats and level changes are off in net games and demos, so demos stay in sync.
