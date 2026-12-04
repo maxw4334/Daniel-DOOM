@@ -28,4 +28,7 @@ void P_HapticDeath(player_t *player);
 void P_HapticLand(player_t *player, boolean hard);
 void P_HapticPickup(player_t *player, int sound);
 
+// Once a frame: the DualSense trigger effects for the local player.
+void P_HapticTriggers(void);
+
 #endif

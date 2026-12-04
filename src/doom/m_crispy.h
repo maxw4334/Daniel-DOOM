@@ -85,6 +85,7 @@ extern void M_CrispyToggleAlwaysRun(int choice);
 extern void M_CrispyToggleRenderer(int choice);
 extern void M_CrispyTogglePitchShift(int choice);
 extern void M_CrispyToggleRumble(int choice);
+extern void M_CrispyToggleTriggers(int choice);
 void M_CrispyToggleShowFPS(int choice);
 void M_CrispyToggleTouchLook(int choice);
 extern multiitem_t multiitem_midireset[4];

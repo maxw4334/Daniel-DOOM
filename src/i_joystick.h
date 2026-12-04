@@ -127,5 +127,13 @@ void I_Rumble(float low, float high, int ms);
 void I_RumbleTriggers(float left, float right, int ms);
 void I_StopRumble(void);
 
+// Daniel DOOM: DualSense adaptive triggers.  Each effect is 11 bytes in the
+// pad's own format (mode, then parameters); NULL turns a trigger's effect
+// off.  Sent only when it changes; does nothing on other pads, or with
+// joystick_triggers off.
+extern int joystick_triggers;
+boolean I_HasAdaptiveTriggers(void);
+void I_SetTriggerEffects(const unsigned char *right, const unsigned char *left);
+
 #endif /* #ifndef __I_JOYSTICK__ */
 

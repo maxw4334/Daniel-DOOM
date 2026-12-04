@@ -1508,6 +1508,12 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(joystick_rumble),
 
     //!
+    // DualSense adaptive trigger effects: 1 on, 0 off.
+    //
+
+    CONFIG_VARIABLE_INT(joystick_triggers),
+
+    //!
     // The physical joystick button that corresponds to joystick
     // virtual button #0.
     //

@@ -690,6 +690,7 @@ enum
     crispness_jumping,
     crispness_overunder,
     crispness_rumble,
+    crispness_triggers,
     crispness_touchlook,
     crispness_sep_physical_,
 
@@ -718,6 +719,7 @@ static menuitem_t Crispness4Menu[]=
     {3,"",	M_CrispyToggleJumping,'a'},
     {3,"",	M_CrispyToggleOverunder,'w'},
     {3,"",	M_CrispyToggleRumble,'c'},
+    {3,"",	M_CrispyToggleTriggers,'d'},
     {3,"",	M_CrispyToggleTouchLook,'t'},
     {-1,"",0,'\0'},
     {-1,"",0,'\0'},
@@ -2013,6 +2015,7 @@ static void M_DrawCrispness4(void)
     M_DrawCrispnessMultiItem(crispness_jumping, "Allow Jumping", multiitem_jump, crispy->jump, crispy->singleplayer);
     M_DrawCrispnessItem(crispness_overunder, "Walk over/under Monsters", crispy->overunder, crispy->singleplayer);
     M_DrawCrispnessMultiItem(crispness_rumble, "Controller Rumble", multiitem_rumble, joystick_rumble, true);
+    M_DrawCrispnessItem(crispness_triggers, "DualSense Adaptive Triggers", joystick_triggers, true);
     M_DrawCrispnessItem(crispness_touchlook, "Touch Controls Look Up/Down", touch_look, true);
 
     M_DrawCrispnessSeparator(crispness_sep_demos, "Demos");

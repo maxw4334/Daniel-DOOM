@@ -576,6 +576,18 @@ void M_CrispyToggleRumble(int choice)
     }
 }
 
+// [Daniel DOOM] DualSense adaptive triggers (off at once; on from the
+// next frame in a level)
+void M_CrispyToggleTriggers(int choice)
+{
+    choice = 0;
+    joystick_triggers = !joystick_triggers;
+    if (!joystick_triggers)
+    {
+        I_SetTriggerEffects(NULL, NULL);
+    }
+}
+
 // [Daniel DOOM] random pitch variation of sound effects, as in Doom 1.1
 // and 1.2 (uses the menu random numbers, so demos stay in sync)
 void M_CrispyTogglePitchShift(int choice)

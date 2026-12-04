@@ -84,6 +84,7 @@
 #include "i_touch.h" // [Daniel DOOM] touch controls
 #include "c_console.h"
 #include "d_launch.h" // [Daniel DOOM] Change Game
+#include "p_haptic.h" // [Daniel DOOM] adaptive triggers
 
 #include "doom_icon.c"
 
@@ -587,6 +588,7 @@ void D_RunFrame()
     I_StartFrame ();
 
     TryRunTics (); // will run at least one tic
+    P_HapticTriggers (); // [Daniel DOOM] DualSense adaptive triggers
 
     if (oldgametic < gametic)
     {

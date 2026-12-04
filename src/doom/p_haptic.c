@@ -16,6 +16,9 @@
 //
 
 #include "doomstat.h"
+#include "d_items.h"
+#include "deh_misc.h"
+#include "info.h"
 #include "i_joystick.h"
 #include "sounds.h"
 #include "p_haptic.h"
@@ -107,4 +110,79 @@ void P_HapticPickup(player_t *player, int sound)
     {
         I_Rumble(0.0f, 0.25f, 50);
     }
+}
+
+// DualSense adaptive triggers: the right trigger (fire) pushes back by
+// weapon.  Effects in the pad's own format, as SDL's test program uses
+// them: 0x01 resistance (start position, force), 0x06 vibration
+// (frequency, amplitude, start position).
+
+typedef unsigned char effect_t[11];
+
+static const effect_t ready_fx[NUMWEAPONS] =
+{
+    [wp_fist]         = { 0x05 },               // nothing to pull
+    [wp_pistol]       = { 0x01,  70,  50 },
+    [wp_shotgun]      = { 0x01,  50, 180 },
+    [wp_chaingun]     = { 0x01,  60,  70 },
+    [wp_missile]      = { 0x01,  40, 150 },
+    [wp_plasma]       = { 0x01,  60,  60 },
+    [wp_bfg]          = { 0x01,  20, 255 },
+    [wp_chainsaw]     = { 0x06,   8,  40,  0 }, // idling engine
+    [wp_supershotgun] = { 0x01,  30, 255 },
+};
+
+// While the trigger is held and the gun is firing.
+static const effect_t firing_fx[NUMWEAPONS] =
+{
+    [wp_chaingun]     = { 0x06,  18, 110, 60 },
+    [wp_plasma]       = { 0x06,  30,  70, 60 },
+    [wp_chainsaw]     = { 0x06,  25, 160,  0 },
+};
+
+static boolean HasAmmo(const player_t *player, weapontype_t w)
+{
+    const ammotype_t ammo = weaponinfo[w].ammo;
+
+    if (ammo == am_noammo)
+    {
+        return true;
+    }
+    if (w == wp_bfg)
+    {
+        return player->ammo[ammo] >= deh_bfg_cells_per_shot;
+    }
+    if (w == wp_supershotgun)
+    {
+        return player->ammo[ammo] >= 2;
+    }
+    return player->ammo[ammo] >= 1;
+}
+
+void P_HapticTriggers(void)
+{
+    const player_t *player = &players[consoleplayer];
+    const weapontype_t w = player->readyweapon;
+    const pspdef_t *psp = &player->psprites[ps_weapon];
+    const unsigned char *right = NULL;
+
+    if (!I_HasAdaptiveTriggers())
+    {
+        I_SetTriggerEffects(NULL, NULL);
+        return;
+    }
+    if (gamestate == GS_LEVEL && !menuactive && !paused && !demoplayback
+     && player->mo != NULL && player->playerstate == PST_LIVE
+     && w >= 0 && w < NUMWEAPONS && player->pendingweapon == wp_nochange
+     && HasAmmo(player, w))
+    {
+        right = ready_fx[w];
+        if (player->attackdown && psp->state != NULL
+         && psp->state != &states[weaponinfo[w].readystate]
+         && firing_fx[w][0] != 0)
+        {
+            right = firing_fx[w];
+        }
+    }
+    I_SetTriggerEffects(right, NULL);
 }

@@ -92,16 +92,22 @@ int joystick_look_sensitivity = 10;
 // Daniel DOOM: controller rumble strength, 0 (off) to 3 (full).
 int joystick_rumble = 3;
 
+// Daniel DOOM: DualSense adaptive trigger effects on (1) or off (0).
+int joystick_triggers = 1;
+
 // Virtual to physical button joystick button mapping. By default this
 // is a straight mapping.
 static int joystick_physical_buttons[NUM_VIRTUAL_BUTTONS] = {
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
 };
 
+static void ResetTriggerEffects(void);
+
 void I_ShutdownGamepad(void)
 {
     if (gamepad != NULL)
     {
+        ResetTriggerEffects();   // the pad keeps an effect after we quit
         SDL_GameControllerClose(gamepad);
         gamepad = NULL;
     }
@@ -262,6 +268,7 @@ static void PollForGamepad(void)
         if (!SDL_GameControllerGetAttached(gamepad))
         {
             printf("I_UpdateGamepad: gamepad disconnected\n");
+            ResetTriggerEffects();
             SDL_GameControllerClose(gamepad);
             gamepad = NULL;
         }
@@ -1031,6 +1038,85 @@ void I_StopRumble(void)
     rumble_end = trigger_end = 0;
 }
 
+// Daniel DOOM: DualSense adaptive triggers.  SDL has no API of its own
+// for them, so the raw output report is sent, laid out as in SDL's
+// test/testgamecontroller.c (DS5EffectsState_t).  Effects are 11 bytes:
+// the mode, then its parameters.  The first send turns on the pad's
+// extended reports (needed over Bluetooth); SDL does that itself.
+
+#define DS5_TRIGGER_BYTES 11
+
+static Uint8 trigger_sent[2][DS5_TRIGGER_BYTES];
+static boolean trigger_known;    // trigger_sent is what the pad has
+
+static boolean IsDualSense(void)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 16)
+    return gamepad != NULL
+        && SDL_GameControllerGetType(gamepad) == SDL_CONTROLLER_TYPE_PS5;
+#else
+    return false;
+#endif
+}
+
+static void SendTriggerEffects(const Uint8 *right, const Uint8 *left)
+{
+#if SDL_VERSION_ATLEAST(2, 0, 16)
+    Uint8 state[47];
+
+    memset(state, 0, sizeof(state));
+    state[0] = 0x04 | 0x08;      // set the right and the left trigger
+    memcpy(&state[10], right, DS5_TRIGGER_BYTES);
+    memcpy(&state[21], left, DS5_TRIGGER_BYTES);
+    if (SDL_GameControllerSendEffect(gamepad, state, sizeof(state)) == 0)
+    {
+        memcpy(trigger_sent[0], right, DS5_TRIGGER_BYTES);
+        memcpy(trigger_sent[1], left, DS5_TRIGGER_BYTES);
+        trigger_known = true;
+    }
+#endif
+}
+
+static const Uint8 trigger_off[DS5_TRIGGER_BYTES] = { 0x05 };
+
+// Turn the effects off and forget what the pad has.
+static void ResetTriggerEffects(void)
+{
+    if (IsDualSense() && trigger_known)
+    {
+        SendTriggerEffects(trigger_off, trigger_off);
+    }
+    trigger_known = false;
+}
+
+boolean I_HasAdaptiveTriggers(void)
+{
+    return IsDualSense();
+}
+
+void I_SetTriggerEffects(const unsigned char *right, const unsigned char *left)
+{
+    if (!IsDualSense())
+    {
+        trigger_known = false;   // a new pad starts from nothing
+        return;
+    }
+    if (!joystick_triggers || right == NULL)
+    {
+        right = trigger_off;
+    }
+    if (!joystick_triggers || left == NULL)
+    {
+        left = trigger_off;
+    }
+    if (trigger_known && !memcmp(trigger_sent[0], right, DS5_TRIGGER_BYTES)
+     && !memcmp(trigger_sent[1], left, DS5_TRIGGER_BYTES))
+    {
+        return;
+    }
+    SendTriggerEffects(right, left);
+}
+
 // Daniel DOOM: right stick up and down looks (with mouse look on).
 
 // Daniel DOOM: give an action a physical button in a config that already
@@ -1121,6 +1207,7 @@ void I_BindJoystickVariables(void)
     M_BindIntVariable("joystick_move_sensitivity", &joystick_move_sensitivity);
     M_BindIntVariable("joystick_look_sensitivity", &joystick_look_sensitivity);
     M_BindIntVariable("joystick_rumble",       &joystick_rumble);
+    M_BindIntVariable("joystick_triggers",     &joystick_triggers);
 
     for (i = 0; i < NUM_VIRTUAL_BUTTONS; ++i)
     {
