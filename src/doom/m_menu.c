@@ -19,6 +19,7 @@
 
 
 #include <stdlib.h>
+#include <math.h> // [Daniel DOOM] field of view
 #include <ctype.h>
 #include <time.h> // [crispy] strftime, localtime
 
@@ -471,6 +472,7 @@ enum
     crispness_sep_rendering,
     crispness_hires,
     crispness_widescreen,
+    crispness_fov,
     crispness_uncapped,
     crispness_fpslimit,
     crispness_vsync,
@@ -496,6 +498,7 @@ static menuitem_t Crispness1Menu[]=
     {-1,"",0,'\0'},
     {3,"",	M_CrispyToggleHires,'h'},
     {3,"",	M_CrispyToggleWidescreen,'w'},
+    {3,"",	M_CrispyToggleFov,'f'},
     {3,"",	M_CrispyToggleUncapped,'u'},
     {4,"",	M_CrispyToggleFpsLimit,'f'},
     {3,"",	M_CrispyToggleVsync,'v'},
@@ -1853,6 +1856,28 @@ static void M_DrawCrispness1(void)
     M_DrawCrispnessSeparator(crispness_sep_rendering, "Rendering");
     M_DrawCrispnessMultiItem(crispness_hires, "Resolution", multiitem_resolution, M_ResolutionIndex(), true);
     M_DrawCrispnessMultiItem(crispness_widescreen, "Aspect Ratio", multiitem_widescreen, crispy->widescreen, aspect_ratio_correct == 1);
+    // [Daniel DOOM] field of view, and what it comes to across this screen
+    {
+        extern int scaledviewwidth_nonwide;
+        const int fov = R_FieldOfView();
+        const double wide = 2.0 * atan(tan(fov * 3.14159265358979 / 360.0)
+                                       * scaledviewwidth / scaledviewwidth_nonwide)
+                          * 180.0 / 3.14159265358979;
+
+        if (scaledviewwidth > scaledviewwidth_nonwide + 1)
+        {
+            M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+                       "%sField of View: %s%d %s(%d across)", crstr[CR_NONE],
+                       crstr[CR_GREEN], fov, crstr[CR_DARK], (int) (wide + 0.5));
+        }
+        else
+        {
+            M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+                       "%sField of View: %s%d", crstr[CR_NONE], crstr[CR_GREEN], fov);
+        }
+        M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_fov,
+                    crispy_menu_text);
+    }
     M_DrawCrispnessItem(crispness_uncapped, "Uncapped Framerate", crispy->uncapped, true);
     M_DrawCrispnessNumericItem(crispness_fpslimit, "Framerate Limit", crispy->fpslimit, "None", crispy->uncapped, "35");
     M_DrawCrispnessItem(crispness_vsync, "Enable VSync", crispy->vsync, !force_software_renderer);

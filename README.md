@@ -51,6 +51,7 @@ Up/Down recall earlier lines, PgUp/PgDn scroll. `HELP` lists everything:
 | `god`, `noclip`, `give all`/`health`/`ammo`/..., `kill` | cheats |
 | `spawn imp` / `spawn spectre` / `spawn 3001` | put a monster or thing in front of you |
 | `pos`, `tp X Y [ANGLE]`, `fps` | where you are; go somewhere; FPS counter |
+| `fov [DEGREES]` | field of view, 60 to 130 (Doom's own is 90); also in Crispness, page 1 |
 | `set NAME VALUE`, `cvarlist [part]`, or just `NAME [VALUE]` | any config setting |
 
 Cheats and level changes are off in net games and demos, so demos stay in sync.

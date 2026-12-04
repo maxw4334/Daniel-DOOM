@@ -758,6 +758,18 @@ static void Cmd_Pos(int argc, char **argv)
              (Player()->viewz - mo->z) >> FRACBITS, mo->height >> FRACBITS);
 }
 
+static void Cmd_Fov(int argc, char **argv)
+{
+    if (argc >= 2)
+    {
+        crispy->fov = atoi(argv[1]);
+        crispy->fov = R_FieldOfView();
+        setsizeneeded = true;
+    }
+    C_Printf("Field of view %d (Doom's own is 90; 60 to 130).",
+             R_FieldOfView());
+}
+
 static void Cmd_Fps(int argc, char **argv)
 {
     crispy->showfps = !crispy->showfps;
@@ -844,6 +856,7 @@ static const command_t commands[] = {
     {"spawn",     "summon",   Cmd_Spawn,     "NAME",       "put a monster or thing in front of you"},
     {"pos",       NULL,       Cmd_Pos,       "",           "where you are"},
     {"tp",        "teleport", Cmd_Tp,        "X Y [ANGLE]", "go to a place on the map"},
+    {"fov",       NULL,       Cmd_Fov,       "[DEGREES]",  "field of view"},
     {"fps",       NULL,       Cmd_Fps,       "",           "FPS counter on or off"},
     {"set",       "get",      Cmd_Set,       "NAME [VALUE]", "show or change any setting"},
     {"cvarlist",  NULL,       Cmd_CvarList,  "[PART]",     "list the settings"},

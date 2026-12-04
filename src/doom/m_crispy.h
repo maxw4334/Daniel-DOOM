@@ -121,5 +121,6 @@ extern void M_CrispyToggleTranslucency(int choice);
 extern void M_CrispyToggleUncapped(int choice);
 extern void M_CrispyToggleVsync(int choice);
 extern void M_CrispyToggleWidescreen(int choice);
+extern void M_CrispyToggleFov(int choice);
 
 #endif

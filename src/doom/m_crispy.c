@@ -774,6 +774,23 @@ static void M_CrispyToggleWidescreenHook (void)
     }
 }
 
+// [Daniel DOOM] field of view in steps of 5 degrees, 60 to 130
+void M_CrispyToggleFov(int choice)
+{
+    int fov = R_FieldOfView();
+
+    if (choice == 0)
+    {
+        fov = fov <= 60 ? 130 : fov - 5;
+    }
+    else
+    {
+        fov = fov >= 130 ? 60 : fov + 5;
+    }
+    crispy->fov = fov;
+    setsizeneeded = true;
+}
+
 void M_CrispyToggleWidescreen(int choice)
 {
     hookchoice = choice;

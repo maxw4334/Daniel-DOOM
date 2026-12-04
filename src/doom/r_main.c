@@ -604,6 +604,30 @@ int scaledviewwidth_nonwide; // [Daniel DOOM] used by r_gl.c
 static int viewwidth_nonwide;
 static fixed_t centerxfrac_nonwide;
 
+// [Daniel DOOM] field of view.  Doom's 90 degrees span the 4:3 part of the
+// view; other values change the focal length, horizontally and vertically
+// alike.  At 90 every table comes out exactly as before.
+#define FOV_MIN 60
+#define FOV_MAX 130
+
+int R_FieldOfView(void)
+{
+    return crispy->fov < FOV_MIN ? FOV_MIN :
+           crispy->fov > FOV_MAX ? FOV_MAX : crispy->fov;
+}
+
+// tan(fov/2), 1.0 at Doom's 90 degrees
+static fixed_t FovTangent(void)
+{
+    const int fov = R_FieldOfView();
+
+    if (fov == 90)
+    {
+        return FRACUNIT;
+    }
+    return (fixed_t) (tan(fov * 3.14159265358979 / 360.0) * FRACUNIT);
+}
+
 //
 // R_InitTextureMapping
 //
@@ -620,14 +644,19 @@ void R_InitTextureMapping (void)
     //
     // Calc focallength
     //  so FIELDOFVIEW angles covers SCREENWIDTH.
+    if (R_FieldOfView() == 90)
     focallength = FixedDiv (centerxfrac_nonwide,
 			    finetangent[FINEANGLES/4+FIELDOFVIEW/2] );
+    else
+    focallength = FixedDiv (centerxfrac_nonwide, FovTangent());
 	
+    // [Daniel DOOM] a wide field of view reaches past tan 2 at the edges;
+    // angles past the edge clamp to it either way.
     for (i=0 ; i<FINEANGLES/2 ; i++)
     {
-	if (finetangent[i] > FRACUNIT*2)
+	if (finetangent[i] > FRACUNIT*8)
 	    t = -1;
-	else if (finetangent[i] < -FRACUNIT*2)
+	else if (finetangent[i] < -FRACUNIT*8)
 	    t = viewwidth+1;
 	else
 	{
@@ -872,7 +901,7 @@ void R_ExecuteSetViewSize (void)
     centerxfrac = centerx<<FRACBITS;
     centeryfrac = centery<<FRACBITS;
     centerxfrac_nonwide = (viewwidth_nonwide/2)<<FRACBITS;
-    projection = centerxfrac_nonwide;
+    projection = FixedDiv(centerxfrac_nonwide, FovTangent()); // [Daniel DOOM]
     pixelaspect = SQUAREPIXELS ? FRACUNIT * 6 / 5 : FRACUNIT;
     projectiony = SQUAREPIXELS ? FixedMul(projection, pixelaspect) : projection;
 
@@ -910,9 +939,10 @@ void R_ExecuteSetViewSize (void)
     {
 	// [crispy] re-generate lookup-table for yslope[] (free look)
 	// whenever "detailshift" or "screenblocks" change
-	const fixed_t num = SQUAREPIXELS
+	const fixed_t num0 = SQUAREPIXELS
 	    ? FixedMul((viewwidth_nonwide<<detailshift)/2*FRACUNIT, pixelaspect)
 	    : (viewwidth_nonwide<<detailshift)/2*FRACUNIT;
+	const fixed_t num = FixedDiv(num0, FovTangent()); // [Daniel DOOM]
 	for (j = 0; j < LOOKDIRS; j++)
 	{
 	dy = ((i-(viewheight/2 + HIRES(j-LOOKDIRMIN) * (screenblocks < 11 ? screenblocks : 11) / 10))<<FRACBITS)+FRACUNIT/2;
@@ -936,7 +966,9 @@ void R_ExecuteSetViewSize (void)
 	startmap = ((LIGHTLEVELS-LIGHTBRIGHT-i)*2)*NUMCOLORMAPS/LIGHTLEVELS;
 	for (j=0 ; j<MAXLIGHTSCALE ; j++)
 	{
-	    level = startmap - j*NONWIDEWIDTH/(viewwidth_nonwide<<detailshift)/DISTMAP;
+	    // [Daniel DOOM] light by distance, whatever the field of view
+	    level = startmap - (int) ((int64_t) j*NONWIDEWIDTH*FovTangent()
+	                              / FRACUNIT)/(viewwidth_nonwide<<detailshift)/DISTMAP;
 	    
 	    if (level < 0)
 		level = 0;

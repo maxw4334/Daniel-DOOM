@@ -1176,8 +1176,10 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
 
 static void SetCommonUniforms(const uniforms_t *u, const int *vp)
 {
-    const float f_x = (float) scaledviewwidth_nonwide / scaledviewwidth;
-    const float f_y = (float) scaledviewwidth_nonwide / viewheight;
+    // [Daniel DOOM] field of view: 1 / tan(fov / 2)
+    const float fovk = 1.0f / tanf(R_FieldOfView() * 3.14159265f / 360.0f);
+    const float f_x = fovk * scaledviewwidth_nonwide / scaledviewwidth;
+    const float f_y = fovk * scaledviewwidth_nonwide / viewheight;
     const float shear = (float) (centery - viewheight / 2)
                       / (viewheight / 2.0f);
     const float pitch = atanf(shear / f_y);

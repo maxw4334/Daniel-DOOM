@@ -77,6 +77,7 @@ typedef struct
 	int playercoords;
 	int secretmessage;
 	int showfps; // [Daniel DOOM] keep the FPS counter on
+	int fov; // [Daniel DOOM] horizontal field of view over a 4:3 view, degrees
 	int smoothlight;
 	int smoothmap;
 	int soundfix;

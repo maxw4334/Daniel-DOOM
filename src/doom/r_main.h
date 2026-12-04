@@ -202,6 +202,7 @@ void R_Init (void);
 
 // Called by M_Responder.
 void R_SetViewSize (int blocks, int detail);
+int R_FieldOfView(void); // [Daniel DOOM]
 
 void R_InitColormaps(void);
 void R_ExecuteSetViewSize(void);
