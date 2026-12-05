@@ -29,6 +29,9 @@ boolean R_GL_Active(void);
 // The view pitch, in radians, up > 0 (set by R_SetupFrame).
 extern double r_gl_pitch;
 
+// Without true pitch: the software renderer's shear, in NDC units.
+extern double r_gl_shear;
+
 // Draw the 3D view for this frame.  Called from R_RenderPlayerView after
 // R_SetupFrame.
 void R_GL_RenderView(player_t *player);

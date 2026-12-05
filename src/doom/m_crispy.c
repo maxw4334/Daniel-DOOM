@@ -541,6 +541,67 @@ void M_CrispyToggleRenderScale(int choice)
     I_GL_SetRenderScale(gl_render_scale);
 }
 
+// [Daniel DOOM] hardware renderer look: each part on its own
+multiitem_t multiitem_glcolor[2] = {{0, "Doom Palette"}, {1, "True Color"}};
+multiitem_t multiitem_glfilter[4] =
+{
+    {0, "Sharp"}, {1, "Sharp, Mipmapped"}, {2, "Bilinear"}, {3, "Trilinear"},
+};
+multiitem_t multiitem_glaniso[5] =
+{
+    {1, "Off"}, {2, "2x"}, {4, "4x"}, {8, "8x"}, {16, "16x"},
+};
+multiitem_t multiitem_gllight[2] = {{0, "Banded"}, {1, "Smooth"}};
+multiitem_t multiitem_glpitch[2] = {{0, "Sheared"}, {1, "True 3D"}};
+multiitem_t multiitem_glsky[2] = {{0, "Tiled"}, {1, "Dome"}};
+multiitem_t multiitem_gllift[2] = {{0, "Sunk"}, {1, "Lifted"}};
+
+int M_GLAnisoIndex(void)
+{
+    int i;
+
+    for (i = 4; i > 0 && gl_anisotropy < multiitem_glaniso[i].value; --i);
+    return i;
+}
+
+void M_CrispyToggleGLColor(int choice)
+{
+    ChangeSettingEnum(&gl_true_color, choice, 2);
+}
+
+void M_CrispyToggleGLFilter(int choice)
+{
+    ChangeSettingEnum(&gl_texture_filter, choice, 4);
+}
+
+void M_CrispyToggleGLAniso(int choice)
+{
+    int index = M_GLAnisoIndex();
+
+    ChangeSettingEnum(&index, choice, 5);
+    gl_anisotropy = multiitem_glaniso[index].value;
+}
+
+void M_CrispyToggleGLLight(int choice)
+{
+    ChangeSettingEnum(&gl_smooth_light, choice, 2);
+}
+
+void M_CrispyToggleGLPitch(int choice)
+{
+    ChangeSettingEnum(&gl_true_pitch, choice, 2);
+}
+
+void M_CrispyToggleGLSky(int choice)
+{
+    ChangeSettingEnum(&gl_sky_dome, choice, 2);
+}
+
+void M_CrispyToggleGLSpriteLift(int choice)
+{
+    ChangeSettingEnum(&gl_sprite_lift, choice, 2);
+}
+
 // [Daniel DOOM] gamepad haptic feedback strength
 multiitem_t multiitem_rumble[4] =
 {

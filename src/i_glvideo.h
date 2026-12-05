@@ -214,6 +214,17 @@ I_GL_FUNCS
 extern int gl_texture_filter;
 extern int gl_anisotropy;
 extern int gl_smooth_light;
+// gl_true_color: 0 the 3D view goes through Doom's palette and COLORMAP
+//   exactly (filter and smooth light do not apply), 1 true colour
+// gl_true_pitch: 1 looking up and down turns the camera (true 3D),
+//   0 the view is sheared as in the software renderer
+// gl_sky_dome: 1 the sky is a dome that fades into a cap, 0 it repeats
+//   up the screen as in the software renderer
+// gl_sprite_lift: 1 sprites that would sink into the floor are lifted
+extern int gl_true_color;
+extern int gl_true_pitch;
+extern int gl_sky_dome;
+extern int gl_sprite_lift;
 
 // Ask for an OpenGL window (call before SDL_CreateWindow); returns the
 // extra SDL window flags.

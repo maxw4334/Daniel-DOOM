@@ -50,6 +50,7 @@
 
 // [Daniel DOOM] the hardware renderer's view pitch, in radians (up > 0)
 double r_gl_pitch;
+double r_gl_shear;
 
 
 
@@ -1157,7 +1158,8 @@ void R_SetupFrame (player_t* player)
 
     // [Daniel DOOM] hardware renderer: the camera turns by the pitch (in
     // degrees, up to about 89), and the 2D layer is not sheared
-    if (R_GL_Active())
+    r_gl_shear = 0.0;
+    if (R_GL_Active() && gl_true_pitch)
     {
         r_gl_pitch = finepitch * TRUEPITCH_DEG * (M_PI / 180.0);
         if (r_gl_pitch > TRUEPITCH_MAX * TRUEPITCH_DEG * (M_PI / 180.0))
@@ -1165,6 +1167,10 @@ void R_SetupFrame (player_t* player)
         if (r_gl_pitch < -TRUEPITCH_MAX * TRUEPITCH_DEG * (M_PI / 180.0))
             r_gl_pitch = -TRUEPITCH_MAX * TRUEPITCH_DEG * (M_PI / 180.0);
         pitch = 0;
+    }
+    else
+    {
+        r_gl_pitch = 0.0;
     }
 
     if (pitch > LOOKDIRMAX)
@@ -1180,6 +1186,11 @@ void R_SetupFrame (player_t* player)
         centery = tempCentery;
         centeryfrac = centery << FRACBITS;
         yslope = yslopes[LOOKDIRMIN + pitch];
+    }
+    // [Daniel DOOM] hardware renderer without true pitch: the same shear
+    if (R_GL_Active() && !gl_true_pitch && viewheight > 0)
+    {
+        r_gl_shear = -(double) (centery - viewheight / 2) / (viewheight / 2.0);
     }
     
     viewsin = finesine[viewangle>>ANGLETOFINESHIFT];

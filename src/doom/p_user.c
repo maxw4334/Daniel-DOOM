@@ -29,7 +29,8 @@
 
 #include <math.h>
 #include "doomstat.h"
-#include "r_gl.h" // [Daniel DOOM] true pitch
+#include "r_gl.h"
+#include "i_glvideo.h" // [Daniel DOOM] true pitch
 #include "a11y.h" // [crispy] A11Y
 
 #include "s_sound.h" // [NS] Jump sound etc.
@@ -608,7 +609,7 @@ void P_PlayerThink (player_t* player)
 // down instead of shearing it.
 boolean P_TruePitch(void)
 {
-    return R_GL_Active();
+    return R_GL_Active() && gl_true_pitch;
 }
 
 fixed_t P_PlayerSlope(const player_t *player)

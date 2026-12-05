@@ -144,6 +144,83 @@ static char *Signature(const char *game, const char *ver, const char *mods,
 
 static int plain_start = -1;
 
+static void Relaunch(void);
+static char *relaunch_exe;          // NULL: this program
+static char *relaunch_args[24];
+static int relaunch_argc;
+
+// [Daniel DOOM] The launcher program, run before the game (Windows).
+#ifdef _WIN32
+#define LAUNCHER_EXE "daniel-doom-launcher.exe"
+#endif
+
+static char *ExternalLauncher(void)
+{
+#ifdef LAUNCHER_EXE
+    char *exe = ExeDir();
+    char *path = M_StringJoin(exe, DIR_SEPARATOR_S, LAUNCHER_EXE, NULL);
+
+    free(exe);
+    if (M_FileExists(path))
+    {
+        return path;
+    }
+    free(path);
+#endif
+    return NULL;
+}
+
+boolean D_HasExternalLauncher(void)
+{
+    char *path = ExternalLauncher();
+
+    free(path);
+    return path != NULL;
+}
+
+void D_OpenExternalLauncher(void)
+{
+    relaunch_exe = ExternalLauncher();
+    if (relaunch_exe == NULL)
+    {
+        return;
+    }
+    relaunch_argc = 0;
+    relaunch_args[0] = NULL;
+    I_AfterQuit = Relaunch;
+    I_Quit();
+}
+
+// -listiwads file: write every IWAD found (path, mission, name), one a
+// line, for the launcher, and stop.
+static void ListIWADs(const char *file)
+{
+    const iwad_t **list = D_FindAllIWADs(IWAD_MASK_DOOM);
+    FILE *f = M_fopen(file, "w");
+    int i;
+
+    for (i = 0; f != NULL && list[i] != NULL; i++)
+    {
+        char *path = D_FindWADByName(list[i]->name);
+
+        if (path != NULL)
+        {
+#ifdef _WIN32
+            char *full = _fullpath(NULL, path, 0);
+#else
+            char *full = realpath(path, NULL);
+#endif
+            fprintf(f, "%s\t%d\t%s\n", full != NULL ? full : path,
+                    (int) list[i]->mission, list[i]->description);
+        }
+    }
+    if (f != NULL)
+    {
+        fclose(f);
+    }
+    exit(0);
+}
+
 // Started with no arguments (or only the ones the launcher gives).
 boolean D_LauncherAtStartup(void)
 {
@@ -158,6 +235,28 @@ void D_ApplyLauncherChoice(void)
     if (plain_start == -1)
     {
         plain_start = myargc <= 1;
+    }
+    {
+        const int p = M_CheckParmWithArgs("-listiwads", 1);
+
+        if (p > 0)
+        {
+            ListIWADs(myargv[p + 1]);
+        }
+    }
+    // Started plainly: the launcher program picks what to play, then
+    // starts the game with it.
+    if (plain_start == true && launcher_at_startup
+     && !M_ParmExists("-nolauncher"))
+    {
+        relaunch_exe = ExternalLauncher();
+        if (relaunch_exe != NULL)
+        {
+            relaunch_argc = 0;
+            relaunch_args[0] = NULL;
+            Relaunch();
+            exit(0);
+        }
     }
     if (M_CheckParm("-fromlauncher"))
     {
@@ -450,9 +549,6 @@ void D_LauncherToggleMod(int i)
 // Start this program again (or the alphas' program) with the arguments
 // for the choice: given on the command line, so the choice holds even
 // where the config file cannot be written.
-static char *relaunch_exe;          // NULL: this program
-static char *relaunch_args[24];
-static int relaunch_argc;
 
 static void AddRelaunchArg(const char *arg)
 {

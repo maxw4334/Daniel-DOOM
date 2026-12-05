@@ -34,6 +34,10 @@ static GLuint overlay_program, overlay_vao;
 int gl_texture_filter = 3;
 int gl_anisotropy = 16;
 int gl_smooth_light = 1;
+int gl_true_color = 1;
+int gl_true_pitch = 1;
+int gl_sky_dome = 1;
+int gl_sprite_lift = 1;
 
 static GLint overlay_u_buffer, overlay_u_palette, overlay_u_holes;
 static GLuint buffer_tex, palette_tex;

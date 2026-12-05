@@ -875,6 +875,10 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(gl_texture_filter),
     CONFIG_VARIABLE_INT(gl_anisotropy),
     CONFIG_VARIABLE_INT(gl_smooth_light),
+    CONFIG_VARIABLE_INT(gl_true_color),
+    CONFIG_VARIABLE_INT(gl_true_pitch),
+    CONFIG_VARIABLE_INT(gl_sky_dome),
+    CONFIG_VARIABLE_INT(gl_sprite_lift),
 
     //!
     // Maximum number of pixels to use for intermediate scaling buffer.

@@ -22,7 +22,7 @@
 
 #include "doomtype.h"
 
-#define LAUNCH_MAX_MODS 6
+#define LAUNCH_MAX_MODS 8
 
 // Config variables.
 extern char *launcher_game;     // IWAD path, "" for the usual search
@@ -41,6 +41,11 @@ boolean D_CanRelaunch(void);
 
 // Show the launcher now: started with no arguments, and it is wanted.
 boolean D_LauncherAtStartup(void);
+
+// The launcher program (daniel-doom-launcher.exe beside the game, on
+// Windows): whether it is there, and quit the game to it.
+boolean D_HasExternalLauncher(void);
+void D_OpenExternalLauncher(void);
 
 // The menu page's state.
 void D_LauncherOpen(void);              // scan games and mods

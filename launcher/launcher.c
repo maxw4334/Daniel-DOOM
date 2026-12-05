@@ -1,0 +1,1838 @@
+//
+// Copyright(C) 2026 Daniel DOOM contributors
+//
+// This program is free software; you can redistribute it and/or
+// modify it under the terms of the GNU General Public License
+// as published by the Free Software Foundation; either version 2
+// of the License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// DESCRIPTION:
+//   Daniel DOOM Launcher (Windows): pick the game (IWAD), its version,
+//   mods and their order, the level and skill, and the renderer, then
+//   start daniel-doom.exe with them.  The game's own IWAD search finds
+//   the games (daniel-doom.exe -listiwads), so both see the same ones.
+//   Works with the mouse, the keyboard, and an Xbox (XInput) controller.
+//
+
+#define WIN32_LEAN_AND_MEAN
+#ifndef UNICODE
+#define UNICODE
+#endif
+#ifndef _UNICODE
+#define _UNICODE
+#endif
+#include <windows.h>
+#include <commctrl.h>
+#include <shellapi.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wchar.h>
+#include <ctype.h>
+
+#include "levelnames.h"
+
+#define GAME_EXE   L"daniel-doom.exe"
+#define ALPHAS_EXE L"daniel-doom-alphas.exe"
+#define INI_NAME   L"daniel-doom-launcher.ini"
+
+// Missions, as the game numbers them (d_mode.h)
+enum { M_DOOM, M_DOOM2, M_TNT, M_PLUT, M_CHEX, M_HACX, M_DOOM2F = 9,
+       M_NERVE = 10, M_MASTER = 11, M_ALPHAS = 1000 };
+
+enum
+{
+    ID_PICTURE = 100, ID_GAME, ID_VERSION, ID_LEVEL, ID_SKILL, ID_SOFTWARE,
+    ID_HARDWARE, ID_FAST, ID_RESPAWN, ID_NOMONSTERS, ID_MODS, ID_UP, ID_DOWN,
+    ID_ARGS, ID_MODSDIR, ID_COMMAND, ID_PATH,
+};
+
+// ---------------------------------------------------------------------
+// State
+
+typedef struct
+{
+    wchar_t path[MAX_PATH];
+    wchar_t name[128];
+    int mission;
+} game_t;
+
+typedef struct
+{
+    wchar_t file[MAX_PATH];
+    BOOL on;
+} mod_t;
+
+typedef struct
+{
+    char map[9];
+    wchar_t title[96];
+    BOOL from_mod;
+} level_t;
+
+static game_t games[32];
+static int numgames;
+static mod_t mods[256];
+static int nummods;
+static level_t levels[256];
+static int numlevels;
+
+static wchar_t exedir[MAX_PATH];
+static wchar_t inipath[MAX_PATH];
+
+static HWND wnd, w_game, w_version, w_level, w_skill, w_soft, w_hard;
+static HWND w_fast, w_respawn, w_nomonsters, w_mods, w_up, w_down, w_args;
+static HWND w_command, w_path, w_play, w_quit, w_modsdir, w_picture;
+static HFONT font, font_small, font_bold;
+static int dpi = 96;
+static BOOL filling;    // controls being filled in: ignore their notices
+
+// The title picture, as 320x200 32-bit pixels (0 rows: none).
+static DWORD picture[320 * 200];
+static BOOL have_picture;
+
+static int S(int v)
+{
+    return MulDiv(v, dpi, 96);
+}
+
+// ---------------------------------------------------------------------
+// Small helpers
+
+static void Utf8ToWide(const char *s, wchar_t *out, int n)
+{
+    if (MultiByteToWideChar(CP_UTF8, 0, s, -1, out, n) == 0)
+    {
+        MultiByteToWideChar(CP_ACP, 0, s, -1, out, n);
+    }
+}
+
+static BOOL EndsWithI(const wchar_t *s, const wchar_t *end)
+{
+    const size_t n = wcslen(s), m = wcslen(end);
+
+    return n >= m && _wcsicmp(s + n - m, end) == 0;
+}
+
+static BOOL IsDeh(const wchar_t *name)
+{
+    return EndsWithI(name, L".deh") || EndsWithI(name, L".bex");
+}
+
+static BOOL FileExists(const wchar_t *path)
+{
+    const DWORD a = GetFileAttributesW(path);
+
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static void ModPath(const mod_t *m, wchar_t *out)
+{
+    _snwprintf(out, MAX_PATH, L"%s\\mods\\%s", exedir, m->file);
+    out[MAX_PATH - 1] = 0;
+}
+
+static void *ReadAll(const wchar_t *path, DWORD *size)
+{
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL,
+                           OPEN_EXISTING, 0, NULL);
+    DWORD n = 0, got = 0;
+    char *buf;
+
+    if (f == INVALID_HANDLE_VALUE)
+    {
+        return NULL;
+    }
+    n = GetFileSize(f, NULL);
+    buf = malloc(n + 1);
+    if (buf == NULL || !ReadFile(f, buf, n, &got, NULL) || got != n)
+    {
+        free(buf);
+        CloseHandle(f);
+        return NULL;
+    }
+    buf[n] = 0;
+    CloseHandle(f);
+    *size = n;
+    return buf;
+}
+
+// ---------------------------------------------------------------------
+// WAD files
+
+typedef struct
+{
+    HANDLE f;
+    int num;
+    struct { int pos, size; char name[9]; } *dir;
+} wad_t;
+
+static BOOL WadOpen(const wchar_t *path, wad_t *w)
+{
+    char head[12];
+    DWORD got;
+    int i, ofs;
+    char *raw;
+
+    memset(w, 0, sizeof(*w));
+    w->f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL,
+                       OPEN_EXISTING, 0, NULL);
+    if (w->f == INVALID_HANDLE_VALUE)
+    {
+        return FALSE;
+    }
+    if (!ReadFile(w->f, head, 12, &got, NULL) || got != 12
+     || (memcmp(head, "IWAD", 4) && memcmp(head, "PWAD", 4)))
+    {
+        CloseHandle(w->f);
+        return FALSE;
+    }
+    memcpy(&w->num, head + 4, 4);
+    memcpy(&ofs, head + 8, 4);
+    if (w->num < 0 || w->num > 100000)
+    {
+        CloseHandle(w->f);
+        return FALSE;
+    }
+    raw = malloc((size_t) w->num * 16 + 1);
+    w->dir = calloc(w->num + 1, sizeof(*w->dir));
+    SetFilePointer(w->f, ofs, NULL, FILE_BEGIN);
+    if (!ReadFile(w->f, raw, w->num * 16, &got, NULL)
+     || got != (DWORD) w->num * 16)
+    {
+        w->num = 0;
+    }
+    for (i = 0; i < w->num; i++)
+    {
+        int k;
+
+        memcpy(&w->dir[i].pos, raw + i * 16, 4);
+        memcpy(&w->dir[i].size, raw + i * 16 + 4, 4);
+        memcpy(w->dir[i].name, raw + i * 16 + 8, 8);
+        w->dir[i].name[8] = 0;
+        for (k = 0; k < 8; k++)
+        {
+            w->dir[i].name[k] = (char) toupper((unsigned char) w->dir[i].name[k]);
+        }
+    }
+    free(raw);
+    return TRUE;
+}
+
+static void WadClose(wad_t *w)
+{
+    if (w->f != INVALID_HANDLE_VALUE && w->f != NULL)
+    {
+        CloseHandle(w->f);
+    }
+    free(w->dir);
+    memset(w, 0, sizeof(*w));
+}
+
+static int WadFind(const wad_t *w, const char *name)
+{
+    int i;
+
+    for (i = w->num - 1; i >= 0; i--)
+    {
+        if (!strcmp(w->dir[i].name, name))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static char *WadRead(const wad_t *w, int lump, int *size)
+{
+    char *buf;
+    DWORD got;
+
+    if (lump < 0 || w->dir[lump].size <= 0 || w->dir[lump].size > 64 << 20)
+    {
+        return NULL;
+    }
+    buf = malloc(w->dir[lump].size + 1);
+    SetFilePointer(w->f, w->dir[lump].pos, NULL, FILE_BEGIN);
+    if (!ReadFile(w->f, buf, w->dir[lump].size, &got, NULL)
+     || got != (DWORD) w->dir[lump].size)
+    {
+        free(buf);
+        return NULL;
+    }
+    buf[w->dir[lump].size] = 0;
+    *size = w->dir[lump].size;
+    return buf;
+}
+
+static BOOL IsMapName(const char *n)
+{
+    if (n[0] == 'E' && n[1] >= '1' && n[1] <= '9' && n[2] == 'M'
+     && n[3] >= '1' && n[3] <= '9' && (n[4] == 0 || (n[4] >= '0'
+     && n[4] <= '9' && n[5] == 0)))
+    {
+        return TRUE;
+    }
+    return !strncmp(n, "MAP", 3) && n[3] >= '0' && n[3] <= '9'
+        && n[4] >= '0' && n[4] <= '9' && n[5] == 0;
+}
+
+// ---------------------------------------------------------------------
+// Level list: the IWAD's maps and the mods', with names from the IWAD's
+// tables, or from a mod's UMAPINFO / MAPINFO / DeHackEd strings.
+
+static level_t *FindLevel(const char *map)
+{
+    int i;
+
+    for (i = 0; i < numlevels; i++)
+    {
+        if (!_stricmp(levels[i].map, map))
+        {
+            return &levels[i];
+        }
+    }
+    return NULL;
+}
+
+static void AddLevel(const char *map, BOOL from_mod)
+{
+    level_t *l = FindLevel(map);
+
+    if (l == NULL && numlevels < (int) (sizeof(levels) / sizeof(levels[0])))
+    {
+        l = &levels[numlevels++];
+        memset(l, 0, sizeof(*l));
+        strncpy(l->map, map, 8);
+    }
+    if (l != NULL && from_mod)
+    {
+        l->from_mod = TRUE;
+        l->title[0] = 0;    // the IWAD's name no longer fits it
+    }
+}
+
+static void SetTitle(const char *map, const char *title)
+{
+    level_t *l = FindLevel(map);
+
+    if (l != NULL)
+    {
+        Utf8ToWide(title, l->title, 96);
+    }
+}
+
+static const levelname_t *NameTable(int mission)
+{
+    switch (mission)
+    {
+        case M_DOOM:   return names_doom;
+        case M_TNT:    return names_tnt;
+        case M_PLUT:   return names_plut;
+        case M_NERVE:  return names_nerve;
+        case M_MASTER: return names_master;
+        case M_DOOM2:
+        case M_DOOM2F: return names_doom2;
+        default:       return NULL;
+    }
+}
+
+// The text between quotes after p, into out.
+static const char *Quoted(const char *p, char *out, int n)
+{
+    int k = 0;
+
+    while (*p && *p != '"' && *p != '\n')
+    {
+        p++;
+    }
+    if (*p != '"')
+    {
+        return NULL;
+    }
+    p++;
+    while (*p && *p != '"' && k < n - 1)
+    {
+        out[k++] = *p++;
+    }
+    out[k] = 0;
+    return *p == '"' ? p + 1 : p;
+}
+
+static void SkipSpace(const char **p)
+{
+    while (**p == ' ' || **p == '\t' || **p == '\r' || **p == '\n')
+    {
+        (*p)++;
+    }
+}
+
+static BOOL Word(const char **p, char *out, int n)
+{
+    int k = 0;
+
+    SkipSpace(p);
+    while (**p && (isalnum((unsigned char) **p) || **p == '_') && k < n - 1)
+    {
+        out[k++] = *(*p)++;
+    }
+    out[k] = 0;
+    return k > 0;
+}
+
+// UMAPINFO: map MAP01 { levelname = "..." }
+// ZDoom MAPINFO: map MAP01 "Name"  /  map MAP01 { levelname = "..." }
+static void ParseMapInfo(const char *text)
+{
+    const char *p = text;
+    char word[64], map[16], title[96];
+
+    while (*p)
+    {
+        if ((p == text || !isalnum((unsigned char) p[-1]))
+         && !_strnicmp(p, "map", 3) && (p[3] == ' ' || p[3] == '\t'))
+        {
+            p += 3;
+            if (!Word(&p, map, sizeof(map)))
+            {
+                continue;
+            }
+            _strupr(map);
+            SkipSpace(&p);
+            if (*p == '"')
+            {
+                const char *q = Quoted(p, title, sizeof(title));
+
+                if (q != NULL)
+                {
+                    SetTitle(map, title);
+                    p = q;
+                }
+                continue;
+            }
+            if (*p == '{')
+            {
+                const char *end = strchr(p, '}');
+
+                while (end != NULL && p < end)
+                {
+                    if (!_strnicmp(p, "levelname", 9))
+                    {
+                        const char *q = Quoted(p, title, sizeof(title));
+
+                        if (q != NULL)
+                        {
+                            SetTitle(map, title);
+                        }
+                        break;
+                    }
+                    p++;
+                }
+                p = end != NULL ? end : p;
+            }
+            continue;
+        }
+        (void) word;
+        p++;
+    }
+}
+
+// DeHackEd / BEX strings: HUSTR_E1M1 = Name, HUSTR_5 = level 5: Name
+static void ParseDeh(const char *text, int mission)
+{
+    const char *p = text;
+
+    while (*p)
+    {
+        const char *line = p;
+        const char *eol = strchr(p, '\n');
+        char key[32], value[128];
+        int k = 0;
+
+        if (eol == NULL)
+        {
+            eol = p + strlen(p);
+        }
+        p = *eol ? eol + 1 : eol;
+        while (line < eol && (*line == ' ' || *line == '\t'))
+        {
+            line++;
+        }
+        while (line < eol && (isalnum((unsigned char) *line) || *line == '_')
+               && k < (int) sizeof(key) - 1)
+        {
+            key[k++] = (char) toupper((unsigned char) *line++);
+        }
+        key[k] = 0;
+        while (line < eol && (*line == ' ' || *line == '\t'))
+        {
+            line++;
+        }
+        if (line >= eol || *line != '=')
+        {
+            continue;
+        }
+        line++;
+        while (line < eol && (*line == ' ' || *line == '\t'))
+        {
+            line++;
+        }
+        k = 0;
+        while (line < eol && *line != '\r' && k < (int) sizeof(value) - 1)
+        {
+            value[k++] = *line++;
+        }
+        value[k] = 0;
+        {
+            const char *colon = strstr(value, ": ");
+            const char *name = colon != NULL ? colon + 2 : value;
+            char map[16];
+            int n;
+
+            if (!strncmp(key, "HUSTR_E", 7) && strlen(key) <= 11)
+            {
+                SetTitle(key + 6, name);
+            }
+            else if ((!strncmp(key, "HUSTR_", 6) && (mission == M_DOOM2
+                        || mission == M_DOOM2F || mission == M_HACX))
+                     || (!strncmp(key, "PHUSTR_", 7) && mission == M_PLUT)
+                     || (!strncmp(key, "THUSTR_", 7) && mission == M_TNT))
+            {
+                n = atoi(strchr(key, '_') + 1);
+                if (n > 0 && n < 100)
+                {
+                    sprintf(map, "MAP%02d", n);
+                    SetTitle(map, name);
+                }
+            }
+        }
+    }
+}
+
+static int CompareLevels(const void *a, const void *b)
+{
+    return strcmp(((const level_t *) a)->map, ((const level_t *) b)->map);
+}
+
+// The title picture and palette, from the last file that has them.
+static char *pic_lump, *pal_lump;
+static int pic_size, pal_size;
+
+static void TakeLump(wad_t *w, const char *name, char **lump, int *size)
+{
+    int n;
+    char *data = WadRead(w, WadFind(w, name), &n);
+
+    if (data != NULL)
+    {
+        free(*lump);
+        *lump = data;
+        *size = n;
+    }
+}
+
+static void DecodePicture(void)
+{
+    int x;
+    const unsigned char *pal = (const unsigned char *) pal_lump;
+    const unsigned char *pic = (const unsigned char *) pic_lump;
+
+    have_picture = FALSE;
+    if (pic == NULL || pal == NULL || pal_size < 768)
+    {
+        return;
+    }
+    for (x = 0; x < 320 * 200; x++)
+    {
+        picture[x] = 0;
+    }
+    if (pic_size == 64000)  // a raw screen
+    {
+        for (x = 0; x < 64000; x++)
+        {
+            const unsigned char *c = pal + pic[x] * 3;
+
+            picture[x] = (c[0] << 16) | (c[1] << 8) | c[2];
+        }
+        have_picture = TRUE;
+        return;
+    }
+    {
+        const int w = pic[0] | (pic[1] << 8), h = pic[2] | (pic[3] << 8);
+
+        if (w <= 0 || w > 320 || h <= 0 || h > 200 || 8 + w * 4 > pic_size)
+        {
+            return;
+        }
+        for (x = 0; x < w; x++)
+        {
+            int ofs, top = -1;
+
+            memcpy(&ofs, pic + 8 + x * 4, 4);
+            while (ofs > 0 && ofs < pic_size && pic[ofs] != 0xff)
+            {
+                const int len = ofs + 1 < pic_size ? pic[ofs + 1] : 0;
+                int y;
+
+                top = pic[ofs] <= top ? top + pic[ofs] : pic[ofs];
+                for (y = 0; y < len && ofs + 3 + y < pic_size; y++)
+                {
+                    const int yy = top + y;
+
+                    if (yy >= 0 && yy < 200)
+                    {
+                        const unsigned char *c = pal + pic[ofs + 3 + y] * 3;
+
+                        picture[yy * 320 + x] = (c[0] << 16) | (c[1] << 8) | c[2];
+                    }
+                }
+                ofs += len + 4;
+            }
+        }
+        have_picture = TRUE;
+    }
+}
+
+static int CurrentGame(void)
+{
+    const int i = (int) SendMessageW(w_game, CB_GETCURSEL, 0, 0);
+
+    return i >= 0 && i < numgames ? i : -1;
+}
+
+static void ScanLevels(void)
+{
+    const int g = CurrentGame();
+    wad_t w;
+    int i, j;
+    char *text;
+    int size;
+
+    numlevels = 0;
+    free(pic_lump);
+    free(pal_lump);
+    pic_lump = pal_lump = NULL;
+    if (g < 0 || games[g].mission == M_ALPHAS)
+    {
+        have_picture = FALSE;
+        return;
+    }
+
+    if (WadOpen(games[g].path, &w))
+    {
+        for (i = 0; i < w.num; i++)
+        {
+            if (IsMapName(w.dir[i].name))
+            {
+                AddLevel(w.dir[i].name, FALSE);
+            }
+        }
+        TakeLump(&w, "TITLEPIC", &pic_lump, &pic_size);
+        TakeLump(&w, "PLAYPAL", &pal_lump, &pal_size);
+        WadClose(&w);
+    }
+    {
+        const levelname_t *t = NameTable(games[g].mission);
+
+        for (; t != NULL && t->map != NULL; t++)
+        {
+            level_t *l = FindLevel(t->map);
+
+            if (l != NULL)
+            {
+                Utf8ToWide(t->name, l->title, 96);
+            }
+        }
+    }
+
+    // Mods, in load order: later ones win.
+    for (i = 0; i < nummods; i++)
+    {
+        wchar_t path[MAX_PATH];
+
+        if (!mods[i].on)
+        {
+            continue;
+        }
+        ModPath(&mods[i], path);
+        if (IsDeh(mods[i].file))
+        {
+            DWORD n;
+
+            text = ReadAll(path, &n);
+            if (text != NULL)
+            {
+                ParseDeh(text, games[g].mission);
+                free(text);
+            }
+            continue;
+        }
+        if (!WadOpen(path, &w))
+        {
+            continue;
+        }
+        for (j = 0; j < w.num; j++)
+        {
+            if (IsMapName(w.dir[j].name))
+            {
+                AddLevel(w.dir[j].name, TRUE);
+            }
+        }
+        TakeLump(&w, "TITLEPIC", &pic_lump, &pic_size);
+        TakeLump(&w, "PLAYPAL", &pal_lump, &pal_size);
+        for (j = 0; j < w.num; j++)
+        {
+            if (!strcmp(w.dir[j].name, "DEHACKED")
+             && (text = WadRead(&w, j, &size)) != NULL)
+            {
+                ParseDeh(text, games[g].mission);
+                free(text);
+            }
+        }
+        for (j = 0; j < w.num; j++)
+        {
+            if ((!strcmp(w.dir[j].name, "UMAPINFO")
+              || !strcmp(w.dir[j].name, "MAPINFO")
+              || !strcmp(w.dir[j].name, "ZMAPINFO"))
+             && (text = WadRead(&w, j, &size)) != NULL)
+            {
+                ParseMapInfo(text);
+                free(text);
+            }
+        }
+        WadClose(&w);
+    }
+    qsort(levels, numlevels, sizeof(levels[0]), CompareLevels);
+    DecodePicture();
+}
+
+// ---------------------------------------------------------------------
+// Settings file
+
+static void IniGet(const wchar_t *key, wchar_t *out, int n, const wchar_t *def)
+{
+    GetPrivateProfileStringW(L"launcher", key, def, out, n, inipath);
+}
+
+static int IniInt(const wchar_t *key, int def)
+{
+    return GetPrivateProfileIntW(L"launcher", key, def, inipath);
+}
+
+static void IniSet(const wchar_t *key, const wchar_t *value)
+{
+    WritePrivateProfileStringW(L"launcher", key, value, inipath);
+}
+
+static void IniSetInt(const wchar_t *key, int value)
+{
+    wchar_t buf[16];
+
+    _snwprintf(buf, 16, L"%d", value);
+    IniSet(key, buf);
+}
+
+// vid_hardware from the game's config, for the first run.
+static int GameConfigHardware(void)
+{
+    wchar_t path[MAX_PATH];
+    DWORD n;
+    char *text, *p;
+    int hw = 0;
+
+    _snwprintf(path, MAX_PATH, L"%s\\daniel-doom.cfg", exedir);
+    text = ReadAll(path, &n);
+    if (text != NULL && (p = strstr(text, "vid_hardware")) != NULL)
+    {
+        hw = atoi(p + 12 + strspn(p + 12, " \t"));
+    }
+    free(text);
+    return hw;
+}
+
+// ---------------------------------------------------------------------
+// Finding games and mods
+
+static void FindGames(void)
+{
+    wchar_t tmp[MAX_PATH], list[MAX_PATH], exe[MAX_PATH], cmd[MAX_PATH * 2];
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    DWORD n;
+    char *text, *line;
+
+    numgames = 0;
+    GetTempPathW(MAX_PATH, tmp);
+    _snwprintf(list, MAX_PATH, L"%sdaniel-doom-iwads-%lu.txt", tmp,
+               GetCurrentProcessId());
+    _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, GAME_EXE);
+    _snwprintf(cmd, MAX_PATH * 2, L"\"%s\" -listiwads \"%s\"", exe, list);
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL,
+                       exedir, &si, &pi))
+    {
+        WaitForSingleObject(pi.hProcess, 20000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    text = ReadAll(list, &n);
+    DeleteFileW(list);
+    for (line = text; line != NULL && *line && numgames < 31; )
+    {
+        char *eol = strchr(line, '\n');
+        char *t1, *t2;
+
+        if (eol != NULL)
+        {
+            *eol = 0;
+        }
+        t1 = strchr(line, '\t');
+        t2 = t1 != NULL ? strchr(t1 + 1, '\t') : NULL;
+        if (t2 != NULL)
+        {
+            char *cr = strchr(t2 + 1, '\r');
+
+            if (cr != NULL)
+            {
+                *cr = 0;
+            }
+            *t1 = *t2 = 0;
+            Utf8ToWide(line, games[numgames].path, MAX_PATH);
+            Utf8ToWide(t2 + 1, games[numgames].name, 128);
+            games[numgames].mission = atoi(t1 + 1);
+            numgames++;
+        }
+        line = eol != NULL ? eol + 1 : NULL;
+    }
+    free(text);
+
+    _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, ALPHAS_EXE);
+    if (FileExists(exe))
+    {
+        wcscpy(games[numgames].path, exe);
+        wcscpy(games[numgames].name, L"Doom alphas / press beta");
+        games[numgames].mission = M_ALPHAS;
+        numgames++;
+    }
+}
+
+static int CompareMods(const void *a, const void *b)
+{
+    return _wcsicmp(((const mod_t *) a)->file, ((const mod_t *) b)->file);
+}
+
+static mod_t *FindMod(const wchar_t *file)
+{
+    int i;
+
+    for (i = 0; i < nummods; i++)
+    {
+        if (!_wcsicmp(mods[i].file, file))
+        {
+            return &mods[i];
+        }
+    }
+    return NULL;
+}
+
+// The mods folder; saved order first ("1:a.wad|0:b.deh"), new files after.
+static void FindMods(void)
+{
+    wchar_t pattern[MAX_PATH], saved[8192];
+    WIN32_FIND_DATAW fd;
+    HANDLE h;
+    mod_t found[256];
+    int numfound = 0, i;
+    wchar_t *p, *ctx = NULL;
+
+    _snwprintf(pattern, MAX_PATH, L"%s\\mods\\*", exedir);
+    h = FindFirstFileW(pattern, &fd);
+    while (h != INVALID_HANDLE_VALUE && numfound < 256)
+    {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+         && (EndsWithI(fd.cFileName, L".wad") || IsDeh(fd.cFileName)))
+        {
+            wcsncpy(found[numfound].file, fd.cFileName, MAX_PATH - 1);
+            found[numfound].file[MAX_PATH - 1] = 0;
+            found[numfound].on = FALSE;
+            numfound++;
+        }
+        if (!FindNextFileW(h, &fd))
+        {
+            break;
+        }
+    }
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        FindClose(h);
+    }
+    qsort(found, numfound, sizeof(found[0]), CompareMods);
+
+    nummods = 0;
+    IniGet(L"mods", saved, 8192, L"");
+    for (p = wcstok_s(saved, L"|", &ctx); p != NULL; p = wcstok_s(NULL, L"|", &ctx))
+    {
+        const BOOL on = p[0] == L'1';
+        const wchar_t *file = p[0] && p[1] == L':' ? p + 2 : p;
+
+        for (i = 0; i < numfound; i++)
+        {
+            if (!_wcsicmp(found[i].file, file) && FindMod(file) == NULL)
+            {
+                mods[nummods] = found[i];
+                mods[nummods].on = on;
+                nummods++;
+            }
+        }
+    }
+    for (i = 0; i < numfound; i++)
+    {
+        if (FindMod(found[i].file) == NULL)
+        {
+            mods[nummods++] = found[i];
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// Filling the controls
+
+typedef struct { const wchar_t *label, *name; } version_t;
+
+static const version_t v_doom[] = {
+    {L"Automatic", L""}, {L"1.0", L"1.0"}, {L"1.2", L"1.2"},
+    {L"1.666", L"1.666"}, {L"1.9", L"1.9"}, {L"Ultimate Doom", L"ultimate"},
+    {NULL, NULL}
+};
+static const version_t v_doom2[] = {
+    {L"Automatic", L""}, {L"1.666", L"1.666"}, {L"1.9", L"1.9"}, {NULL, NULL}
+};
+static const version_t v_final[] = {
+    {L"Automatic", L""}, {L"Final Doom", L"final"},
+    {L"Final Doom (alt)", L"final2"}, {NULL, NULL}
+};
+static const version_t v_auto[] = { {L"Automatic", L""}, {NULL, NULL} };
+
+static const version_t *Versions(void)
+{
+    const int g = CurrentGame();
+
+    switch (g >= 0 ? games[g].mission : -1)
+    {
+        case M_DOOM:  return v_doom;
+        case M_DOOM2: return v_doom2;
+        case M_TNT:
+        case M_PLUT:  return v_final;
+        default:      return v_auto;
+    }
+}
+
+static void FillVersions(const wchar_t *want)
+{
+    const version_t *v = Versions();
+    int i, sel = 0;
+
+    SendMessageW(w_version, CB_RESETCONTENT, 0, 0);
+    for (i = 0; v[i].label != NULL; i++)
+    {
+        SendMessageW(w_version, CB_ADDSTRING, 0, (LPARAM) v[i].label);
+        if (want != NULL && !_wcsicmp(v[i].name, want))
+        {
+            sel = i;
+        }
+    }
+    SendMessageW(w_version, CB_SETCURSEL, sel, 0);
+}
+
+static void FillLevels(const char *want)
+{
+    int i, sel = 0;
+    wchar_t text[160];
+
+    SendMessageW(w_level, CB_RESETCONTENT, 0, 0);
+    SendMessageW(w_level, CB_ADDSTRING, 0, (LPARAM) L"Title screen (no level)");
+    for (i = 0; i < numlevels; i++)
+    {
+        wchar_t map[16];
+
+        Utf8ToWide(levels[i].map, map, 16);
+        if (levels[i].title[0])
+        {
+            _snwprintf(text, 160, L"%s: %s%s", map, levels[i].title,
+                       levels[i].from_mod ? L"  (mod)" : L"");
+        }
+        else
+        {
+            _snwprintf(text, 160, L"%s%s", map,
+                       levels[i].from_mod ? L"  (mod)" : L"");
+        }
+        text[159] = 0;
+        SendMessageW(w_level, CB_ADDSTRING, 0, (LPARAM) text);
+        if (want != NULL && !_stricmp(levels[i].map, want))
+        {
+            sel = i + 1;
+        }
+    }
+    SendMessageW(w_level, CB_SETCURSEL, sel, 0);
+}
+
+static void FillMods(int focus)
+{
+    int i;
+
+    filling = TRUE;
+    SendMessageW(w_mods, LVM_DELETEALLITEMS, 0, 0);
+    for (i = 0; i < nummods; i++)
+    {
+        LVITEMW it;
+
+        memset(&it, 0, sizeof(it));
+        it.mask = LVIF_TEXT;
+        it.iItem = i;
+        it.pszText = mods[i].file;
+        SendMessageW(w_mods, LVM_INSERTITEMW, 0, (LPARAM) &it);
+        ListView_SetCheckState(w_mods, i, mods[i].on);
+    }
+    if (focus >= 0 && focus < nummods)
+    {
+        ListView_SetItemState(w_mods, focus, LVIS_SELECTED | LVIS_FOCUSED,
+                              LVIS_SELECTED | LVIS_FOCUSED);
+        ListView_EnsureVisible(w_mods, focus, FALSE);
+    }
+    filling = FALSE;
+}
+
+// ---------------------------------------------------------------------
+// The command line
+
+static wchar_t command[8192];
+
+static void Append(const wchar_t *s, BOOL quote)
+{
+    const size_t n = wcslen(command);
+
+    _snwprintf(command + n, 8192 - n, quote ? L" \"%s\"" : L" %s", s);
+    command[8191] = 0;
+}
+
+static void CurrentLevel(char *map)
+{
+    const int l = (int) SendMessageW(w_level, CB_GETCURSEL, 0, 0) - 1;
+
+    map[0] = 0;
+    if (l >= 0 && l < numlevels)
+    {
+        strcpy(map, levels[l].map);
+    }
+}
+
+// Build the arguments; returns the game program to run.
+static const wchar_t *BuildCommand(void)
+{
+    static wchar_t exe[MAX_PATH];
+    const int g = CurrentGame();
+    const version_t *v = Versions();
+    int i, pass, ver;
+    char map[16];
+    wchar_t buf[MAX_PATH];
+
+    command[0] = 0;
+    if (g < 0)
+    {
+        return NULL;
+    }
+    if (games[g].mission == M_ALPHAS)
+    {
+        wcscpy(exe, games[g].path);
+        _snwprintf(command, 8192, L"\"%s\"", exe);
+        return exe;
+    }
+    _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, GAME_EXE);
+    _snwprintf(command, 8192, L"\"%s\"", exe);
+    Append(L"-iwad", FALSE);
+    Append(games[g].path, TRUE);
+    ver = (int) SendMessageW(w_version, CB_GETCURSEL, 0, 0);
+    if (ver > 0 && v[ver].label != NULL && v[ver].name[0])
+    {
+        Append(L"-gameversion", FALSE);
+        Append(v[ver].name, FALSE);
+    }
+    for (pass = 0; pass < 2; pass++)
+    {
+        BOOL first = TRUE;
+
+        for (i = 0; i < nummods; i++)
+        {
+            if (!mods[i].on || IsDeh(mods[i].file) != (pass == 1))
+            {
+                continue;
+            }
+            if (first)
+            {
+                Append(pass == 0 ? L"-file" : L"-deh", FALSE);
+                first = FALSE;
+            }
+            ModPath(&mods[i], buf);
+            Append(buf, TRUE);
+        }
+    }
+    CurrentLevel(map);
+    if (map[0] == 'E')
+    {
+        _snwprintf(buf, MAX_PATH, L"-warp %c %S -skill %d", map[1], map + 3,
+                   (int) SendMessageW(w_skill, CB_GETCURSEL, 0, 0) + 1);
+        Append(buf, FALSE);
+    }
+    else if (map[0] == 'M')
+    {
+        _snwprintf(buf, MAX_PATH, L"-warp %d -skill %d", atoi(map + 3),
+                   (int) SendMessageW(w_skill, CB_GETCURSEL, 0, 0) + 1);
+        Append(buf, FALSE);
+    }
+    if (SendMessageW(w_fast, BM_GETCHECK, 0, 0) == BST_CHECKED)
+    {
+        Append(L"-fast", FALSE);
+    }
+    if (SendMessageW(w_respawn, BM_GETCHECK, 0, 0) == BST_CHECKED)
+    {
+        Append(L"-respawn", FALSE);
+    }
+    if (SendMessageW(w_nomonsters, BM_GETCHECK, 0, 0) == BST_CHECKED)
+    {
+        Append(L"-nomonsters", FALSE);
+    }
+    Append(SendMessageW(w_hard, BM_GETCHECK, 0, 0) == BST_CHECKED
+           ? L"-hardware" : L"-software", FALSE);
+    GetWindowTextW(w_args, buf, MAX_PATH);
+    if (buf[0])
+    {
+        Append(buf, FALSE);
+    }
+    return exe;
+}
+
+static void UpdateState(void)
+{
+    const int g = CurrentGame();
+    const BOOL doom = g >= 0 && games[g].mission != M_ALPHAS;
+    char map[16];
+    wchar_t text[MAX_PATH + 16];
+
+    CurrentLevel(map);
+    EnableWindow(w_version, doom);
+    EnableWindow(w_level, doom);
+    EnableWindow(w_skill, doom && map[0] != 0);
+    EnableWindow(w_soft, doom);
+    EnableWindow(w_hard, doom);
+    EnableWindow(w_fast, doom);
+    EnableWindow(w_respawn, doom);
+    EnableWindow(w_nomonsters, doom);
+    EnableWindow(w_mods, doom);
+    EnableWindow(w_args, doom);
+    EnableWindow(w_play, g >= 0);
+
+    BuildCommand();
+    SetWindowTextW(w_command, command);
+    if (g < 0)
+    {
+        _snwprintf(text, MAX_PATH + 16, L"No games found: put DOOM.WAD, "
+                   L"DOOM2.WAD, TNT.WAD or PLUTONIA.WAD in %s", exedir);
+    }
+    else
+    {
+        _snwprintf(text, MAX_PATH + 16, L"%s", games[g].path);
+    }
+    text[MAX_PATH + 15] = 0;
+    SetWindowTextW(w_path, text);
+    InvalidateRect(w_picture, NULL, FALSE);
+}
+
+static void GameChanged(const wchar_t *want_version, const char *want_level)
+{
+    char map[16];
+
+    if (want_level == NULL)
+    {
+        CurrentLevel(map);
+        want_level = map;
+    }
+    FillVersions(want_version);
+    ScanLevels();
+    FillLevels(want_level);
+    UpdateState();
+}
+
+// ---------------------------------------------------------------------
+// Saving and starting
+
+static void SaveSettings(void)
+{
+    const int g = CurrentGame();
+    const version_t *v = Versions();
+    wchar_t buf[8192], args[MAX_PATH];
+    char map[16];
+    int i, ver;
+
+    if (g >= 0)
+    {
+        IniSet(L"game", games[g].path);
+    }
+    ver = (int) SendMessageW(w_version, CB_GETCURSEL, 0, 0);
+    IniSet(L"version", ver >= 0 && v[ver].label != NULL ? v[ver].name : L"");
+    CurrentLevel(map);
+    _snwprintf(buf, 64, L"%S", map);
+    IniSet(L"level", buf);
+    IniSetInt(L"skill", (int) SendMessageW(w_skill, CB_GETCURSEL, 0, 0) + 1);
+    IniSetInt(L"hardware", SendMessageW(w_hard, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    IniSetInt(L"fast", SendMessageW(w_fast, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    IniSetInt(L"respawn", SendMessageW(w_respawn, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    IniSetInt(L"nomonsters", SendMessageW(w_nomonsters, BM_GETCHECK, 0, 0) == BST_CHECKED);
+    buf[0] = 0;
+    for (i = 0; i < nummods; i++)
+    {
+        const size_t n = wcslen(buf);
+
+        _snwprintf(buf + n, 8192 - n, L"%s%d:%s", i ? L"|" : L"",
+                   mods[i].on ? 1 : 0, mods[i].file);
+    }
+    buf[8191] = 0;
+    IniSet(L"mods", buf);
+    GetWindowTextW(w_args, args, MAX_PATH);
+    IniSet(L"args", args);
+}
+
+static void Play(void)
+{
+    const wchar_t *exe = BuildCommand();
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    wchar_t dir[MAX_PATH];
+
+    if (exe == NULL)
+    {
+        return;
+    }
+    SaveSettings();
+    wcscpy(dir, exedir);
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    if (!CreateProcessW(exe, command, NULL, NULL, FALSE, 0, NULL, dir, &si,
+                        &pi))
+    {
+        wchar_t msg[MAX_PATH + 64];
+
+        _snwprintf(msg, MAX_PATH + 64, L"Could not start %s (error %lu).",
+                   exe, GetLastError());
+        MessageBoxW(wnd, msg, L"Daniel DOOM Launcher", MB_ICONERROR);
+        return;
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    DestroyWindow(wnd);
+}
+
+static void MoveMod(int dir)
+{
+    const int i = ListView_GetNextItem(w_mods, -1, LVNI_SELECTED);
+    const int j = i + dir;
+    mod_t t;
+
+    if (i < 0 || j < 0 || j >= nummods)
+    {
+        return;
+    }
+    t = mods[i];
+    mods[i] = mods[j];
+    mods[j] = t;
+    FillMods(j);
+    GameChanged(NULL, NULL);
+}
+
+// ---------------------------------------------------------------------
+// Controller (XInput): D-pad / left stick moves between controls and
+// changes them, A presses or ticks, Start plays, B quits.
+
+typedef struct { WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } xpad_t;
+typedef struct { DWORD packet; xpad_t pad; } xstate_t;
+typedef DWORD (WINAPI *xinputgetstate_t)(DWORD, xstate_t *);
+static xinputgetstate_t XGetState;
+static WORD pad_held;
+static DWORD pad_repeat_at;
+
+#define XB_UP    0x0001
+#define XB_DOWN  0x0002
+#define XB_LEFT  0x0004
+#define XB_RIGHT 0x0008
+#define XB_START 0x0010
+#define XB_A     0x1000
+#define XB_B     0x2000
+#define XB_LB    0x0100
+#define XB_RB    0x0200
+
+static void InitXInput(void)
+{
+    static const wchar_t *dlls[] = { L"xinput1_4.dll", L"xinput1_3.dll",
+                                     L"xinput9_1_0.dll" };
+    int i;
+
+    for (i = 0; i < 3 && XGetState == NULL; i++)
+    {
+        HMODULE m = LoadLibraryW(dlls[i]);
+
+        if (m != NULL)
+        {
+            XGetState = (xinputgetstate_t) (void *) GetProcAddress(m, "XInputGetState");
+        }
+    }
+}
+
+static void ComboStep(HWND combo, int dir)
+{
+    const int n = (int) SendMessageW(combo, CB_GETCOUNT, 0, 0);
+    int i = (int) SendMessageW(combo, CB_GETCURSEL, 0, 0) + dir;
+
+    if (n <= 0)
+    {
+        return;
+    }
+    i = i < 0 ? 0 : i >= n ? n - 1 : i;
+    SendMessageW(combo, CB_SETCURSEL, i, 0);
+    SendMessageW(wnd, WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(combo), CBN_SELCHANGE),
+                 (LPARAM) combo);
+}
+
+static void FocusStep(int dir)
+{
+    HWND next = GetNextDlgTabItem(wnd, GetFocus(), dir < 0);
+
+    if (next != NULL)
+    {
+        SetFocus(next);
+    }
+}
+
+static void PadPress(WORD b)
+{
+    HWND f = GetFocus();
+
+    if (b & XB_START)
+    {
+        Play();
+        return;
+    }
+    if (b & XB_B)
+    {
+        DestroyWindow(wnd);
+        return;
+    }
+    if (f == w_mods && (b & (XB_UP | XB_DOWN)))
+    {
+        const int i = ListView_GetNextItem(w_mods, -1, LVNI_FOCUSED);
+        const int j = i + ((b & XB_UP) ? -1 : 1);
+
+        if (j >= 0 && j < nummods)
+        {
+            ListView_SetItemState(w_mods, -1, 0, LVIS_SELECTED);
+            ListView_SetItemState(w_mods, j, LVIS_SELECTED | LVIS_FOCUSED,
+                                  LVIS_SELECTED | LVIS_FOCUSED);
+            ListView_EnsureVisible(w_mods, j, FALSE);
+            return;
+        }
+    }
+    if (b & XB_UP)
+    {
+        FocusStep(-1);
+    }
+    else if (b & XB_DOWN)
+    {
+        FocusStep(1);
+    }
+    else if (b & (XB_LEFT | XB_RIGHT))
+    {
+        const int dir = (b & XB_LEFT) ? -1 : 1;
+
+        if (f == w_game || f == w_version || f == w_level || f == w_skill)
+        {
+            ComboStep(f, dir);
+        }
+        else if (f == w_soft || f == w_hard)
+        {
+            SendMessageW(dir < 0 ? w_soft : w_hard, BM_CLICK, 0, 0);
+            SetFocus(dir < 0 ? w_soft : w_hard);
+        }
+        else
+        {
+            FocusStep(dir);
+        }
+    }
+    else if (b & (XB_LB | XB_RB))
+    {
+        if (f == w_level || f == w_game)
+        {
+            ComboStep(f, (b & XB_LB) ? -10 : 10);
+        }
+        else if (f == w_mods)
+        {
+            MoveMod((b & XB_LB) ? -1 : 1);
+        }
+    }
+    else if (b & XB_A)
+    {
+        if (f == w_mods)
+        {
+            const int i = ListView_GetNextItem(w_mods, -1, LVNI_FOCUSED);
+
+            if (i >= 0)
+            {
+                ListView_SetCheckState(w_mods, i, !ListView_GetCheckState(w_mods, i));
+            }
+        }
+        else if (f == w_game || f == w_version || f == w_level || f == w_skill)
+        {
+            Play();
+        }
+        else if (f != NULL)
+        {
+            SendMessageW(f, BM_CLICK, 0, 0);
+        }
+    }
+}
+
+static void PollPad(void)
+{
+    xstate_t st;
+    WORD now = 0;
+    DWORD i;
+    const DWORD t = GetTickCount();
+
+    if (XGetState == NULL || GetForegroundWindow() != wnd)
+    {
+        return;
+    }
+    for (i = 0; i < 4; i++)
+    {
+        if (XGetState(i, &st) == ERROR_SUCCESS)
+        {
+            now |= st.pad.buttons;
+            if (st.pad.ly > 16000) now |= XB_UP;
+            if (st.pad.ly < -16000) now |= XB_DOWN;
+            if (st.pad.lx < -16000) now |= XB_LEFT;
+            if (st.pad.lx > 16000) now |= XB_RIGHT;
+        }
+    }
+    {
+        const WORD pressed = now & ~pad_held;
+        const WORD dirs = now & (XB_UP | XB_DOWN | XB_LEFT | XB_RIGHT);
+
+        if (pressed)
+        {
+            PadPress(pressed);
+            pad_repeat_at = t + 400;
+        }
+        else if (dirs && t >= pad_repeat_at)
+        {
+            PadPress(dirs);
+            pad_repeat_at = t + 90;
+        }
+    }
+    pad_held = now;
+}
+
+// ---------------------------------------------------------------------
+// The window
+
+static HWND Make(const wchar_t *cls, const wchar_t *text, DWORD style,
+                 int x, int y, int w, int h, int id, HFONT f)
+{
+    HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style,
+                             S(x), S(y), S(w), S(h), wnd,
+                             (HMENU) (INT_PTR) id, GetModuleHandleW(NULL), NULL);
+
+    SendMessageW(c, WM_SETFONT, (WPARAM) f, TRUE);
+    return c;
+}
+
+static void Label(const wchar_t *text, int x, int y, int w)
+{
+    Make(L"STATIC", text, 0, x, y, w, 18, 0, font_bold);
+}
+
+static void CreateControls(void)
+{
+    static const wchar_t *skills[] = {
+        L"I'm too young to die", L"Hey, not too rough", L"Hurt me plenty",
+        L"Ultra-Violence", L"Nightmare!"
+    };
+    wchar_t want_game[MAX_PATH], want_version[32], want_level16[16];
+    wchar_t args[MAX_PATH];
+    char want_level[16];
+    int i, sel = 0;
+    LVCOLUMNW col;
+
+    w_picture = Make(L"STATIC", L"", SS_OWNERDRAW, 16, 16, 480, 360,
+                     ID_PICTURE, font);
+    w_path = Make(L"STATIC", L"", SS_PATHELLIPSIS | SS_NOPREFIX, 16, 384,
+                  480, 18, ID_PATH, font_small);
+    Make(L"STATIC", L"Command line:", 0, 16, 410, 480, 18, 0, font_small);
+    w_command = Make(L"EDIT", L"", ES_MULTILINE | ES_READONLY | WS_VSCROLL
+                     | WS_BORDER, 16, 428, 480, 64, ID_COMMAND, font_small);
+
+    Label(L"Game", 512, 14, 200);
+    w_game = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
+                  512, 34, 392, 300, ID_GAME, font);
+    Label(L"Version", 512, 66, 200);
+    w_version = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL
+                     | WS_TABSTOP, 512, 86, 392, 300, ID_VERSION, font);
+    Label(L"Level", 512, 118, 200);
+    w_level = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL
+                   | WS_TABSTOP, 512, 138, 392, 400, ID_LEVEL, font);
+    Label(L"Skill", 512, 170, 200);
+    w_skill = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP,
+                   512, 190, 392, 200, ID_SKILL, font);
+    Label(L"Renderer", 512, 224, 200);
+    w_soft = Make(L"BUTTON", L"Software (Doom's own)", BS_AUTORADIOBUTTON
+                  | WS_GROUP | WS_TABSTOP, 512, 244, 190, 22, ID_SOFTWARE, font);
+    w_hard = Make(L"BUTTON", L"Hardware (OpenGL)", BS_AUTORADIOBUTTON,
+                  708, 244, 196, 22, ID_HARDWARE, font);
+    w_fast = Make(L"BUTTON", L"Fast monsters", BS_AUTOCHECKBOX | WS_GROUP
+                  | WS_TABSTOP, 512, 274, 130, 22, ID_FAST, font);
+    w_respawn = Make(L"BUTTON", L"Respawning", BS_AUTOCHECKBOX | WS_TABSTOP,
+                     646, 274, 120, 22, ID_RESPAWN, font);
+    w_nomonsters = Make(L"BUTTON", L"No monsters", BS_AUTOCHECKBOX
+                        | WS_TABSTOP, 770, 274, 134, 22, ID_NOMONSTERS, font);
+
+    Label(L"Mods (tick to load; top loads first)", 512, 304, 392);
+    w_mods = CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, L"",
+                             WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT
+                             | LVS_NOCOLUMNHEADER | LVS_SINGLESEL
+                             | LVS_SHOWSELALWAYS,
+                             S(512), S(324), S(340), S(116), wnd,
+                             (HMENU) ID_MODS, GetModuleHandleW(NULL), NULL);
+    SendMessageW(w_mods, WM_SETFONT, (WPARAM) font, TRUE);
+    ListView_SetExtendedListViewStyle(w_mods, LVS_EX_CHECKBOXES
+                                      | LVS_EX_FULLROWSELECT);
+    memset(&col, 0, sizeof(col));
+    col.mask = LVCF_WIDTH;
+    col.cx = S(310);
+    SendMessageW(w_mods, LVM_INSERTCOLUMNW, 0, (LPARAM) &col);
+    w_up = Make(L"BUTTON", L"Up", WS_TABSTOP, 858, 324, 46, 26, ID_UP, font);
+    w_down = Make(L"BUTTON", L"Down", WS_TABSTOP, 858, 354, 46, 26, ID_DOWN,
+                  font);
+    w_modsdir = Make(L"BUTTON", L"Folder", WS_TABSTOP, 858, 414, 46, 26,
+                     ID_MODSDIR, font);
+
+    Label(L"Extra arguments", 512, 448, 392);
+    w_args = Make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP,
+                  512, 468, 392, 24, ID_ARGS, font);
+
+    w_quit = Make(L"BUTTON", L"Quit", WS_TABSTOP, 700, 508, 96, 34, IDCANCEL,
+                  font);
+    w_play = Make(L"BUTTON", L"Play", BS_DEFPUSHBUTTON | WS_TABSTOP, 808, 508,
+                  96, 34, IDOK, font_bold);
+
+    // Values: the saved ones, or sensible first-run ones.
+    for (i = 0; i < 5; i++)
+    {
+        SendMessageW(w_skill, CB_ADDSTRING, 0, (LPARAM) skills[i]);
+    }
+    SendMessageW(w_skill, CB_SETCURSEL, IniInt(L"skill", 3) - 1, 0);
+    SendMessageW(IniInt(L"hardware", GameConfigHardware()) ? w_hard : w_soft,
+                 BM_SETCHECK, BST_CHECKED, 0);
+    SendMessageW(w_fast, BM_SETCHECK, IniInt(L"fast", 0), 0);
+    SendMessageW(w_respawn, BM_SETCHECK, IniInt(L"respawn", 0), 0);
+    SendMessageW(w_nomonsters, BM_SETCHECK, IniInt(L"nomonsters", 0), 0);
+    IniGet(L"args", args, MAX_PATH, L"");
+    SetWindowTextW(w_args, args);
+
+    FindGames();
+    FindMods();
+    FillMods(0);
+
+    IniGet(L"game", want_game, MAX_PATH, L"");
+    IniGet(L"version", want_version, 32, L"");
+    IniGet(L"level", want_level16, 16, L"");
+    WideCharToMultiByte(CP_UTF8, 0, want_level16, -1, want_level, 16, NULL,
+                        NULL);
+    for (i = 0; i < numgames; i++)
+    {
+        SendMessageW(w_game, CB_ADDSTRING, 0, (LPARAM) games[i].name);
+        if (!_wcsicmp(games[i].path, want_game))
+        {
+            sel = i;
+        }
+    }
+    SendMessageW(w_game, CB_SETCURSEL, numgames > 0 ? sel : -1, 0);
+    GameChanged(want_version, want_level);
+    SetFocus(numgames > 0 ? w_play : w_quit);
+}
+
+static void DrawPicture(const DRAWITEMSTRUCT *d)
+{
+    const RECT *r = &d->rcItem;
+    HBRUSH black = (HBRUSH) GetStockObject(BLACK_BRUSH);
+
+    if (!have_picture)
+    {
+        const int g = CurrentGame();
+        const wchar_t *text = g >= 0 && games[g].mission == M_ALPHAS
+            ? L"The Doom alphas and the press beta\n\nThey have their own "
+              L"launcher: press Play."
+            : L"No title picture";
+
+        FillRect(d->hDC, r, black);
+        SetTextColor(d->hDC, RGB(200, 200, 200));
+        SetBkMode(d->hDC, TRANSPARENT);
+        SelectObject(d->hDC, font);
+        {
+            RECT t = *r;
+
+            t.top += (r->bottom - r->top) / 2 - S(30);
+            DrawTextW(d->hDC, text, -1, &t, DT_CENTER | DT_WORDBREAK);
+        }
+        return;
+    }
+    {
+        BITMAPINFO bi;
+
+        memset(&bi, 0, sizeof(bi));
+        bi.bmiHeader.biSize = sizeof(bi.bmiHeader);
+        bi.bmiHeader.biWidth = 320;
+        bi.bmiHeader.biHeight = -200;
+        bi.bmiHeader.biPlanes = 1;
+        bi.bmiHeader.biBitCount = 32;
+        bi.bmiHeader.biCompression = BI_RGB;
+        SetStretchBltMode(d->hDC, COLORONCOLOR);
+        StretchDIBits(d->hDC, r->left, r->top, r->right - r->left,
+                      r->bottom - r->top, 0, 0, 320, 200, picture, &bi,
+                      DIB_RGB_COLORS, SRCCOPY);
+    }
+}
+
+static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg)
+    {
+        case WM_CREATE:
+            wnd = h;
+            CreateControls();
+            SetTimer(h, 1, 16, NULL);
+            return 0;
+
+        case WM_TIMER:
+            PollPad();
+            return 0;
+
+        case WM_DRAWITEM:
+            if (wp == ID_PICTURE)
+            {
+                DrawPicture((const DRAWITEMSTRUCT *) lp);
+                return TRUE;
+            }
+            break;
+
+        case WM_CTLCOLORSTATIC:
+            if ((HWND) lp == w_command)
+            {
+                SetBkColor((HDC) wp, GetSysColor(COLOR_WINDOW));
+                return (LRESULT) GetSysColorBrush(COLOR_WINDOW);
+            }
+            break;
+
+        case WM_NOTIFY:
+        {
+            const NMHDR *n = (const NMHDR *) lp;
+
+            if (n->idFrom == ID_MODS && n->code == LVN_ITEMCHANGED && !filling)
+            {
+                const NMLISTVIEW *lv = (const NMLISTVIEW *) lp;
+
+                if (lv->iItem >= 0 && lv->iItem < nummods
+                 && (lv->uChanged & LVIF_STATE)
+                 && ((lv->uNewState ^ lv->uOldState) & LVIS_STATEIMAGEMASK))
+                {
+                    mods[lv->iItem].on = ListView_GetCheckState(w_mods, lv->iItem);
+                    GameChanged(NULL, NULL);
+                }
+            }
+            break;
+        }
+
+        case WM_COMMAND:
+            switch (LOWORD(wp))
+            {
+                case IDOK:
+                    Play();
+                    return 0;
+                case IDCANCEL:
+                    DestroyWindow(h);
+                    return 0;
+                case ID_GAME:
+                    if (HIWORD(wp) == CBN_SELCHANGE)
+                    {
+                        GameChanged(NULL, NULL);
+                    }
+                    return 0;
+                case ID_VERSION:
+                case ID_LEVEL:
+                case ID_SKILL:
+                    if (HIWORD(wp) == CBN_SELCHANGE)
+                    {
+                        UpdateState();
+                    }
+                    return 0;
+                case ID_ARGS:
+                    if (HIWORD(wp) == EN_CHANGE)
+                    {
+                        UpdateState();
+                    }
+                    return 0;
+                case ID_SOFTWARE:
+                case ID_HARDWARE:
+                case ID_FAST:
+                case ID_RESPAWN:
+                case ID_NOMONSTERS:
+                    UpdateState();
+                    return 0;
+                case ID_UP:
+                    MoveMod(-1);
+                    return 0;
+                case ID_DOWN:
+                    MoveMod(1);
+                    return 0;
+                case ID_MODSDIR:
+                {
+                    wchar_t dir[MAX_PATH];
+
+                    _snwprintf(dir, MAX_PATH, L"%s\\mods", exedir);
+                    CreateDirectoryW(dir, NULL);
+                    ShellExecuteW(h, L"open", dir, NULL, NULL, SW_SHOWNORMAL);
+                    return 0;
+                }
+            }
+            break;
+
+        case WM_ACTIVATE:
+            if (LOWORD(wp) != WA_INACTIVE)
+            {
+                // a mod may have been added to the folder meanwhile
+                static BOOL first = TRUE;
+
+                if (!first)
+                {
+                    const int focus = ListView_GetNextItem(w_mods, -1, LVNI_FOCUSED);
+                    int before = nummods;
+
+                    SaveSettings();
+                    FindMods();
+                    if (nummods != before)
+                    {
+                        FillMods(focus);
+                        GameChanged(NULL, NULL);
+                    }
+                }
+                first = FALSE;
+            }
+            break;
+
+        case WM_DESTROY:
+            PostQuitMessage(0);
+            return 0;
+    }
+    return DefWindowProcW(h, msg, wp, lp);
+}
+
+static int GetDpi(void)
+{
+    typedef UINT (WINAPI *getdpi_t)(void);
+    getdpi_t f = (getdpi_t) (void *) GetProcAddress(
+        GetModuleHandleW(L"user32.dll"), "GetDpiForSystem");
+    HDC dc;
+    int d;
+
+    if (f != NULL)
+    {
+        return (int) f();
+    }
+    dc = GetDC(NULL);
+    d = GetDeviceCaps(dc, LOGPIXELSY);
+    ReleaseDC(NULL, dc);
+    return d;
+}
+
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show)
+{
+    INITCOMMONCONTROLSEX icc;
+    WNDCLASSEXW wc;
+    MSG m;
+    RECT r;
+    wchar_t *slash;
+    HWND h;
+
+    (void) prev;
+    (void) cmdline;
+
+    GetModuleFileNameW(NULL, exedir, MAX_PATH);
+    slash = wcsrchr(exedir, L'\\');
+    if (slash != NULL)
+    {
+        *slash = 0;
+    }
+    _snwprintf(inipath, MAX_PATH, L"%s\\%s", exedir, INI_NAME);
+
+    icc.dwSize = sizeof(icc);
+    icc.dwICC = ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES;
+    InitCommonControlsEx(&icc);
+    InitXInput();
+
+    dpi = GetDpi();
+    font = CreateFontW(-MulDiv(10, dpi, 72), 0, 0, 0, FW_NORMAL, 0, 0, 0,
+                       DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                       L"Segoe UI");
+    font_bold = CreateFontW(-MulDiv(10, dpi, 72), 0, 0, 0, FW_SEMIBOLD, 0, 0,
+                            0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                            L"Segoe UI");
+    font_small = CreateFontW(-MulDiv(8, dpi, 72), 0, 0, 0, FW_NORMAL, 0, 0, 0,
+                             DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                             L"Segoe UI");
+
+    memset(&wc, 0, sizeof(wc));
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = inst;
+    wc.hCursor = LoadCursorW(NULL, (LPCWSTR) IDC_ARROW);
+    wc.hbrBackground = (HBRUSH) (COLOR_BTNFACE + 1);
+    wc.lpszClassName = L"DanielDoomLauncher";
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    wc.hIconSm = wc.hIcon;
+    RegisterClassExW(&wc);
+
+    r.left = 0;
+    r.top = 0;
+    r.right = S(920);
+    r.bottom = S(558);
+    AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU
+                     | WS_MINIMIZEBOX, FALSE);
+    h = CreateWindowExW(0, wc.lpszClassName, L"Daniel DOOM Launcher",
+                        WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU
+                        | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT,
+                        r.right - r.left, r.bottom - r.top, NULL, NULL, inst,
+                        NULL);
+    ShowWindow(h, show);
+    UpdateWindow(h);
+
+    while (GetMessageW(&m, NULL, 0, 0) > 0)
+    {
+        if (!IsDialogMessageW(h, &m))
+        {
+            TranslateMessage(&m);
+            DispatchMessageW(&m);
+        }
+    }
+    return 0;
+}

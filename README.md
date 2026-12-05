@@ -53,7 +53,9 @@ Up/Down recall earlier lines, PgUp/PgDn scroll. `HELP` lists everything:
 | `pos`, `tp X Y [ANGLE]`, `fps` | where you are; go somewhere; FPS counter |
 | `pad` | the gamepad as SDL sees it, and whether DualSense trigger effects get through |
 | `fov [DEGREES]` | field of view, 60 to 130 (Doom's own is 90); also in Crispness, page 1 |
-| (menu) launcher at start-up, or Options > Change Game | pick game, version, renderer (software / hardware) and mods; the game starts again with them. Hardware also has Textures (trilinear / bilinear / sharp mipmapped / sharp) and Light (smooth / banded), which change at once |
+| `daniel-doom-launcher.exe` (Windows; also opened by starting the game with no arguments, and by Options > Change Game) | pick game, version, level, skill, renderer, monster options and mods (with load order); keyboard, mouse or Xbox controller |
+| Options > Crispness, page 6 | hardware look, each part on its own: colors (true / palette), texture filter, anisotropic filter, light falloff, look up/down (true 3D / sheared), sky (dome / tiled), sprites in floors |
+| `-listiwads file` / `-nolauncher` | write the IWADs found (for the launcher) / start without the launcher |
 | `-glstats` / `-noglcull` | hardware renderer: print what is drawn each 2 s / turn visibility culling off (to compare) |
 | `set NAME VALUE`, `cvarlist [part]`, or just `NAME [VALUE]` | any config setting |
 

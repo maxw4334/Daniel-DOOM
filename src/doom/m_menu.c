@@ -543,8 +543,6 @@ enum
     launch_version,
     launch_renderer,
     launch_renderer_now,
-    launch_textures,
-    launch_lighting,
     launch_sep_mods,
     launch_mod0,
     launch_mod_last = launch_mod0 + LAUNCH_MAX_MODS - 1,
@@ -560,8 +558,6 @@ static void M_LaunchMod(int choice);
 static void M_LaunchStart(int choice);
 static void M_LaunchRenderer(int choice);
 static void M_LaunchStartup(int choice);
-static void M_LaunchTextures(int choice);
-static void M_LaunchLighting(int choice);
 
 static menuitem_t LaunchMenu[launch_end];
 
@@ -709,11 +705,6 @@ enum
     crispness_demousetimer,
     crispness_sep_demos_,
 
-    crispness_sep_hardware,
-    crispness_renderer,
-    crispness_renderscale,
-    crispness_sep_hardware_,
-
     crispness4_next,
     crispness4_prev,
     crispness4_end
@@ -735,10 +726,6 @@ static menuitem_t Crispness4Menu[]=
     {3,"",	M_CrispyToggleDemoTimerDir,'a'},
     {3,"",	M_CrispyToggleDemoBar,'w'},
     {3,"",	M_CrispyToggleDemoUseTimer,'u'},
-    {-1,"",0,'\0'},
-    {-1,"",0,'\0'},
-    {3,"",	M_CrispyToggleRenderer,'r'},
-    {3,"",	M_CrispyToggleRenderScale,'s'},
     {-1,"",0,'\0'},
     {1,"",	M_CrispnessNext,'n'},
     {1,"",	M_CrispnessPrev,'p'},
@@ -811,6 +798,60 @@ static menu_t  Crispness5Def =
     1
 };
 
+// [Daniel DOOM] Renderer page: every hardware feature on its own
+enum
+{
+    crispness_sep_renderer,
+    crispness_renderer,
+    crispness_renderscale,
+    crispness_sep_renderer_,
+
+    crispness_sep_look,
+    crispness_glcolor,
+    crispness_glfilter,
+    crispness_glaniso,
+    crispness_gllight,
+    crispness_glpitch,
+    crispness_glsky,
+    crispness_gllift,
+    crispness_sep_look_,
+
+    crispness6_next,
+    crispness6_prev,
+    crispness6_end
+} crispness6_e;
+
+static menuitem_t Crispness6Menu[]=
+{
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleRenderer,'r'},
+    {3,"",	M_CrispyToggleRenderScale,'s'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleGLColor,'c'},
+    {3,"",	M_CrispyToggleGLFilter,'t'},
+    {3,"",	M_CrispyToggleGLAniso,'a'},
+    {3,"",	M_CrispyToggleGLLight,'l'},
+    {3,"",	M_CrispyToggleGLPitch,'u'},
+    {3,"",	M_CrispyToggleGLSky,'k'},
+    {3,"",	M_CrispyToggleGLSpriteLift,'f'},
+    {-1,"",0,'\0'},
+    {1,"",	M_CrispnessNext,'n'},
+    {1,"",	M_CrispnessPrev,'p'},
+};
+
+static void M_DrawCrispness6(void);
+
+static menu_t  Crispness6Def =
+{
+    crispness6_end,
+    &OptionsDef,
+    Crispness6Menu,
+    M_DrawCrispness6,
+    48,18,
+    1
+};
+
 static menu_t *CrispnessMenus[] =
 {
 	&Crispness1Def,
@@ -818,6 +859,7 @@ static menu_t *CrispnessMenus[] =
 	&Crispness3Def,
 	&Crispness4Def,
 	&Crispness5Def,
+	&Crispness6Def,
 };
 
 static int crispness_cur;
@@ -1875,7 +1917,7 @@ static void M_DrawCrispness5(void)
 
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 5/5");
+    M_DrawCrispnessHeader("Crispness 5/6");
 
     M_DrawCrispnessSeparator(crispness_sep_music, "Music");
     M_DrawCrispnessTextItem(crispness_musicdevice, "Music Device", M_MusicDeviceName(), true);
@@ -1906,7 +1948,7 @@ static void M_DrawCrispness1(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 1/5");
+    M_DrawCrispnessHeader("Crispness 1/6");
 
     M_DrawCrispnessSeparator(crispness_sep_rendering, "Rendering");
     M_DrawCrispnessMultiItem(crispness_hires, "Resolution", multiitem_resolution, M_ResolutionIndex(), true);
@@ -1956,7 +1998,7 @@ static void M_DrawCrispness2(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 2/5");
+    M_DrawCrispnessHeader("Crispness 2/6");
 
     M_DrawCrispnessSeparator(crispness_sep_audible, "Audible");
     M_DrawCrispnessItem(crispness_soundfull, "Play sounds in full length", crispy->soundfull, true);
@@ -1985,7 +2027,7 @@ static void M_DrawCrispness3(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 3/5");
+    M_DrawCrispnessHeader("Crispness 3/6");
 
     M_DrawCrispnessSeparator(crispness_sep_tactical, "Tactical");
 
@@ -2011,11 +2053,50 @@ static void M_DrawCrispness3(void)
     dp_translation = NULL;
 }
 
+// [Daniel DOOM]
+static void M_DrawCrispness6(void)
+{
+    const boolean hw = I_GL_Active();
+    const boolean tc = hw && gl_true_color;
+
+    M_DrawCrispnessBackground();
+
+    M_DrawCrispnessHeader("Crispness 6/6");
+
+    M_DrawCrispnessSeparator(crispness_sep_renderer, "Renderer");
+    M_DrawCrispnessMultiItem(crispness_renderer,
+        vid_hardware != hw ? "Renderer (after restart)" : "Renderer",
+        multiitem_renderer, vid_hardware, true);
+    M_DrawCrispnessMultiItem(crispness_renderscale, "3D Resolution",
+        multiitem_renderscale, M_RenderScaleIndex(), hw);
+
+    M_DrawCrispnessSeparator(crispness_sep_look, "Hardware Look");
+    M_DrawCrispnessMultiItem(crispness_glcolor, "Colors",
+        multiitem_glcolor, gl_true_color, hw);
+    M_DrawCrispnessMultiItem(crispness_glfilter, "Texture Filter",
+        multiitem_glfilter, BETWEEN(0, 3, gl_texture_filter), tc);
+    M_DrawCrispnessMultiItem(crispness_glaniso, "Anisotropic Filter",
+        multiitem_glaniso, M_GLAnisoIndex(), tc && gl_texture_filter > 0);
+    M_DrawCrispnessMultiItem(crispness_gllight, "Light Falloff",
+        multiitem_gllight, gl_smooth_light, tc);
+    M_DrawCrispnessMultiItem(crispness_glpitch, "Look Up/Down",
+        multiitem_glpitch, gl_true_pitch, hw);
+    M_DrawCrispnessMultiItem(crispness_glsky, "Sky",
+        multiitem_glsky, gl_sky_dome, hw);
+    M_DrawCrispnessMultiItem(crispness_gllift, "Sprites in Floors",
+        multiitem_gllift, gl_sprite_lift, hw);
+
+    M_DrawCrispnessGoto(crispness6_next, "Next Page >");
+    M_DrawCrispnessGoto(crispness6_prev, "< Prev Page");
+
+    dp_translation = NULL;
+}
+
 static void M_DrawCrispness4(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 4/5");
+    M_DrawCrispnessHeader("Crispness 4/6");
 
     M_DrawCrispnessSeparator(crispness_sep_physical, "Physical");
 
@@ -2032,14 +2113,6 @@ static void M_DrawCrispness4(void)
     M_DrawCrispnessMultiItem(crispness_demotimerdir, "Playback Timer Direction", multiitem_demotimerdir, crispy->demotimerdir + 1, crispy->demotimer & DEMOTIMER_PLAYBACK);
     M_DrawCrispnessItem(crispness_demobar, "Show Demo Progress Bar", crispy->demobar, true);
     M_DrawCrispnessItem(crispness_demousetimer, "\"Use\" Button Timer", crispy->btusetimer, true);
-
-    // [Daniel DOOM]
-    M_DrawCrispnessSeparator(crispness_sep_hardware, "Hardware Renderer");
-    M_DrawCrispnessMultiItem(crispness_renderer,
-        vid_hardware != I_GL_Active() ? "Renderer (after restart)" : "Renderer",
-        multiitem_renderer, vid_hardware, true);
-    M_DrawCrispnessMultiItem(crispness_renderscale, "3D Resolution",
-        multiitem_renderscale, M_RenderScaleIndex(), I_GL_Active());
 
     M_DrawCrispnessGoto(crispness4_next, "Next Page >");
     M_DrawCrispnessGoto(crispness4_prev, "< Prev Page");
@@ -2072,9 +2145,26 @@ static void M_Mouse(int choice)
 
 // [Daniel DOOM] Change Game
 
+static void M_ToLauncherResponse(int key)
+{
+    if (key != key_menu_confirm && key != key_menu_forward)
+    {
+        return;
+    }
+    D_OpenExternalLauncher();
+}
+
 static void M_ChangeGame(int choice)
 {
     int i;
+
+    // [Daniel DOOM] the launcher program, if it is there
+    if (D_HasExternalLauncher())
+    {
+        M_StartMessage("Quit to the launcher?\n\n" PRESSYN,
+                       M_ToLauncherResponse, true);
+        return;
+    }
 
     if (!D_CanRelaunch())
     {
@@ -2092,8 +2182,7 @@ static void M_ChangeGame(int choice)
     LaunchMenu[launch_version] = (menuitem_t) {3, "", M_LaunchVersion, 'v'};
     LaunchMenu[launch_renderer] = (menuitem_t) {3, "", M_LaunchRenderer, 'r'};
     LaunchMenu[launch_startup] = (menuitem_t) {3, "", M_LaunchStartup, 'l'};
-    LaunchMenu[launch_textures] = (menuitem_t) {3, "", M_LaunchTextures, 't'};
-    LaunchMenu[launch_lighting] = (menuitem_t) {3, "", M_LaunchLighting, 'i'};
+
     for (i = 0; i < D_LauncherNumMods() && i < LAUNCH_MAX_MODS; i++)
     {
         LaunchMenu[launch_mod0 + i] = (menuitem_t) {3, "", M_LaunchMod, 'm'};
@@ -2136,21 +2225,6 @@ static void M_LaunchStartup(int choice)
     launcher_at_startup = !launcher_at_startup;
 }
 
-// [Daniel DOOM] hardware renderer look; takes effect at once
-static const char *const texture_filters[] = {
-    "Sharp", "Sharp, mipmapped", "Bilinear", "Trilinear"
-};
-
-static void M_LaunchTextures(int choice)
-{
-    gl_texture_filter = (gl_texture_filter + (choice ? 1 : 3)) % 4;
-}
-
-static void M_LaunchLighting(int choice)
-{
-    gl_smooth_light = !gl_smooth_light;
-}
-
 // [Daniel DOOM] the launcher, at start-up
 void M_OpenLauncher(void)
 {
@@ -2190,17 +2264,6 @@ static void M_DrawChangeGame(void)
         M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_renderer_now,
                     crispy_menu_text);
     }
-
-    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
-               "%sTextures: %s%s", crstr[CR_NONE], crstr[CR_GREEN],
-               texture_filters[BETWEEN(0, 3, gl_texture_filter)]);
-    M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_textures,
-                crispy_menu_text);
-    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
-               "%sLight: %s%s", crstr[CR_NONE], crstr[CR_GREEN],
-               gl_smooth_light ? "Smooth" : "Banded, like software");
-    M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_lighting,
-                crispy_menu_text);
 
     M_DrawCrispnessSeparator(launch_sep_mods, "Mods (the mods folder)");
     if (D_LauncherNumMods() == 0)

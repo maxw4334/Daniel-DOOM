@@ -148,7 +148,7 @@ typedef struct
     GLint viewpos, viewz, fwd, right, proj, pitch, zparams;
     GLint tex, colormap, palette, fixedrow, lightparams, alpha, shadow;
     GLint full, viewport, sky;
-    GLint gamma, tintmul, tintadd, banded, skytop, skybot, basepal;
+    GLint gamma, tintmul, tintadd, banded, skytop, skybot, basepal, skydome;
 } uniforms_t;
 
 static uniforms_t wu, su, wru, sru;
@@ -189,7 +189,7 @@ static const char world_vs[] =
     // level distance f, as software does.
     "    float vf = f * u_pitch.x + up * u_pitch.y;\n"
     "    float vu = up * u_pitch.x - f * u_pitch.y;\n"
-    "    gl_Position = vec4(u_proj.x * r, u_proj.y * vu,\n"
+    "    gl_Position = vec4(u_proj.x * r, u_proj.y * vu + u_proj.z * vf,\n"
     "                       u_zparams.x * vf + u_zparams.y, vf);\n"
     "    v_uv = a_uv;\n"
     "    v_light = a_light;\n"
@@ -355,11 +355,12 @@ static const char world_rgb_fs[] =
     "uniform vec3 u_skytop;\n" \
     "uniform vec3 u_skybot;\n" \
     "uniform int u_fixedrow;\n" \
+    "uniform int u_skydome;\n" \
     FINISH_GLSL \
     "void SkyRay(out float a, out float v, out float h, out float mid) {\n" \
     "    vec2 ndc = (gl_FragCoord.xy - u_viewport.xy) / u_viewport.zw" \
     " * 2.0 - 1.0;\n" \
-    "    float vu = ndc.y / u_proj.y;\n" \
+    "    float vu = (ndc.y - u_proj.z) / u_proj.y;\n" \
     "    float side = ndc.x / u_proj.x;\n" \
     "    float f = u_pitch.x - vu * u_pitch.y;\n" \
     "    float up = u_pitch.y + vu * u_pitch.x;\n" \
@@ -367,12 +368,18 @@ static const char world_rgb_fs[] =
     "    float el = atan(up, length(vec2(f, side)));\n" \
     "    h = float(textureSize(u_tex, 0).y);\n" \
     "    mid = mod(u_sky.y, h);\n" \
-    "    float k = max(u_proj.y * u_sky.z, mid / 1.13);\n" \
+    "    float k = u_skydome != 0 ? max(u_proj.y * u_sky.z, mid / 1.13)" \
+    " : u_proj.y * u_sky.z;\n" \
     "    v = mid - k * el;\n" \
     "}\n" \
     /* the top rows blend into a cap of the top row's average colour, the \
        bottom rows into the bottom row's: no row is ever smeared */ \
     "vec3 Edges(vec3 c, float v, float h, float mid) {\n" \
+    "    if (u_skydome == 0) {\n" \
+    "        if (u_fixedrow == 32) c = vec3(1.0 - dot(c," \
+    " vec3(0.299, 0.587, 0.114)));\n" \
+    "        return c;\n" \
+    "    }\n" \
     "    c = mix(u_skytop, c, smoothstep(0.0, max(mid * 0.4, 1.0), v));\n" \
     "    c = mix(u_skybot, c, smoothstep(0.0, max((h - mid) * 0.6, 1.0)," \
     " h - v));\n" \
@@ -391,6 +398,7 @@ static const char sky_fs[] =
     "void main() {\n"
     "    float a, v, h, mid;\n"
     "    SkyRay(a, v, h, mid);\n"
+    "    if (u_skydome == 0) v = mod(v, h);\n"
     "    ivec2 size = textureSize(u_tex, 0);\n"
     "    int col = int(floor(fract(a) * 1024.0)) % size.x;\n"
     "    int index = int(texelFetch(u_tex, ivec2(col, int(clamp(floor(v),"
@@ -401,7 +409,7 @@ static const char sky_fs[] =
     "    vec3 c = texelFetch(u_palette, ivec2(pal, 0), 0).rgb;\n"
     "    float top = smoothstep(0.0, max(mid * 0.4, 1.0), v);\n"
     "    float bot = smoothstep(0.0, max((h - mid) * 0.6, 1.0), h - v);\n"
-    "    if (top < 1.0 || bot < 1.0) {\n"
+    "    if (u_skydome != 0 && (top < 1.0 || bot < 1.0)) {\n"
     "        c = mix(Finish(Edges(vec3(0.0), -1.0, h, mid)), c, top);\n"
     "        c = mix(Finish(Edges(vec3(0.0), h + 1.0, h, mid)), c, bot);\n"
     "    }\n"
@@ -416,7 +424,8 @@ static const char sky_rgb_fs[] =
     "    float a, v, h, mid;\n"
     "    SkyRay(a, v, h, mid);\n"
     "    float w = float(textureSize(u_tex, 0).x);\n"
-    "    vec2 uv = vec2(a * 1024.0 / w, clamp(v, 0.5, h - 0.5) / h);\n"
+    "    float vw = u_skydome != 0 ? clamp(v, 0.5, h - 0.5) : mod(v, h);\n"
+    "    vec2 uv = vec2(a * 1024.0 / w, vw / h);\n"
     // derivatives that ignore the wrap of the angle behind the view
     "    float dax = dFdx(a), day = dFdy(a);\n"
     "    dax -= floor(dax + 0.5);\n"
@@ -453,6 +462,7 @@ static void GetUniforms(GLuint prog, uniforms_t *u)
     u->skytop = qglGetUniformLocation(prog, "u_skytop");
     u->skybot = qglGetUniformLocation(prog, "u_skybot");
     u->basepal = qglGetUniformLocation(prog, "u_basepal");
+    u->skydome = qglGetUniformLocation(prog, "u_skydome");
 }
 
 static boolean InitGL(void)
@@ -596,7 +606,7 @@ static int tex_mode = -1;
 
 static boolean TrueColor(void)
 {
-    return gl_texture_filter > 0 || gl_smooth_light;
+    return gl_true_color != 0;
 }
 
 static int TexMode(void)
@@ -1530,7 +1540,8 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
     // ones that would sink into it (corpses, some items) so the floor
     // does not hide their feet.
     floorz = sec->interpfloorheight / 65536.0f;
-    if (bottom < floorz && top > floorz && !(thing->flags & MF_MISSILE))
+    if (gl_sprite_lift && bottom < floorz && top > floorz
+     && !(thing->flags & MF_MISSILE))
     {
         top += floorz - bottom;
         bottom = floorz;
@@ -1858,7 +1869,7 @@ static void SetCommonUniforms(const uniforms_t *u, const int *vp)
     const float fovk = 1.0f / tanf(R_FieldOfView() * 3.14159265f / 360.0f);
     const float f_x = fovk * scaledviewwidth_nonwide / scaledviewwidth;
     const float f_y = fovk * scaledviewwidth_nonwide / viewheight;
-    const float shear = 0.0f;
+    const float shear = (float) r_gl_shear;
     const float pitch = (float) r_gl_pitch;
 
     qglUniform2f(u->viewpos, view_x, view_y);
@@ -2125,6 +2136,7 @@ void R_GL_RenderView(player_t *player)
         SetCommonUniforms(suni, vp);
         SetFinishUniforms(suni);
         qglUniform1i(suni->fixedrow, fixedrow);
+        qglUniform1i(suni->skydome, gl_sky_dome != 0);
         qglUniform4f(suni->sky, (float) (viewangle / 4294967296.0),
                      mid, iscale * viewheight / 2.0f, 0.0f);
         qglUniform3f(suni->skytop, sky->top[0], sky->top[1], sky->top[2]);

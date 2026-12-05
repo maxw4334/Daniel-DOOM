@@ -2366,6 +2366,10 @@ void I_BindVideoVariables(void)
     M_BindIntVariable("gl_texture_filter",         &gl_texture_filter);
     M_BindIntVariable("gl_anisotropy",             &gl_anisotropy);
     M_BindIntVariable("gl_smooth_light",           &gl_smooth_light);
+    M_BindIntVariable("gl_true_color",             &gl_true_color);
+    M_BindIntVariable("gl_true_pitch",             &gl_true_pitch);
+    M_BindIntVariable("gl_sky_dome",               &gl_sky_dome);
+    M_BindIntVariable("gl_sprite_lift",            &gl_sprite_lift);
     M_BindIntVariable("max_scaling_buffer_pixels", &max_scaling_buffer_pixels);
     M_BindIntVariable("window_width",              &window_width);
     M_BindIntVariable("window_height",             &window_height);
