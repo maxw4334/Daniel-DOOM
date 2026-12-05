@@ -48,6 +48,14 @@ target_include_directories("${PROGRAM_PREFIX}doom-alpha05" PRIVATE "${CMAKE_CURR
 # definitions shared between files, integer overflow and type punning.
 target_compile_options("${PROGRAM_PREFIX}doom-alpha05" PRIVATE
     -fcommon -fno-strict-aliasing -fwrapv -w)
+# GCC 14+ turns implicit declarations and the like into errors and GCC 15
+# defaults to C23; keep this 1993 code on the C it was written in.
+set_target_properties("${PROGRAM_PREFIX}doom-alpha05" PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
+include(CheckCCompilerFlag)
+check_c_compiler_flag(-fpermissive ALPHA05_HAVE_FPERMISSIVE)
+if(ALPHA05_HAVE_FPERMISSIVE)
+    target_compile_options("${PROGRAM_PREFIX}doom-alpha05" PRIVATE -fpermissive)
+endif()
 find_package(OpenGL REQUIRED)
 target_link_libraries("${PROGRAM_PREFIX}doom-alpha05" SDL2::SDL2main SDL2::SDL2 OpenGL::GL m)
 # Daniel DOOM: R_DrawSector keeps per-column clip tables on the stack for

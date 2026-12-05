@@ -21,6 +21,8 @@
 #include "g_game.h"
 #include "m_menu.h"
 
+void D_PolygonRow();  /* hmap_c.c */
+
 int dm_count;
 
 char** my_argv;
