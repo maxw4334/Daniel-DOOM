@@ -1,0 +1,48 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux (GCC)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libsdl2-dev libsdl2-mixer-dev \
+            libsdl2-net-dev libfluidsynth-dev libpng-dev libsamplerate0-dev libgl-dev
+      - name: Configure
+        run: cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --target daniel-doom daniel-doom-alpha05
+
+  windows:
+    name: Windows (mingw-w64 cross build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake mingw-w64 libsdl2-dev libsdl2-mixer-dev \
+            python3-pip python3-zstandard curl
+      - name: Build
+        run: ./build-windows.sh
+      - name: Collect
+        run: |
+          mkdir -p out/daniel-doom
+          find build-win -name '*.exe' -exec cp {} out/daniel-doom/ \;
+          cp build-win/src/*.dll build-win/src/doom12.* COPYING.md out/daniel-doom/
+          cp -r build-win/src/soundfonts out/daniel-doom/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: daniel-doom-win64
+          path: out/daniel-doom
