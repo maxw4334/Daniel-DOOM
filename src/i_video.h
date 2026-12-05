@@ -98,6 +98,12 @@ void I_BeginRead (void);
 
 void I_SetWindowTitle(const char *title);
 
+// [Daniel DOOM] the renderer in use, as the title bar shows it
+void I_SetRendererLabel(const char *label);
+const char *I_RendererLabel(void);
+boolean I_WantedHardware(void);   // asked for, by setting or -hardware
+extern int vid_hardware;
+
 void I_CheckIsScreensaver(void);
 void I_SetGrabMouseCallback(grabmouse_callback_t func);
 

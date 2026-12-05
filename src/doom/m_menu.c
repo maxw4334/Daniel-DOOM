@@ -541,11 +541,13 @@ enum
     launch_sep_game,
     launch_game,
     launch_version,
-    launch_sep_game_,
+    launch_renderer,
+    launch_renderer_now,
     launch_sep_mods,
     launch_mod0,
     launch_mod_last = launch_mod0 + LAUNCH_MAX_MODS - 1,
     launch_sep_mods_,
+    launch_startup,
     launch_start,
     launch_end
 } launch_e;
@@ -554,6 +556,8 @@ static void M_LaunchGame(int choice);
 static void M_LaunchVersion(int choice);
 static void M_LaunchMod(int choice);
 static void M_LaunchStart(int choice);
+static void M_LaunchRenderer(int choice);
+static void M_LaunchStartup(int choice);
 
 static menuitem_t LaunchMenu[launch_end];
 
@@ -2082,6 +2086,8 @@ static void M_ChangeGame(int choice)
     }
     LaunchMenu[launch_game] = (menuitem_t) {3, "", M_LaunchGame, 'g'};
     LaunchMenu[launch_version] = (menuitem_t) {3, "", M_LaunchVersion, 'v'};
+    LaunchMenu[launch_renderer] = (menuitem_t) {3, "", M_LaunchRenderer, 'r'};
+    LaunchMenu[launch_startup] = (menuitem_t) {3, "", M_LaunchStartup, 'l'};
     for (i = 0; i < D_LauncherNumMods() && i < LAUNCH_MAX_MODS; i++)
     {
         LaunchMenu[launch_mod0 + i] = (menuitem_t) {3, "", M_LaunchMod, 'm'};
@@ -2108,10 +2114,27 @@ static void M_LaunchMod(int choice)
 
 static void M_LaunchStart(int choice)
 {
-    if (D_LauncherNumGames() > 0)
+    if (D_LauncherNumGames() > 0 && !D_LauncherStart())
     {
-        D_LauncherStart();
+        M_ClearMenus();   // the game already running is the one chosen
     }
+}
+
+static void M_LaunchRenderer(int choice)
+{
+    D_LauncherToggleHardware();
+}
+
+static void M_LaunchStartup(int choice)
+{
+    launcher_at_startup = !launcher_at_startup;
+}
+
+// [Daniel DOOM] the launcher, at start-up
+void M_OpenLauncher(void)
+{
+    M_StartControlPanel();
+    M_ChangeGame(0);
 }
 
 static void M_DrawChangeGame(void)
@@ -2119,7 +2142,7 @@ static void M_DrawChangeGame(void)
     int i;
 
     M_DrawCrispnessBackground();
-    M_DrawCrispnessHeader("Change Game");
+    M_DrawCrispnessHeader("Daniel DOOM Launcher");
 
     M_DrawCrispnessSeparator(launch_sep_game, "Game");
     M_snprintf(crispy_menu_text, sizeof(crispy_menu_text), "%sGame: %s%s",
@@ -2131,6 +2154,21 @@ static void M_DrawChangeGame(void)
                crstr[CR_NONE], crstr[CR_GREEN], D_LauncherVersionName());
     M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_version,
                 crispy_menu_text);
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text), "%sRenderer: %s%s",
+               crstr[CR_NONE], crstr[CR_GREEN],
+               D_LauncherHardware() ? "Hardware (OpenGL)" : "Software");
+    M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_renderer,
+                crispy_menu_text);
+    {
+        // what runs now, cut to fit the screen
+        char now[34];
+
+        M_StringCopy(now, I_RendererLabel(), sizeof(now));
+        M_snprintf(crispy_menu_text, sizeof(crispy_menu_text), "%sNow: %s",
+                   crstr[CR_DARK], now);
+        M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_renderer_now,
+                    crispy_menu_text);
+    }
 
     M_DrawCrispnessSeparator(launch_sep_mods, "Mods (the mods folder)");
     if (D_LauncherNumMods() == 0)
@@ -2151,6 +2189,13 @@ static void M_DrawChangeGame(void)
                     LaunchDef.y + CRISPY_LINEHEIGHT * (launch_mod0 + i),
                     crispy_menu_text);
     }
+
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%sShow this at start-up: %s%s", crstr[CR_NONE],
+               launcher_at_startup ? crstr[CR_GREEN] : crstr[CR_DARK],
+               launcher_at_startup ? "On" : "Off");
+    M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_startup,
+                crispy_menu_text);
 
     M_snprintf(crispy_menu_text, sizeof(crispy_menu_text), "%sStart >",
                crstr[CR_NONE]);

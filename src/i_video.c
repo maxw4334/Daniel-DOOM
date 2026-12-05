@@ -68,6 +68,9 @@ static SDL_Renderer *renderer;
 
 static const char *window_title = "";
 
+// [Daniel DOOM] which renderer runs, shown in the title bar
+static char renderer_label[256] = "Software";
+
 // These are (1) the 320x200x8 paletted buffer that we draw to (i.e. the one
 // that holds I_VideoBuffer), (2) the 320x200x32 RGBA intermediate buffer that
 // we blit the former buffer to, (3) the intermediate 320x200 texture that we
@@ -1284,9 +1287,31 @@ void I_InitWindowTitle(void)
 
     // [Daniel DOOM] the build time, so it is plain which exe is running
     buf = M_StringJoin(window_title, " - ", PACKAGE_STRING,
-                       " (build " __DATE__ " " __TIME__ " UTC)", NULL);
+                       " (build " __DATE__ " " __TIME__ " UTC) - ",
+                       renderer_label, NULL);
     SDL_SetWindowTitle(screen, buf);
     free(buf);
+}
+
+// [Daniel DOOM]
+void I_SetRendererLabel(const char *label)
+{
+    M_StringCopy(renderer_label, label, sizeof(renderer_label));
+    printf("Renderer: %s\n", renderer_label);
+    if (screen != NULL)
+    {
+        I_InitWindowTitle();
+    }
+}
+
+const char *I_RendererLabel(void)
+{
+    return renderer_label;
+}
+
+boolean I_WantedHardware(void)
+{
+    return WantHardware() || gl_unavailable;
 }
 
 void I_RegisterWindowIcon(const unsigned int *icon, int width, int height)
@@ -1685,9 +1710,22 @@ static void SetVideoMode(void)
             I_GL_SetRenderScale(gl_render_scale);
             if (!I_GL_Init(screen, crispy->vsync && !singletics))
             {
+                char label[256];
+
                 printf("I_InitGraphics: hardware renderer unavailable, "
                        "using software\n");
                 gl_unavailable = true;
+                M_snprintf(label, sizeof(label),
+                           "Software (hardware failed: %s)", I_GL_FailReason());
+                I_SetRendererLabel(label);
+            }
+            else
+            {
+                char label[256];
+
+                M_snprintf(label, sizeof(label), "Hardware (%s)",
+                           I_GL_RendererName());
+                I_SetRendererLabel(label);
             }
         }
     }

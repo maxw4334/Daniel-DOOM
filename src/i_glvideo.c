@@ -20,6 +20,7 @@
 #include <string.h>
 
 #include "i_glvideo.h"
+#include "m_misc.h"
 
 #define X(ret, name, args) i_gl_##name##_t qgl##name;
 I_GL_FUNCS
@@ -167,6 +168,25 @@ static GLuint NewTexture(void)
     return t;
 }
 
+// [Daniel DOOM] what the driver calls itself, and why OpenGL failed
+static char gl_renderer_name[128];
+static char gl_fail_reason[160];
+
+const char *I_GL_RendererName(void)
+{
+    return gl_renderer_name;
+}
+
+const char *I_GL_FailReason(void)
+{
+    return gl_fail_reason;
+}
+
+void I_GL_SetFailReason(const char *reason)
+{
+    M_StringCopy(gl_fail_reason, reason, sizeof(gl_fail_reason));
+}
+
 boolean I_GL_Init(SDL_Window *window, boolean vsync)
 {
     gl_window = window;
@@ -175,10 +195,13 @@ boolean I_GL_Init(SDL_Window *window, boolean vsync)
     if (gl_context == NULL)
     {
         printf("I_GL: no OpenGL 3.3 context: %s\n", SDL_GetError());
+        M_snprintf(gl_fail_reason, sizeof(gl_fail_reason),
+                   "no OpenGL 3.3: %s", SDL_GetError());
         return false;
     }
     if (!LoadFunctions())
     {
+        I_GL_SetFailReason("the driver lacks OpenGL 3.3 functions");
         SDL_GL_DeleteContext(gl_context);
         gl_context = NULL;
         return false;
@@ -186,10 +209,13 @@ boolean I_GL_Init(SDL_Window *window, boolean vsync)
 
     printf("I_GL: %s, OpenGL %s\n", qglGetString(GL_RENDERER),
            qglGetString(GL_VERSION));
+    M_StringCopy(gl_renderer_name, (const char *) qglGetString(GL_RENDERER),
+                 sizeof(gl_renderer_name));
 
     overlay_program = I_GL_Program(overlay_vs, overlay_fs, NULL, 0);
     if (overlay_program == 0)
     {
+        I_GL_SetFailReason("a shader did not compile (see the log)");
         SDL_GL_DeleteContext(gl_context);
         gl_context = NULL;
         return false;

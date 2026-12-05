@@ -2896,7 +2896,12 @@ void D_DoomMain (void)
 	if (autostart || netgame)
 	    G_InitNew (startskill, startepisode, startmap);
 	else
+	{
 	    D_StartTitle ();                // start up intro loop
+	    // [Daniel DOOM] the launcher, when started with no arguments
+	    if (D_LauncherAtStartup())
+	        M_OpenLauncher();
+	}
     }
 
     D_DoomLoop ();  // never returns

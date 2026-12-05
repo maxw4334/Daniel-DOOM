@@ -199,6 +199,12 @@ int I_GL_WindowFlags(void);
 // back to software output) if OpenGL 3.3 is not available.
 boolean I_GL_Init(SDL_Window *window, boolean vsync);
 boolean I_GL_Active(void);
+
+// [Daniel DOOM] the driver's name for the GPU; why OpenGL could not be
+// used ("" when it could).
+const char *I_GL_RendererName(void);
+const char *I_GL_FailReason(void);
+void I_GL_SetFailReason(const char *reason);
 void I_GL_SetVsync(boolean vsync);
 
 // Draw the 8-bit buffer (w x h, shown at w x display_h) over the frame,

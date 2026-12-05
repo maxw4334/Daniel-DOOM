@@ -28,6 +28,7 @@
 extern char *launcher_game;     // IWAD path, "" for the usual search
 extern char *launcher_version;  // -gameversion name, "" for automatic
 extern char *launcher_mods;     // mod file names, separated by '|'
+extern int launcher_at_startup; // show the launcher when started plainly
 
 void D_BindLauncherVariables(void);
 
@@ -37,6 +38,9 @@ void D_ApplyLauncherChoice(void);
 
 // True where the game can start itself again (desktop builds).
 boolean D_CanRelaunch(void);
+
+// Show the launcher now: started with no arguments, and it is wanted.
+boolean D_LauncherAtStartup(void);
 
 // The menu page's state.
 void D_LauncherOpen(void);              // scan games and mods
@@ -50,9 +54,12 @@ int D_LauncherNumMods(void);
 const char *D_LauncherModName(int i);
 boolean D_LauncherModOn(int i);
 void D_LauncherToggleMod(int i);
+boolean D_LauncherHardware(void);
+void D_LauncherToggleHardware(void);
+boolean D_LauncherGameIsAlphas(void);
 
 // Save the choice and start again (or, on phones and the web, go back to
-// the game picker).
-void D_LauncherStart(void);
+// the game picker).  False: nothing changed, so the game just goes on.
+boolean D_LauncherStart(void);
 
 #endif

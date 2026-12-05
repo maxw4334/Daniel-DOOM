@@ -326,6 +326,8 @@ static boolean InitGL(void)
     {
         printf("R_GL: shaders failed; using the software renderer\n");
         gl_failed = true;
+        I_SetRendererLabel("Software (hardware failed: the 3D shaders did "
+                           "not compile; see daniel-doom.log)");
         return false;
     }
     GetUniforms(world_prog, &wu);

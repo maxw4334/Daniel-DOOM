@@ -39,10 +39,17 @@
 #include "m_argv.h"
 #include "m_config.h"
 #include "m_misc.h"
+#include "i_video.h"
+#include "doomstat.h"
 
 char *launcher_game = "";
 char *launcher_version = "";
 char *launcher_mods = "";
+int launcher_at_startup = 1;
+
+// The choice this run was started with (by D_ApplyLauncherChoice), so a
+// Start with nothing changed just goes on instead of starting again.
+static char *started_with;
 
 extern char *iwadfile;
 
@@ -51,6 +58,7 @@ void D_BindLauncherVariables(void)
     M_BindStringVariable("launcher_game", &launcher_game);
     M_BindStringVariable("launcher_version", &launcher_version);
     M_BindStringVariable("launcher_mods", &launcher_mods);
+    M_BindIntVariable("launcher_at_startup", &launcher_at_startup);
 }
 
 boolean D_CanRelaunch(void)
@@ -128,16 +136,42 @@ static void AddArg(const char *arg)
     ++myargc;
 }
 
+static char *Signature(const char *game, const char *ver, const char *mods,
+                       int hw)
+{
+    return M_StringJoin(game, "|", ver, "|", mods, hw ? "|hw" : "|sw", NULL);
+}
+
+static int plain_start = -1;
+
+// Started with no arguments (or only the ones the launcher gives).
+boolean D_LauncherAtStartup(void)
+{
+    return D_CanRelaunch() && launcher_at_startup && plain_start == true;
+}
+
 void D_ApplyLauncherChoice(void)
 {
     char *dir;
     const char *p;
 
+    if (plain_start == -1)
+    {
+        plain_start = myargc <= 1;
+    }
+    if (M_CheckParm("-fromlauncher"))
+    {
+        // started by the launcher: its arguments are the saved choice
+        started_with = Signature(launcher_game, launcher_version,
+                                 launcher_mods, M_CheckParm("-hardware") != 0);
+    }
     if (!D_CanRelaunch() || M_CheckParm("-iwad") || launcher_game == NULL
      || launcher_game[0] == '\0' || !M_FileExists(launcher_game))
     {
         return;
     }
+    started_with = Signature(launcher_game, launcher_version, launcher_mods,
+                             vid_hardware);
 
     printf("Change Game: starting %s%s%s\n", launcher_game,
            launcher_version[0] ? " as " : "", launcher_version);
@@ -206,13 +240,29 @@ static const version_t versions_auto[] = {
 };
 static int version;
 
+// The Doom alphas and the press beta have their own program; listed after
+// the IWADs when it is in the same folder.
+#ifdef _WIN32
+#define ALPHAS_EXE "daniel-doom-alphas.exe"
+#else
+#define ALPHAS_EXE "daniel-doom-alphas"
+#endif
+static char *alphas_exe;
+static int launch_hw;
+
+static boolean IsAlphas(int i)
+{
+    return alphas_exe != NULL && i == numgames;
+}
+
 static char *mods[LAUNCH_MAX_MODS];
 static boolean mod_on[LAUNCH_MAX_MODS];
 static int nummods;
 
 static const version_t *Versions(int *count)
 {
-    GameMission_t mission = numgames > 0 ? games[game]->mission : none;
+    GameMission_t mission = numgames > 0 && game < numgames
+                          ? games[game]->mission : none;
 
     switch (mission)
     {
@@ -274,6 +324,20 @@ void D_LauncherOpen(void)
     }
     PickVersion(launcher_version);
 
+    launch_hw = vid_hardware != 0;
+    {
+        char *exe = ExeDir();
+
+        free(alphas_exe);
+        alphas_exe = M_StringJoin(exe, DIR_SEPARATOR_S, ALPHAS_EXE, NULL);
+        free(exe);
+        if (!M_FileExists(alphas_exe))
+        {
+            free(alphas_exe);
+            alphas_exe = NULL;
+        }
+    }
+
     for (i = 0; i < nummods; i++)
     {
         free(mods[i]);
@@ -301,12 +365,31 @@ void D_LauncherOpen(void)
 
 int D_LauncherNumGames(void)
 {
-    return numgames;
+    return numgames + (alphas_exe != NULL);
 }
 
 const char *D_LauncherGameName(int i)
 {
+    if (IsAlphas(i))
+    {
+        return "Doom alphas / press beta";
+    }
     return i >= 0 && i < numgames ? games[i]->description : "None found";
+}
+
+boolean D_LauncherHardware(void)
+{
+    return launch_hw;
+}
+
+void D_LauncherToggleHardware(void)
+{
+    launch_hw = !launch_hw;
+}
+
+boolean D_LauncherGameIsAlphas(void)
+{
+    return IsAlphas(game);
 }
 
 int D_LauncherGame(void)
@@ -316,9 +399,11 @@ int D_LauncherGame(void)
 
 void D_LauncherCycleGame(int dir)
 {
-    if (numgames > 0)
+    const int n = D_LauncherNumGames();
+
+    if (n > 0)
     {
-        game = (game + (dir < 0 ? numgames - 1 : 1)) % numgames;
+        game = (game + (dir < 0 ? n - 1 : 1)) % n;
         version = 0;
     }
 }
@@ -362,22 +447,81 @@ void D_LauncherToggleMod(int i)
     }
 }
 
-// Start this program again, with no arguments: the saved choice is used.
+// Start this program again (or the alphas' program) with the arguments
+// for the choice: given on the command line, so the choice holds even
+// where the config file cannot be written.
+static char *relaunch_exe;          // NULL: this program
+static char *relaunch_args[24];
+static int relaunch_argc;
+
+static void AddRelaunchArg(const char *arg)
+{
+    if (relaunch_argc < (int) arrlen(relaunch_args) - 1)
+    {
+        relaunch_args[relaunch_argc++] = M_StringDuplicate(arg);
+        relaunch_args[relaunch_argc] = NULL;
+    }
+}
+
+#ifdef _WIN32
+static wchar_t *Widen(const char *s)
+{
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+    wchar_t *w = malloc(n * sizeof(wchar_t));
+
+    MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
+    return w;
+}
+#endif
+
 static void Relaunch(void)
 {
 #ifdef _WIN32
     wchar_t exe[MAX_PATH + 2];
-    wchar_t cmd[MAX_PATH + 4];
+    wchar_t *cmd;
+    size_t len;
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
-    DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
+    int i;
 
-    if (n == 0 || n >= MAX_PATH)
+    if (relaunch_exe != NULL)
     {
-        return;
+        wchar_t *w = Widen(relaunch_exe);
+
+        wcsncpy(exe, w, MAX_PATH);
+        exe[MAX_PATH] = L'\0';
+        free(w);
     }
-    _snwprintf(cmd, MAX_PATH + 4, L"\"%ls\"", exe);
-    cmd[MAX_PATH + 3] = L'\0';
+    else
+    {
+        DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH);
+
+        if (n == 0 || n >= MAX_PATH)
+        {
+            return;
+        }
+    }
+
+    // "exe" "arg" "arg" ... (no argument here holds a quote)
+    len = wcslen(exe) + 3;
+    for (i = 0; i < relaunch_argc; i++)
+    {
+        len += strlen(relaunch_args[i]) + 3;
+    }
+    cmd = calloc(len + 1, sizeof(wchar_t));
+    wcscat(cmd, L"\"");
+    wcscat(cmd, exe);
+    wcscat(cmd, L"\"");
+    for (i = 0; i < relaunch_argc; i++)
+    {
+        wchar_t *w = Widen(relaunch_args[i]);
+
+        wcscat(cmd, L" \"");
+        wcscat(cmd, w);
+        wcscat(cmd, L"\"");
+        free(w);
+    }
+
     memset(&si, 0, sizeof(si));
     si.cb = sizeof(si);
     if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi))
@@ -385,22 +529,44 @@ static void Relaunch(void)
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
     }
+    free(cmd);
 #elif !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    char *const args[] = { myargv[0], NULL };
+    char *args[arrlen(relaunch_args) + 1];
+    int i;
 
+    args[0] = relaunch_exe != NULL ? relaunch_exe : myargv[0];
+    for (i = 0; i <= relaunch_argc; i++)
+    {
+        args[i + 1] = relaunch_args[i];
+    }
+    if (relaunch_exe != NULL)
+    {
+        execv(relaunch_exe, args);
+        return;
+    }
     execv("/proc/self/exe", args);
     execvp(myargv[0], args);
 #endif
 }
 
-void D_LauncherStart(void)
+boolean D_LauncherStart(void)
 {
+    if (D_CanRelaunch() && IsAlphas(game))
+    {
+        relaunch_exe = alphas_exe;
+        relaunch_argc = 0;
+        relaunch_args[0] = NULL;
+        I_AfterQuit = Relaunch;
+        I_Quit();
+    }
     if (D_CanRelaunch() && numgames > 0)
     {
         static char *mods_list;
         int count, i;
         const version_t *v;
         char *path = D_FindWADByName(games[game]->name);
+        char *now;
+        char *dir;
 
         if (path != NULL)
         {
@@ -428,6 +594,54 @@ void D_LauncherStart(void)
             }
         }
         launcher_mods = mods_list;
+        vid_hardware = launch_hw;
+
+        // nothing changed from how this run started: just go on
+        now = Signature(launcher_game, launcher_version, launcher_mods,
+                        vid_hardware);
+        if (started_with != NULL && !strcmp(now, started_with))
+        {
+            free(now);
+            M_SaveDefaults();
+            return false;
+        }
+        free(now);
+
+        relaunch_exe = NULL;
+        relaunch_argc = 0;
+        AddRelaunchArg("-iwad");
+        AddRelaunchArg(launcher_game);
+        if (launcher_version[0] != '\0')
+        {
+            AddRelaunchArg("-gameversion");
+            AddRelaunchArg(launcher_version);
+        }
+        dir = ModsDir();
+        for (int pass = 0; pass < 2; pass++)
+        {
+            boolean first = true;
+
+            for (i = 0; i < nummods; i++)
+            {
+                char *mpath;
+
+                if (!mod_on[i] || IsDeh(mods[i]) != (pass == 1))
+                {
+                    continue;
+                }
+                if (first)
+                {
+                    AddRelaunchArg(pass == 0 ? "-file" : "-deh");
+                    first = false;
+                }
+                mpath = M_StringJoin(dir, DIR_SEPARATOR_S, mods[i], NULL);
+                AddRelaunchArg(mpath);
+                free(mpath);
+            }
+        }
+        free(dir);
+        AddRelaunchArg(launch_hw ? "-hardware" : "-software");
+        AddRelaunchArg("-fromlauncher");
 
         I_AfterQuit = Relaunch;   // after the config is saved and SDL is down
     }
@@ -441,4 +655,5 @@ void D_LauncherStart(void)
     return;
 #endif
     I_Quit();   // on Android the game's own process ends: back to the picker
+    return true;
 }

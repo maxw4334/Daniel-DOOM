@@ -51,6 +51,9 @@ void M_Init (void);
 // does nothing if menu is already up.
 void M_StartControlPanel (void);
 
+// [Daniel DOOM] open the launcher page (at start-up)
+void M_OpenLauncher(void);
+
 // [crispy] Propagate default difficulty setting change
 void M_SetDefaultDifficulty (void);
 

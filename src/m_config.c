@@ -2571,6 +2571,12 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_STRING(launcher_game),
     CONFIG_VARIABLE_STRING(launcher_version),
     CONFIG_VARIABLE_STRING(launcher_mods),
+
+    //!
+    // Show the launcher when the game is started with no arguments.
+    //
+
+    CONFIG_VARIABLE_INT(launcher_at_startup),
     CONFIG_VARIABLE_INT(touch_look),
 
     //!
@@ -2784,7 +2790,12 @@ static void SaveDefaultCollection(default_collection_t *collection)
 	
     f = M_fopen(collection->filename, "w");
     if (!f)
-	return; // can't write the file, but don't complain
+    {
+        // [Daniel DOOM] say so: settings that are not saved are lost
+        printf("M_SaveDefaults: cannot write %s; settings are not saved\n",
+               collection->filename);
+	return;
+    }
 
     defaults = collection->defaults;
 		

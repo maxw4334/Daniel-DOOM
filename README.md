@@ -53,7 +53,7 @@ Up/Down recall earlier lines, PgUp/PgDn scroll. `HELP` lists everything:
 | `pos`, `tp X Y [ANGLE]`, `fps` | where you are; go somewhere; FPS counter |
 | `pad` | the gamepad as SDL sees it, and whether DualSense trigger effects get through |
 | `fov [DEGREES]` | field of view, 60 to 130 (Doom's own is 90); also in Crispness, page 1 |
-| (menu) Options > Change Game | pick game, version and mods; the game starts again with them |
+| (menu) launcher at start-up, or Options > Change Game | pick game, version, renderer (software / hardware) and mods; the game starts again with them |
 | `set NAME VALUE`, `cvarlist [part]`, or just `NAME [VALUE]` | any config setting |
 
 Cheats and level changes are off in net games and demos, so demos stay in sync.
