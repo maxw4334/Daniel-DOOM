@@ -46,6 +46,7 @@ deh_section_t *deh_section_types[] =
     &deh_section_bexpars,
     &deh_section_bexptr,
     &deh_section_bexincl,
+    &deh_section_binary,    // [Daniel] after the pointer section
     NULL
 };
 

@@ -19,6 +19,7 @@
 #define DEH_DEFS_H
 
 #include "sha1.h"
+#include "doomtype.h"
 
 typedef struct deh_context_s deh_context_t;
 typedef struct deh_section_s deh_section_t;
@@ -56,6 +57,10 @@ struct deh_section_s
 
 
 extern deh_section_t *deh_section_types[];
+
+// [Daniel] binary (pre-2.3) DeHackEd patches; set by the game's loader
+extern boolean (*deh_binary_check)(const byte *data, int len);
+extern boolean (*deh_binary_loader)(const byte *data, int len);
 extern const char *deh_signatures[];
 
 // deh_ammo.c:
@@ -84,6 +89,7 @@ extern deh_section_t deh_section_bexpars;
 extern deh_section_t deh_section_bexptr;
 // deh_bexincl.c:
 extern deh_section_t deh_section_bexincl;
+extern deh_section_t deh_section_binary;
 
 
 #endif /* #ifndef DEH_DEFS_H */

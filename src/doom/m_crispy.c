@@ -792,6 +792,16 @@ void M_CrispyToggleSoundMono(int choice)
     S_UpdateStereoSeparation();
 }
 
+// [Daniel] Doom picks a zombieman's or sergeant's sight and death sound
+// at random from the same three, so in voice mods one character speaks
+// the other's lines. With this on, the zombieman keeps the first sound
+// and the sergeant and chaingunner share the other two.
+void M_CrispyToggleOwnVoices(int choice)
+{
+    choice = 0;
+    crispy->ownvoices = !crispy->ownvoices;
+}
+
 void M_CrispyToggleStatsFormat(int choice)
 {
     ChangeSettingEnum(&crispy->statsformat, choice, NUM_STATSFORMATS);

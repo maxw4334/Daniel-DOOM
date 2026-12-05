@@ -137,6 +137,33 @@ static void SetupLists(void)
 
     SetupList(&pwad_flats, &pwad, "F_START", "F_END", "FF_START", "FF_END");
     SetupList(&pwad_sprites, &pwad, "S_START", "S_END", "SS_START", "SS_END");
+
+    // [Daniel] Some 1994 mods (the Simpsons one among them) ship a
+    // template WAD whose untouched sprites are 8-byte stubs: a patch
+    // header of width 0, which a merge tool once read as "keep the
+    // original". A real patch has at least one column, so anything under
+    // 12 bytes is such a stub; leave the IWAD's sprite in place.
+    if (pwad_sprites.numlumps > 0)
+    {
+        lumpinfo_t **kept = Z_Malloc(pwad_sprites.numlumps * sizeof(*kept),
+                                     PU_STATIC, NULL);
+        int i, n = 0;
+
+        for (i = 0; i < pwad_sprites.numlumps; ++i)
+        {
+            if (pwad_sprites.lumps[i]->size >= 12)
+            {
+                kept[n++] = pwad_sprites.lumps[i];
+            }
+        }
+        if (n < pwad_sprites.numlumps)
+        {
+            printf(" kept the IWAD's sprite for %d empty stub lumps\n",
+                   pwad_sprites.numlumps - n);
+        }
+        pwad_sprites.lumps = kept;
+        pwad_sprites.numlumps = n;
+    }
 }
 
 // Initialize the replace list

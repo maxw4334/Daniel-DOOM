@@ -83,6 +83,7 @@ typedef struct
 	int soundfix;
 	int soundfull;
 	int soundmono;
+	int ownvoices; // [Daniel] each trooper keeps its own sight/death sounds
 	int lvlwpnsnd;
 	int statsformat;
 	int translucency;

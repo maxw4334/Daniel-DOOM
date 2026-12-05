@@ -1032,7 +1032,7 @@ static void I_SDL_PrecacheSounds(sfxinfo_t *sounds, int num_sounds)
 
         GetSfxLumpName(&sounds[i], namebuf, sizeof(namebuf));
 
-        sounds[i].lumpnum = W_CheckNumForName(namebuf);
+        sounds[i].lumpnum = W_CheckNumForNameWithData(namebuf);
 
         if (sounds[i].lumpnum != -1)
         {
@@ -1073,7 +1073,7 @@ static int I_SDL_GetSfxLumpNum(sfxinfo_t *sfx)
     GetSfxLumpName(sfx, namebuf, sizeof(namebuf));
 
      // [crispy] make missing sounds non-fatal
-    return W_CheckNumForName(namebuf);
+    return W_CheckNumForNameWithData(namebuf);
 }
 
 static void I_SDL_UpdateSoundParams(int handle, int vol, int sep)

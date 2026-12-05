@@ -80,6 +80,7 @@ void W_Reload(void);
 void W_ConvertBetaPatches(wad_file_t *wad);
 
 lumpindex_t W_CheckNumForName(const char *name);
+lumpindex_t W_CheckNumForNameWithData(const char *name); // [Daniel]
 lumpindex_t W_GetNumForName(const char *name);
 lumpindex_t W_CheckNumForNameFromTo(const char *name, int from, int to);
 

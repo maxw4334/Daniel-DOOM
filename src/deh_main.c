@@ -27,6 +27,7 @@
 #include "m_argv.h"
 #include "m_misc.h"
 #include "w_wad.h"
+#include "z_zone.h"
 
 #include "deh_defs.h"
 #include "deh_io.h"
@@ -34,6 +35,10 @@
 
 
 static boolean deh_initialized = false;
+
+// [Daniel] set by the game when it reads binary patches
+boolean (*deh_binary_check)(const byte *data, int len) = NULL;
+boolean (*deh_binary_loader)(const byte *data, int len) = NULL;
 
 // If true, we can parse [STRINGS] sections in BEX format.
 
@@ -439,6 +444,30 @@ int DEH_LoadFile(const char *filename)
 */
 
     printf(" loading %s\n", filename);
+
+    // [Daniel] DeHackEd before 2.3 wrote binary patches
+    if (deh_binary_check != NULL)
+    {
+        FILE *f = M_fopen(filename, "rb");
+        byte head[32];
+
+        if (f != NULL)
+        {
+            size_t got = fread(head, 1, sizeof(head), f);
+
+            fclose(f);
+            if (deh_binary_check(head, (int) got))
+            {
+                byte *data;
+                int len = M_ReadFile(filename, &data);
+
+                AddDEHFileName(filename);
+                deh_binary_loader(data, len);
+                Z_Free(data);
+                return 1;
+            }
+        }
+    }
 
     context = DEH_OpenFile(filename);
 

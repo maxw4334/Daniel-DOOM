@@ -2674,6 +2674,7 @@ static default_t extra_defaults_list[] =
     //
 
     CONFIG_VARIABLE_INT(crispy_soundmono),
+    CONFIG_VARIABLE_INT(crispy_ownvoices),
 
     //!
     // @game heretic

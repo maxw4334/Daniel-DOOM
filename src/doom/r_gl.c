@@ -1107,11 +1107,62 @@ static int ClipPoly(const pt_t *in, int n, pt_t *out,
     return num;
 }
 
+// Is the point inside the sector's outline? Counts crossings of the
+// lines that separate the sector from something else.
+static boolean PointInSectorArea(const sector_t *sec, double x, double y)
+{
+    int i, crossings = 0;
+
+    for (i = 0; i < sec->linecount; ++i)
+    {
+        const line_t *ld = sec->lines[i];
+        double x1, y1, x2, y2;
+
+        if (ld->frontsector == ld->backsector)
+        {
+            continue;
+        }
+        x1 = ld->v1->x / 65536.0;
+        y1 = ld->v1->y / 65536.0;
+        x2 = ld->v2->x / 65536.0;
+        y2 = ld->v2->y / 65536.0;
+        if ((y1 > y) != (y2 > y)
+         && x1 + (y - y1) * (x2 - x1) / (y2 - y1) > x)
+        {
+            ++crossings;
+        }
+    }
+    return (crossings & 1) != 0;
+}
+
+static double PolyArea(const pt_t *p, int n, double *cx, double *cy)
+{
+    double area = 0.0, sx = 0.0, sy = 0.0;
+    int i;
+
+    for (i = 0; i < n; ++i)
+    {
+        const pt_t *a = &p[i], *b = &p[(i + 1) % n];
+        const double c = a->x * b->y - b->x * a->y;
+
+        area += c;
+        sx += (a->x + b->x) * c;
+        sy += (a->y + b->y) * c;
+    }
+    if (fabs(area) > 1e-9)
+    {
+        *cx = sx / (3.0 * area);
+        *cy = sy / (3.0 * area);
+    }
+    return fabs(area) * 0.5;
+}
+
 static void CarveSubsector(int ssnum, const pt_t *poly, int n)
 {
     const subsector_t *ss = &subsectors[ssnum];
     pt_t *a = malloc((n + ss->numlines + 4) * sizeof(*a));
     pt_t *b = malloc((n + ss->numlines + 4) * sizeof(*b));
+    pt_t *cut = malloc((n + ss->numlines + 4) * sizeof(*cut));
     sspoly_t *out = &sspolys[ssnum];
     int i;
 
@@ -1121,13 +1172,30 @@ static void CarveSubsector(int ssnum, const pt_t *poly, int n)
         const seg_t *seg = &segs[ss->firstline + i];
         const double x1 = seg->v1->x / 65536.0, y1 = seg->v1->y / 65536.0;
         const double x2 = seg->v2->x / 65536.0, y2 = seg->v2->y / 65536.0;
+        int nb, ncut;
+        double cx = 0.0, cy = 0.0;
         pt_t *t;
 
-        n = ClipPoly(a, n, b, x1, y1, x2 - x1, y2 - y1, 0);
+        nb = ClipPoly(a, n, b, x1, y1, x2 - x1, y2 - y1, 0);
+
+        // A wall's line can run on past the wall and through floor that
+        // belongs to this sector (the node builder only promises that the
+        // segs lie on the edge, not that their lines do). Cutting along it
+        // leaves a hole that shows the sky. Keep the piece if it is floor.
+        ncut = ClipPoly(a, n, cut, x1, y1, x2 - x1, y2 - y1, 1);
+        if (ncut >= 3 && ss->sector != NULL
+         && PolyArea(cut, ncut, &cx, &cy) > 1.0
+         && PointInSectorArea(ss->sector, cx + 0.013, cy + 0.017))
+        {
+            continue;
+        }
+
+        n = nb;
         t = a;
         a = b;
         b = t;
     }
+    free(cut);
 
     free(out->xy);
     out->xy = NULL;

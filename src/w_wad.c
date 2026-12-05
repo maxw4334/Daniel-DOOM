@@ -296,6 +296,28 @@ wad_file_t *W_AddFileFiltered(const char *filename,
 // Returns -1 if name not found.
 //
 
+// [Daniel] As W_CheckNumForName, but skip empty lumps of that name: old
+// sound WADs carry 0-byte entries meaning "keep the original".
+lumpindex_t W_CheckNumForNameWithData(const char *name)
+{
+    lumpindex_t i = W_CheckNumForName(name);
+
+    if (i >= 0 && lumpinfo[i]->size == 0)
+    {
+        lumpindex_t j;
+
+        for (j = i - 1; j >= 0; --j)
+        {
+            if (lumpinfo[j]->size > 0
+             && !strncasecmp(lumpinfo[j]->name, name, 8))
+            {
+                return j;
+            }
+        }
+    }
+    return i;
+}
+
 lumpindex_t W_CheckNumForName(const char *name)
 {
     lumpindex_t i;

@@ -24,6 +24,10 @@ DOS executables. That exactness is what keeps original demos in sync.
   XInput/game controllers through SDL.
 - Raised limits and performance work, then mod support in stages (PWADs,
   DeHackEd, UMAPINFO, ...).
+- **Old 1994 mods.** Binary DeHackEd patches (written before DeHackEd 2.3,
+  e.g. the Simpsons mod's SIMPSONS.DEH) are read: things, frames, sounds,
+  sprite names, ammo, weapons and the text they rewrote in place. Empty
+  stub sprites and 0-byte sounds in such mods fall back to the IWAD's.
 
 ## Game data
 

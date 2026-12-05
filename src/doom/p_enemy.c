@@ -652,6 +652,19 @@ void A_KeenDie (mobj_t* mo)
 //
 // A_Look
 // Stay in state until a player is sighted.
+
+// [Daniel] Zombieman: the first of the three sounds. Sergeant and
+// chaingunner: one of the other two. The choice uses the menu's random
+// numbers, so it never touches the game's and demos stay in sync.
+static int OwnVoice(int own, int first)
+{
+    if (own == first)
+    {
+        return first;
+    }
+    return first + 1 + (M_Random() & 1);
+}
+
 //
 void A_Look (mobj_t* actor)
 {
@@ -694,6 +707,11 @@ void A_Look (mobj_t* actor)
 	  case sfx_posit2:
 	  case sfx_posit3:
 	    sound = sfx_posit1+P_Random()%3;
+	    // [Daniel] keep the call above for demo sync
+	    if (crispy->ownvoices)
+	    {
+	        sound = OwnVoice(actor->info->seesound, sfx_posit1);
+	    }
 	    break;
 
 	  case sfx_bgsit1:
@@ -1663,6 +1681,11 @@ void A_Scream (mobj_t* actor)
       case sfx_podth2:
       case sfx_podth3:
 	sound = sfx_podth1 + P_Random ()%3;
+	// [Daniel] keep the call above for demo sync
+	if (crispy->ownvoices)
+	{
+	    sound = OwnVoice(actor->info->deathsound, sfx_podth1);
+	}
 	break;
 		
       case sfx_bgdth1:
