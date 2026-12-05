@@ -652,7 +652,7 @@ boolean D_LauncherStart(void)
         try { FS.syncfs(false, function () { location.reload(); }); }
         catch (e) { location.reload(); }
     );
-    return;
+    return true;
 #endif
     I_Quit();   // on Android the game's own process ends: back to the picker
     return true;
