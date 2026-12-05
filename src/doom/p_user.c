@@ -27,7 +27,9 @@
 
 #include "p_local.h"
 
+#include <math.h>
 #include "doomstat.h"
+#include "r_gl.h" // [Daniel DOOM] true pitch
 #include "a11y.h" // [crispy] A11Y
 
 #include "s_sound.h" // [NS] Jump sound etc.
@@ -238,8 +240,12 @@ void P_MovePlayer (player_t* player)
     }
     if (!menuactive && !demoplayback)
     {
-	player->lookdir = BETWEEN(-LOOKDIRMIN * MLOOKUNIT,
-	                          LOOKDIRMAX * MLOOKUNIT,
+	// [Daniel DOOM] the hardware renderer looks almost straight up
+	// and down
+	const int up = P_TruePitch() ? TRUEPITCH_MAX : LOOKDIRMAX;
+	const int down = P_TruePitch() ? TRUEPITCH_MAX : LOOKDIRMIN;
+
+	player->lookdir = BETWEEN(-down * MLOOKUNIT, up * MLOOKUNIT,
 	                          player->lookdir + cmd->lookdir);
     }
 }	
@@ -597,3 +603,23 @@ void P_PlayerThink (player_t* player)
 }
 
 
+
+// [Daniel DOOM] true pitch: the hardware renderer turns the view up and
+// down instead of shearing it.
+boolean P_TruePitch(void)
+{
+    return R_GL_Active();
+}
+
+fixed_t P_PlayerSlope(const player_t *player)
+{
+    const int look = player->lookdir / MLOOKUNIT;
+
+    if (P_TruePitch())
+    {
+        const double rad = look * TRUEPITCH_DEG * (M_PI / 180.0);
+
+        return (fixed_t) (tan(rad) * FRACUNIT);
+    }
+    return (look << FRACBITS) / 173;
+}

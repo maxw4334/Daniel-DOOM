@@ -250,8 +250,11 @@ static const char world_fs[] =
     " u_alpha);\n"
     "}\n";
 
-// The sky is drawn in screen space like the software renderer's: the
-// column comes from the view angle of the pixel, the row from its height.
+// The sky, as a dome around the view: the column comes from the direction
+// of the pixel's view ray, the row from its elevation (matching the
+// software renderer near the horizon).  Above the texture's top and below
+// its bottom it fades into the average colour of that edge, as hardware
+// Doom ports draw it, so looking straight up shows no seams or repeats.
 static const char sky_fs[] =
     "in vec2 v_uv;\n"
     "in vec2 v_light;\n"
@@ -265,24 +268,53 @@ static const char sky_fs[] =
     "uniform vec2 u_pitch;\n"
     // view angle (turns), texture mid, rows per unit of NDC y, fixed row
     "uniform vec4 u_sky;\n"
+    "vec3 Texel(int col, int row) {\n"
+    "    int index = int(texelFetch(u_tex, ivec2(col, row), 0).r * 255.0"
+    " + 0.5);\n"
+    "    int pal = int(texelFetch(u_colormap, ivec2(index, int(u_sky.w)),"
+    " 0).r * 255.0 + 0.5);\n"
+    "    return texelFetch(u_palette, ivec2(pal, 0), 0).rgb;\n"
+    "}\n"
+    "vec3 EdgeColor(int row, int width) {\n"
+    "    vec3 sum = vec3(0.0);\n"
+    "    for (int i = 0; i < 16; i++) {\n"
+    "        sum += Texel((i * width) / 16 + width / 32, row);\n"
+    "    }\n"
+    "    return sum / 16.0;\n"
+    "}\n"
     "void main() {\n"
     "    vec2 ndc = (gl_FragCoord.xy - u_viewport.xy) / u_viewport.zw"
     " * 2.0 - 1.0;\n"
     // The pixel's view ray, turned back from the pitched view to level.
     "    float vu = ndc.y / u_proj.y;\n"
-    "    float f = max(u_pitch.x - vu * u_pitch.y, 1e-3);\n"
+    "    float side = ndc.x / u_proj.x;\n"
+    "    float f = u_pitch.x - vu * u_pitch.y;\n"
     "    float up = u_pitch.y + vu * u_pitch.x;\n"
-    "    float a = u_sky.x - atan(ndc.x / u_proj.x, f) / 6.28318530718;\n"
+    "    float a = u_sky.x - atan(side, f) / 6.28318530718;\n"
+    "    float el = atan(up, length(vec2(f, side)));\n"
     "    ivec2 size = textureSize(u_tex, 0);\n"
     "    int col = int(floor(fract(a) * 1024.0)) % size.x;\n"
-    "    float v = u_sky.y - u_proj.y * (up / f) * u_sky.z;\n"
-    "    int rowi = int(floor(v)) % size.y;\n"
-    "    if (rowi < 0) rowi += size.y;\n"
-    "    vec2 t = texelFetch(u_tex, ivec2(col, rowi), 0).rg;\n"
-    "    int index = int(t.r * 255.0 + 0.5);\n"
-    "    int pal = int(texelFetch(u_colormap, ivec2(index, int(u_sky.w)),"
-    " 0).r * 255.0 + 0.5);\n"
-    "    color = vec4(texelFetch(u_palette, ivec2(pal, 0), 0).rgb, 1.0);\n"
+    "    float h = float(size.y);\n"
+    // the software renderer wraps the rows: its horizon row is the mid
+    // wrapped into the texture
+    "    float mid = mod(u_sky.y, h);\n"
+    // rows per radian: as the software renderer near the horizon, but
+    // steep enough that the texture's top is reached by 55 degrees up
+    "    float k = max(u_proj.y * u_sky.z, mid / 0.96);\n"
+    "    float v = mid - k * el;\n"
+    // then it fades into the top colour over the next 20 degrees
+    "    float fade = k * 0.35;\n"
+    "    if (v < 0.0) {\n"
+    "        float t = clamp(-v / fade, 0.0, 1.0);\n"
+    "        color = vec4(mix(Texel(col, 0), EdgeColor(0, size.x),"
+    " smoothstep(0.0, 1.0, t)), 1.0);\n"
+    "    } else if (v >= h) {\n"
+    "        float t = clamp((v - h) / (fade * 0.3), 0.0, 1.0);\n"
+    "        color = vec4(mix(Texel(col, size.y - 1),"
+    " EdgeColor(size.y - 1, size.x), smoothstep(0.0, 1.0, t)), 1.0);\n"
+    "    } else {\n"
+    "        color = vec4(Texel(col, int(floor(v))), 1.0);\n"
+    "    }\n"
     "}\n";
 
 static void GetUniforms(GLuint prog, uniforms_t *u)
@@ -1182,9 +1214,8 @@ static void SetCommonUniforms(const uniforms_t *u, const int *vp)
     const float fovk = 1.0f / tanf(R_FieldOfView() * 3.14159265f / 360.0f);
     const float f_x = fovk * scaledviewwidth_nonwide / scaledviewwidth;
     const float f_y = fovk * scaledviewwidth_nonwide / viewheight;
-    const float shear = (float) (centery - viewheight / 2)
-                      / (viewheight / 2.0f);
-    const float pitch = atanf(shear / f_y);
+    const float shear = 0.0f;
+    const float pitch = (float) r_gl_pitch;
 
     qglUniform2f(u->viewpos, view_x, view_y);
     qglUniform1f(u->viewz, view_z);

@@ -26,6 +26,9 @@
 // True when the hardware renderer draws the 3D view.
 boolean R_GL_Active(void);
 
+// The view pitch, in radians, up > 0 (set by R_SetupFrame).
+extern double r_gl_pitch;
+
 // Draw the 3D view for this frame.  Called from R_RenderPlayerView after
 // R_SetupFrame.
 void R_GL_RenderView(player_t *player);

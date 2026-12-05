@@ -17,6 +17,7 @@
 //
 
 #include <stdio.h>
+#include <math.h>
 
 #include "i_system.h"
 #include "z_zone.h"
@@ -1345,6 +1346,17 @@ P_SpawnPlayerMissile
     th->momy = FixedMul( th->info->speed,
 			 finesine[an>>ANGLETOFINESHIFT]);
     th->momz = FixedMul( th->info->speed, slope);
+    // [Daniel DOOM] true pitch: a missile fired steeply up or down keeps
+    // its speed instead of adding the climb to it
+    if (P_TruePitch() && slope != 0)
+    {
+        const double s = slope / (double) FRACUNIT;
+        const double k = 1.0 / sqrt(1.0 + s * s);
+
+        th->momx = (fixed_t) (th->momx * k);
+        th->momy = (fixed_t) (th->momy * k);
+        th->momz = (fixed_t) (th->info->speed * s * k);
+    }
     // [crispy] suppress interpolation of player missiles for the first tic
     th->interp = -1;
 

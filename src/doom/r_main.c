@@ -46,6 +46,10 @@
 #include "p_mapformat.h" // [crispy] support extended node formats
 #include "r_gl.h" // [Daniel DOOM] hardware renderer
 #include "i_glvideo.h"
+#include <math.h>
+
+// [Daniel DOOM] the hardware renderer's view pitch, in radians (up > 0)
+double r_gl_pitch;
 
 
 
@@ -1090,6 +1094,7 @@ void R_SetupFrame (player_t* player)
     int		i;
     int		tempCentery;
     int		pitch;
+    double	finepitch = 0; // [Daniel DOOM] true pitch, in look units
     
     viewplayer = player;
 
@@ -1123,6 +1128,9 @@ void R_SetupFrame (player_t* player)
 
         pitch = LerpInt(player->oldlookdir, player->lookdir) / MLOOKUNIT
                 + LerpFixed(player->oldrecoilpitch, player->recoilpitch);
+        finepitch = LerpInt(player->oldlookdir, player->lookdir)
+                    / (double) MLOOKUNIT
+                  + LerpFixed(player->oldrecoilpitch, player->recoilpitch);
     }
     else
     {
@@ -1133,6 +1141,8 @@ void R_SetupFrame (player_t* player)
 
         // [crispy] pitch is actual lookdir and weapon pitch
         pitch = player->lookdir / MLOOKUNIT + player->recoilpitch;
+        finepitch = player->lookdir / (double) MLOOKUNIT
+                  + player->recoilpitch;
     }
 
     // [crispy] A11Y
@@ -1144,6 +1154,18 @@ void R_SetupFrame (player_t* player)
         extralight = 0;
     // [crispy] A11Y
     extralight += a11y_extra_lighting;
+
+    // [Daniel DOOM] hardware renderer: the camera turns by the pitch (in
+    // degrees, up to about 89), and the 2D layer is not sheared
+    if (R_GL_Active())
+    {
+        r_gl_pitch = finepitch * TRUEPITCH_DEG * (M_PI / 180.0);
+        if (r_gl_pitch > TRUEPITCH_MAX * TRUEPITCH_DEG * (M_PI / 180.0))
+            r_gl_pitch = TRUEPITCH_MAX * TRUEPITCH_DEG * (M_PI / 180.0);
+        if (r_gl_pitch < -TRUEPITCH_MAX * TRUEPITCH_DEG * (M_PI / 180.0))
+            r_gl_pitch = -TRUEPITCH_MAX * TRUEPITCH_DEG * (M_PI / 180.0);
+        pitch = 0;
+    }
 
     if (pitch > LOOKDIRMAX)
 	pitch = LOOKDIRMAX;

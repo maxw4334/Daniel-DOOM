@@ -99,7 +99,15 @@ void P_DropWeapon (player_t* player);
 // P_USER
 //
 #define MLOOKUNIT	8
-#define PLAYER_SLOPE(a)	((((a)->lookdir / MLOOKUNIT) << FRACBITS) / 173)
+// [Daniel DOOM] the slope the player looks along: with the hardware
+// renderer's true pitch, lookdir is an angle (TRUEPITCH_DEG per unit, up
+// to TRUEPITCH_MAX units, about 89 degrees); otherwise it is the software
+// renderer's shear, as in Crispy Doom.
+#define TRUEPITCH_DEG	0.30556
+#define TRUEPITCH_MAX	291
+boolean P_TruePitch(void);
+fixed_t P_PlayerSlope(const struct player_s *player);
+#define PLAYER_SLOPE(a)	P_PlayerSlope(a)
 void	P_PlayerThink (player_t* player);
 
 
