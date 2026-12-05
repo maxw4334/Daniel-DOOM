@@ -31,6 +31,10 @@ static SDL_GLContext gl_context;
 static boolean gl_active;
 
 static GLuint overlay_program, overlay_vao;
+int gl_texture_filter = 3;
+int gl_anisotropy = 16;
+int gl_smooth_light = 1;
+
 static GLint overlay_u_buffer, overlay_u_palette, overlay_u_holes;
 static GLuint buffer_tex, palette_tex;
 static int buffer_tex_w, buffer_tex_h;

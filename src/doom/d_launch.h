@@ -22,7 +22,7 @@
 
 #include "doomtype.h"
 
-#define LAUNCH_MAX_MODS 8
+#define LAUNCH_MAX_MODS 6
 
 // Config variables.
 extern char *launcher_game;     // IWAD path, "" for the usual search

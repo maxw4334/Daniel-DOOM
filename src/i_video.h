@@ -137,6 +137,11 @@ extern boolean screenvisible;
 extern int vanilla_keyboard_mapping;
 extern boolean screensaver_mode;
 extern int usegamma;
+
+// [Daniel DOOM] the last palette passed to I_SetPalette (before gamma),
+// and the gamma table in use
+extern byte i_raw_palette[768];
+const byte *I_GammaTable(void);
 extern pixel_t *I_VideoBuffer;
 
 extern int screen_width;

@@ -44,6 +44,9 @@
 #include "z_zone.h"
 #include "p_mapformat.h"
 #include "d_loop.h"
+#include "m_bbox.h"
+#include "m_argv.h"
+#include "i_timer.h"
 
 #define NEAR_Z  2.0f
 #define FAR_Z   65536.0f
@@ -79,6 +82,7 @@ typedef struct
     int num, max;
     int frame;
     boolean listed;
+    float top[3], bottom[3];    // average colour of the first and last row
 } gltex_t;
 
 static gltex_t *walltex;
@@ -129,7 +133,12 @@ static boolean level_ready;
 // GL objects
 
 static boolean gl_ready, gl_failed;
-static GLuint world_prog, sky_prog;
+static GLuint world_prog, sky_prog, world_rgb_prog, sky_rgb_prog;
+static GLuint gamma_tex, basepal_tex;
+static byte base_rgb[768];         // PLAYPAL 0, before gamma
+static int black_index, white_index;
+static byte gamma_now[256];
+static float max_aniso;
 static GLuint vao, vbo;
 static GLuint colormap_tex;
 static size_t vbo_size;
@@ -139,9 +148,10 @@ typedef struct
     GLint viewpos, viewz, fwd, right, proj, pitch, zparams;
     GLint tex, colormap, palette, fixedrow, lightparams, alpha, shadow;
     GLint full, viewport, sky;
+    GLint gamma, tintmul, tintadd, banded, skytop, skybot, basepal;
 } uniforms_t;
 
-static uniforms_t wu, su;
+static uniforms_t wu, su, wru, sru;
 
 static const char *attribs[] = { "a_pos", "a_uv", "a_light" };
 
@@ -250,71 +260,171 @@ static const char world_fs[] =
     " u_alpha);\n"
     "}\n";
 
+// Shared by the true-colour shaders and the sky: the palette flash
+// (damage, pickups, radiation suit) as a per-channel tint, then gamma.
+#define FINISH_GLSL \
+    "uniform sampler2D u_gamma;\n" \
+    "uniform vec3 u_tintmul;\n" \
+    "uniform vec3 u_tintadd;\n" \
+    "vec3 Finish(vec3 c) {\n" \
+    "    c = clamp(c * u_tintmul + u_tintadd, 0.0, 1.0)" \
+    " * (255.0 / 256.0) + 0.5 / 256.0;\n" \
+    "    return vec3(texture(u_gamma, vec2(c.r, 0.5)).r,\n" \
+    "                texture(u_gamma, vec2(c.g, 0.5)).r,\n" \
+    "                texture(u_gamma, vec2(c.b, 0.5)).r);\n" \
+    "}\n"
+
+// The true-colour world: filtered (mipmapped) RGBA textures, light that
+// fades smoothly with distance on the software renderer's curve.
+static const char world_rgb_fs[] =
+    "in vec2 v_uv;\n"
+    "in vec2 v_light;\n"
+    "in float v_depth;\n"
+    "in vec3 v_world;\n"
+    "out vec4 color;\n"
+    "uniform sampler2D u_tex;\n"
+    "uniform int u_fixedrow;\n"
+    "uniform vec4 u_lightparams;\n"
+    "uniform float u_alpha;\n"
+    "uniform int u_shadow;\n"
+    "uniform int u_banded;\n"
+    "uniform vec2 u_viewpos;\n"
+    "uniform float u_viewz;\n"
+    FINISH_GLSL
+    "void main() {\n"
+    "    vec2 uv = v_uv;\n"
+    "    vec2 light = v_light;\n"
+    "    float vdepth = v_depth;\n"
+    "    if (v_light.y > 2.5) {\n"
+    "        float k = (v_uv.x - u_viewz) / (v_world.z - u_viewz);\n"
+    "        if (k <= 0.0) discard;\n"
+    "        vec2 hit = u_viewpos + (v_world.xy - u_viewpos) * k;\n"
+    "        uv = vec2(hit.x, -hit.y) / 64.0;\n"
+    "        light = vec2(v_light.x, 1.0);\n"
+    "        vdepth = v_depth * k;\n"
+    "    }\n"
+    "    vec4 t = texture(u_tex, uv);\n"
+    "    if (t.a < 0.5) discard;\n"
+    "    if (u_shadow != 0) { color = vec4(0.0, 0.0, 0.0, u_alpha);"
+    " return; }\n"
+    "    float depth = max(vdepth, 1.0);\n"
+    "    float row;\n"
+    "    if (u_fixedrow >= 0) {\n"
+    "        row = float(u_fixedrow);\n"
+    "    } else if (light.y > 1.5) {\n"
+    "        row = 0.0;\n"
+    "    } else if (light.y > 0.5) {\n"
+    "        float j = min(depth * 65536.0 / exp2(u_lightparams.z),\n"
+    "                      u_lightparams.w - 1.0);\n"
+    "        float scale = 160.0 * 4294967296.0 /\n"
+    "                      ((j + 1.0) * exp2(u_lightparams.z))\n"
+    "                      / exp2(u_lightparams.x);\n"
+    "        row = light.x - scale * 0.5;\n"
+    "    } else {\n"
+    "        float j = min(160.0 * 65536.0 / depth\n"
+    "                      / exp2(u_lightparams.x),\n"
+    "                      u_lightparams.y - 1.0);\n"
+    "        row = light.x - j * 0.5;\n"
+    "    }\n"
+    "    if (u_banded != 0) row = floor(row);\n"
+    "    row = clamp(row, 0.0, 31.0);\n"
+    "    vec3 c = t.rgb;\n"
+    "    if (u_fixedrow == 32) {\n"
+    "        c = vec3(1.0 - dot(c, vec3(0.299, 0.587, 0.114)));\n"
+    "    } else {\n"
+    "        c *= 1.0 - row / 32.0;\n"
+    "    }\n"
+    "    color = vec4(Finish(c), u_alpha);\n"
+    "}\n";
+
 // The sky, as a dome around the view: the column comes from the direction
 // of the pixel's view ray, the row from its elevation (matching the
 // software renderer near the horizon).  Above the texture's top and below
 // its bottom it fades into the average colour of that edge, as hardware
 // Doom ports draw it, so looking straight up shows no seams or repeats.
+#define SKY_RAY_GLSL \
+    "in vec2 v_uv;\n" \
+    "in vec2 v_light;\n" \
+    "in float v_depth;\n" \
+    "out vec4 color;\n" \
+    "uniform sampler2D u_tex;\n" \
+    "uniform vec4 u_viewport;\n" \
+    "uniform vec3 u_proj;\n" \
+    "uniform vec2 u_pitch;\n" \
+    "uniform vec4 u_sky;\n" \
+    "uniform vec3 u_skytop;\n" \
+    "uniform vec3 u_skybot;\n" \
+    "uniform int u_fixedrow;\n" \
+    FINISH_GLSL \
+    "void SkyRay(out float a, out float v, out float h, out float mid) {\n" \
+    "    vec2 ndc = (gl_FragCoord.xy - u_viewport.xy) / u_viewport.zw" \
+    " * 2.0 - 1.0;\n" \
+    "    float vu = ndc.y / u_proj.y;\n" \
+    "    float side = ndc.x / u_proj.x;\n" \
+    "    float f = u_pitch.x - vu * u_pitch.y;\n" \
+    "    float up = u_pitch.y + vu * u_pitch.x;\n" \
+    "    a = u_sky.x - atan(side, f) / 6.28318530718;\n" \
+    "    float el = atan(up, length(vec2(f, side)));\n" \
+    "    h = float(textureSize(u_tex, 0).y);\n" \
+    "    mid = mod(u_sky.y, h);\n" \
+    "    float k = max(u_proj.y * u_sky.z, mid / 1.13);\n" \
+    "    v = mid - k * el;\n" \
+    "}\n" \
+    /* the top rows blend into a cap of the top row's average colour, the \
+       bottom rows into the bottom row's: no row is ever smeared */ \
+    "vec3 Edges(vec3 c, float v, float h, float mid) {\n" \
+    "    c = mix(u_skytop, c, smoothstep(0.0, max(mid * 0.4, 1.0), v));\n" \
+    "    c = mix(u_skybot, c, smoothstep(0.0, max((h - mid) * 0.6, 1.0)," \
+    " h - v));\n" \
+    "    if (u_fixedrow == 32) {\n" \
+    "        c = vec3(1.0 - dot(c, vec3(0.299, 0.587, 0.114)));\n" \
+    "    }\n" \
+    "    return c;\n" \
+    "}\n"
+
+// Classic: the palette and COLORMAP, unfiltered.
 static const char sky_fs[] =
-    "in vec2 v_uv;\n"
-    "in vec2 v_light;\n"
-    "in float v_depth;\n"
-    "out vec4 color;\n"
-    "uniform sampler2D u_tex;\n"
+    SKY_RAY_GLSL
     "uniform sampler2D u_colormap;\n"
     "uniform sampler2D u_palette;\n"
-    "uniform vec4 u_viewport;\n"
-    "uniform vec3 u_proj;\n"
-    "uniform vec2 u_pitch;\n"
-    // view angle (turns), texture mid, rows per unit of NDC y, fixed row
-    "uniform vec4 u_sky;\n"
-    "vec3 Texel(int col, int row) {\n"
-    "    int index = int(texelFetch(u_tex, ivec2(col, row), 0).r * 255.0"
-    " + 0.5);\n"
-    "    int pal = int(texelFetch(u_colormap, ivec2(index, int(u_sky.w)),"
-    " 0).r * 255.0 + 0.5);\n"
-    "    return texelFetch(u_palette, ivec2(pal, 0), 0).rgb;\n"
-    "}\n"
-    "vec3 EdgeColor(int row, int width) {\n"
-    "    vec3 sum = vec3(0.0);\n"
-    "    for (int i = 0; i < 16; i++) {\n"
-    "        sum += Texel((i * width) / 16 + width / 32, row);\n"
-    "    }\n"
-    "    return sum / 16.0;\n"
-    "}\n"
+    "uniform sampler2D u_basepal;\n"
     "void main() {\n"
-    "    vec2 ndc = (gl_FragCoord.xy - u_viewport.xy) / u_viewport.zw"
-    " * 2.0 - 1.0;\n"
-    // The pixel's view ray, turned back from the pitched view to level.
-    "    float vu = ndc.y / u_proj.y;\n"
-    "    float side = ndc.x / u_proj.x;\n"
-    "    float f = u_pitch.x - vu * u_pitch.y;\n"
-    "    float up = u_pitch.y + vu * u_pitch.x;\n"
-    "    float a = u_sky.x - atan(side, f) / 6.28318530718;\n"
-    "    float el = atan(up, length(vec2(f, side)));\n"
+    "    float a, v, h, mid;\n"
+    "    SkyRay(a, v, h, mid);\n"
     "    ivec2 size = textureSize(u_tex, 0);\n"
     "    int col = int(floor(fract(a) * 1024.0)) % size.x;\n"
-    "    float h = float(size.y);\n"
-    // the software renderer wraps the rows: its horizon row is the mid
-    // wrapped into the texture
-    "    float mid = mod(u_sky.y, h);\n"
-    // rows per radian: as the software renderer near the horizon, but
-    // steep enough that the texture's top is reached by 55 degrees up
-    "    float k = max(u_proj.y * u_sky.z, mid / 0.96);\n"
-    "    float v = mid - k * el;\n"
-    // then it fades into the top colour over the next 20 degrees
-    "    float fade = k * 0.35;\n"
-    "    if (v < 0.0) {\n"
-    "        float t = clamp(-v / fade, 0.0, 1.0);\n"
-    "        color = vec4(mix(Texel(col, 0), EdgeColor(0, size.x),"
-    " smoothstep(0.0, 1.0, t)), 1.0);\n"
-    "    } else if (v >= h) {\n"
-    "        float t = clamp((v - h) / (fade * 0.3), 0.0, 1.0);\n"
-    "        color = vec4(mix(Texel(col, size.y - 1),"
-    " EdgeColor(size.y - 1, size.x), smoothstep(0.0, 1.0, t)), 1.0);\n"
-    "    } else {\n"
-    "        color = vec4(Texel(col, int(floor(v))), 1.0);\n"
+    "    int index = int(texelFetch(u_tex, ivec2(col, int(clamp(floor(v),"
+    " 0.0, h - 1.0))), 0).r * 255.0 + 0.5);\n"
+    "    int row = u_fixedrow >= 0 ? u_fixedrow : 0;\n"
+    "    int pal = int(texelFetch(u_colormap, ivec2(index, row), 0).r"
+    " * 255.0 + 0.5);\n"
+    "    vec3 c = texelFetch(u_palette, ivec2(pal, 0), 0).rgb;\n"
+    "    float top = smoothstep(0.0, max(mid * 0.4, 1.0), v);\n"
+    "    float bot = smoothstep(0.0, max((h - mid) * 0.6, 1.0), h - v);\n"
+    "    if (top < 1.0 || bot < 1.0) {\n"
+    "        c = mix(Finish(Edges(vec3(0.0), -1.0, h, mid)), c, top);\n"
+    "        c = mix(Finish(Edges(vec3(0.0), h + 1.0, h, mid)), c, bot);\n"
     "    }\n"
+    "    color = vec4(c, 1.0);\n"
+    "}\n";
+
+// True colour: the texture filtered and mipmapped, so the rows that
+// crowd together near the zenith blend instead of shimmering.
+static const char sky_rgb_fs[] =
+    SKY_RAY_GLSL
+    "void main() {\n"
+    "    float a, v, h, mid;\n"
+    "    SkyRay(a, v, h, mid);\n"
+    "    float w = float(textureSize(u_tex, 0).x);\n"
+    "    vec2 uv = vec2(a * 1024.0 / w, clamp(v, 0.5, h - 0.5) / h);\n"
+    // derivatives that ignore the wrap of the angle behind the view
+    "    float dax = dFdx(a), day = dFdy(a);\n"
+    "    dax -= floor(dax + 0.5);\n"
+    "    day -= floor(day + 0.5);\n"
+    "    vec2 gx = vec2(dax * 1024.0 / w, dFdx(v) / h);\n"
+    "    vec2 gy = vec2(day * 1024.0 / w, dFdy(v) / h);\n"
+    "    vec3 c = textureGrad(u_tex, uv, gx, gy).rgb;\n"
+    "    color = vec4(Finish(Edges(c, v, h, mid)), 1.0);\n"
     "}\n";
 
 static void GetUniforms(GLuint prog, uniforms_t *u)
@@ -336,6 +446,13 @@ static void GetUniforms(GLuint prog, uniforms_t *u)
     u->full = qglGetUniformLocation(prog, "u_full");
     u->viewport = qglGetUniformLocation(prog, "u_viewport");
     u->sky = qglGetUniformLocation(prog, "u_sky");
+    u->gamma = qglGetUniformLocation(prog, "u_gamma");
+    u->tintmul = qglGetUniformLocation(prog, "u_tintmul");
+    u->tintadd = qglGetUniformLocation(prog, "u_tintadd");
+    u->banded = qglGetUniformLocation(prog, "u_banded");
+    u->skytop = qglGetUniformLocation(prog, "u_skytop");
+    u->skybot = qglGetUniformLocation(prog, "u_skybot");
+    u->basepal = qglGetUniformLocation(prog, "u_basepal");
 }
 
 static boolean InitGL(void)
@@ -354,7 +471,10 @@ static boolean InitGL(void)
 
     world_prog = I_GL_Program(world_vs, world_fs, attribs, 3);
     sky_prog = I_GL_Program(world_vs, sky_fs, attribs, 3);
-    if (world_prog == 0 || sky_prog == 0)
+    world_rgb_prog = I_GL_Program(world_vs, world_rgb_fs, attribs, 3);
+    sky_rgb_prog = I_GL_Program(world_vs, sky_rgb_fs, attribs, 3);
+    if (world_prog == 0 || sky_prog == 0 || world_rgb_prog == 0
+     || sky_rgb_prog == 0)
     {
         printf("R_GL: shaders failed; using the software renderer\n");
         gl_failed = true;
@@ -364,6 +484,8 @@ static boolean InitGL(void)
     }
     GetUniforms(world_prog, &wu);
     GetUniforms(sky_prog, &su);
+    GetUniforms(world_rgb_prog, &wru);
+    GetUniforms(sky_rgb_prog, &sru);
 
     qglGenVertexArrays(1, &vao);
     qglBindVertexArray(vao);
@@ -392,6 +514,63 @@ static boolean InitGL(void)
     qglTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, 34, 0, GL_RED,
                   GL_UNSIGNED_BYTE, colormap);
 
+    // The base palette, before gamma: true-colour textures are made from
+    // it, and its darkest and brightest entries measure the flash tint.
+    {
+        const byte *pal = W_CacheLumpName("PLAYPAL", PU_STATIC);
+        int lo = 1000, hi = -1;
+        byte rgba[256 * 4];
+
+        memcpy(base_rgb, pal, sizeof(base_rgb));
+        for (i = 0; i < 256; ++i)
+        {
+            const int sum = base_rgb[i * 3] + base_rgb[i * 3 + 1]
+                          + base_rgb[i * 3 + 2];
+
+            if (sum < lo)
+            {
+                lo = sum;
+                black_index = i;
+            }
+            if (sum > hi)
+            {
+                hi = sum;
+                white_index = i;
+            }
+            rgba[i * 4] = base_rgb[i * 3];
+            rgba[i * 4 + 1] = base_rgb[i * 3 + 1];
+            rgba[i * 4 + 2] = base_rgb[i * 3 + 2];
+            rgba[i * 4 + 3] = 255;
+        }
+        qglGenTextures(1, &basepal_tex);
+        qglBindTexture(GL_TEXTURE_2D, basepal_tex);
+        qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        qglTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 1, 0, GL_RGBA,
+                      GL_UNSIGNED_BYTE, rgba);
+    }
+
+    qglGenTextures(1, &gamma_tex);
+    qglBindTexture(GL_TEXTURE_2D, gamma_tex);
+    qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    memcpy(gamma_now, I_GammaTable(), 256);
+    qglTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, 1, 0, GL_RED,
+                  GL_UNSIGNED_BYTE, gamma_now);
+
+    max_aniso = 0.0f;
+    while (qglGetError() != 0)
+    {
+    }
+    qglGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, &max_aniso);
+    if (qglGetError() != 0)
+    {
+        max_aniso = 0.0f;
+    }
+    printf("R_GL: anisotropic filtering up to %gx\n", max_aniso);
+
     num_walltex = numtextures;
     walltex = calloc(num_walltex, sizeof(*walltex));
     num_flattex = numflats;
@@ -411,22 +590,203 @@ boolean R_GL_Active(void)
 // ---------------------------------------------------------------------
 // Textures
 
+// How the textures in the cache were made; when the settings change they
+// are made again.
+static int tex_mode = -1;
+
+static boolean TrueColor(void)
+{
+    return gl_texture_filter > 0 || gl_smooth_light;
+}
+
+static int TexMode(void)
+{
+    return TrueColor() ? 1 + gl_texture_filter * 32 + MIN(gl_anisotropy, 16)
+                       : 0;
+}
+
+static void ResetTextureSet(gltex_t *set, int num)
+{
+    int i;
+
+    for (i = 0; i < num; ++i)
+    {
+        if (set[i].tex != 0)
+        {
+            qglDeleteTextures(1, &set[i].tex);
+            set[i].tex = 0;
+        }
+    }
+}
+
+static void CheckTextureMode(void)
+{
+    const int mode = TexMode();
+
+    if (mode != tex_mode)
+    {
+        if (tex_mode >= 0)
+        {
+            ResetTextureSet(walltex, num_walltex);
+            ResetTextureSet(flattex, num_flattex);
+            ResetTextureSet(spritetex, num_spritetex);
+        }
+        tex_mode = mode;
+    }
+}
+
+// Transparent texels take the colour of their opaque neighbours, so
+// filtering does not draw dark fringes around sprites and masked walls.
+static void BleedEdges(byte *rgba, int w, int h)
+{
+    byte *done = malloc((size_t) w * h);
+    int pass, i, x, y, left;
+
+    for (i = 0; i < w * h; ++i)
+    {
+        done[i] = rgba[i * 4 + 3] != 0;
+    }
+    for (pass = 0; pass < 8; ++pass)
+    {
+        left = 0;
+        for (y = 0; y < h; ++y)
+        {
+            for (x = 0; x < w; ++x)
+            {
+                int sum[3] = { 0, 0, 0 }, n = 0, dx, dy;
+                byte *p = &rgba[(y * w + x) * 4];
+
+                if (done[y * w + x])
+                {
+                    continue;
+                }
+                for (dy = -1; dy <= 1; ++dy)
+                {
+                    for (dx = -1; dx <= 1; ++dx)
+                    {
+                        const int nx = x + dx, ny = y + dy;
+
+                        if (nx >= 0 && nx < w && ny >= 0 && ny < h
+                         && done[ny * w + nx] == 1)
+                        {
+                            const byte *q = &rgba[(ny * w + nx) * 4];
+
+                            sum[0] += q[0];
+                            sum[1] += q[1];
+                            sum[2] += q[2];
+                            ++n;
+                        }
+                    }
+                }
+                if (n > 0)
+                {
+                    p[0] = sum[0] / n;
+                    p[1] = sum[1] / n;
+                    p[2] = sum[2] / n;
+                    done[y * w + x] = 2;
+                }
+                else
+                {
+                    ++left;
+                }
+            }
+        }
+        for (i = 0; i < w * h; ++i)
+        {
+            if (done[i] == 2)
+            {
+                done[i] = 1;
+            }
+        }
+        if (left == 0)
+        {
+            break;
+        }
+    }
+    free(done);
+}
+
+static void RowAverage(const byte *texels, int w, int row, float *out)
+{
+    float sum[3] = { 0, 0, 0 };
+    int x, n = 0;
+
+    for (x = 0; x < w; ++x)
+    {
+        const byte *p = &texels[(row * w + x) * 2];
+
+        if (p[1])
+        {
+            sum[0] += base_rgb[p[0] * 3];
+            sum[1] += base_rgb[p[0] * 3 + 1];
+            sum[2] += base_rgb[p[0] * 3 + 2];
+            ++n;
+        }
+    }
+    n = MAX(n, 1);
+    out[0] = sum[0] / n / 255.0f;
+    out[1] = sum[1] / n / 255.0f;
+    out[2] = sum[2] / n / 255.0f;
+}
+
 static void Upload(gltex_t *t, const byte *texels, int w, int h,
                    boolean repeat)
 {
     qglGenTextures(1, &t->tex);
     qglBindTexture(GL_TEXTURE_2D, t->tex);
-    qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S,
                      repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T,
                      repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     qglPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    qglTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, w, h, 0, GL_RG,
-                  GL_UNSIGNED_BYTE, texels);
     t->w = w;
     t->h = h;
+    RowAverage(texels, w, 0, t->top);
+    RowAverage(texels, w, h - 1, t->bottom);
+
+    if (!TrueColor())
+    {
+        qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        qglTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, w, h, 0, GL_RG,
+                      GL_UNSIGNED_BYTE, texels);
+        return;
+    }
+
+    {
+        static const GLint minf[4] = { GL_NEAREST, GL_NEAREST_MIPMAP_LINEAR,
+                                       GL_LINEAR_MIPMAP_NEAREST,
+                                       GL_LINEAR_MIPMAP_LINEAR };
+        const int filter = BETWEEN(0, 3, gl_texture_filter);
+        byte *rgba = malloc((size_t) w * h * 4);
+        int i;
+
+        for (i = 0; i < w * h; ++i)
+        {
+            const int index = texels[i * 2];
+
+            rgba[i * 4] = base_rgb[index * 3];
+            rgba[i * 4 + 1] = base_rgb[index * 3 + 1];
+            rgba[i * 4 + 2] = base_rgb[index * 3 + 2];
+            rgba[i * 4 + 3] = texels[i * 2 + 1] ? 255 : 0;
+        }
+        BleedEdges(rgba, w, h);
+        qglTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA,
+                      GL_UNSIGNED_BYTE, rgba);
+        free(rgba);
+        qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER,
+                         filter >= 2 ? GL_LINEAR : GL_NEAREST);
+        qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minf[filter]);
+        if (filter > 0)
+        {
+            qglGenerateMipmap(GL_TEXTURE_2D);
+            if (max_aniso > 1.0f && gl_anisotropy > 1)
+            {
+                qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY,
+                                 MIN((float) gl_anisotropy, max_aniso));
+            }
+        }
+    }
 }
 
 void R_GL_DrawPatchInto(const patch_t *patch, int x0, int y0,
@@ -676,6 +1036,23 @@ static int SectorLight(const sector_t *sec)
     return (sec->rlightlevel >> LIGHTSEGSHIFT) + extralight * LIGHTBRIGHT;
 }
 
+// The COLORMAP start row for a sector (plus a wall's fake contrast); with
+// smooth light, between the rows, from the exact light level.
+static float SectorStart(const sector_t *sec, int contrast)
+{
+    float lightnum;
+
+    if (!gl_smooth_light)
+    {
+        return (float) StartMap(SectorLight(sec) + contrast);
+    }
+    lightnum = sec->rlightlevel / (float) (1 << LIGHTSEGSHIFT)
+             + extralight * LIGHTBRIGHT + contrast;
+    lightnum = BETWEEN(0.0f, (float) (LIGHTLEVELS - 1), lightnum);
+    return (LIGHTLEVELS - LIGHTBRIGHT - lightnum) * 2.0f * NUMCOLORMAPS
+           / LIGHTLEVELS;
+}
+
 // ---------------------------------------------------------------------
 // Subsector polygons
 
@@ -838,6 +1215,7 @@ void R_GL_LevelLoaded(void)
 // Per frame geometry
 
 static float view_x, view_y, view_z, view_cos, view_sin;
+static float view_pcos = 1.0f, view_psin = 0.0f;
 
 static boolean IsSky(int pic)
 {
@@ -870,7 +1248,7 @@ static void AddSeg(const seg_t *seg)
     u2 = u1 + len;
     ffloor = front->interpfloorheight / 65536.0f;
     fceil = front->interpceilingheight / 65536.0f;
-    light = (float) StartMap(SectorLight(front) + seg->fakecontrast);
+    light = SectorStart(front, seg->fakecontrast);
 
     if (back == NULL)
     {
@@ -928,7 +1306,7 @@ static void AddSeg(const seg_t *seg)
                 {
                     AddFillQuad(FlatTexture(flattranslation[back->ceilingpic]),
                                 x1, y1, x2, y2, MAX(bceil, ffloor), fceil,
-                                bceil, (float) StartMap(SectorLight(back)));
+                                bceil, SectorStart(back, 0));
                 }
             }
         }
@@ -952,7 +1330,7 @@ static void AddSeg(const seg_t *seg)
             {
                 AddFillQuad(FlatTexture(flattranslation[back->floorpic]),
                             x1, y1, x2, y2, ffloor, MIN(bfloor, fceil),
-                            bfloor, (float) StartMap(SectorLight(back)));
+                            bfloor, SectorStart(back, 0));
             }
         }
 
@@ -993,7 +1371,7 @@ static void AddFlats(int ssnum)
     {
         return;
     }
-    light = (float) StartMap(SectorLight(sec));
+    light = SectorStart(sec, 0);
 
     if (view_z > floorz && !IsSky(sec->floorpic))
     {
@@ -1072,7 +1450,9 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
     fx = ix / 65536.0f;
     fy = iy / 65536.0f;
     depth = (fx - view_x) * view_cos + (fy - view_y) * view_sin;
-    if (depth < 4.0f)
+    // Behind the view (with the pitch: looking down shows what is below)
+    if (depth * view_pcos + (iz / 65536.0f + 32.0f - view_z) * view_psin
+        < -64.0f)
     {
         return;
     }
@@ -1167,7 +1547,7 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
     else
     {
         mode = MODE_SCALE;
-        light = (float) StartMap(SectorLight(sec));
+        light = SectorStart(sec, 0);
     }
 
     {
@@ -1203,6 +1583,270 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
 
     v = AddVerts(t, 6);
     memcpy(v, quad, sizeof(quad));
+}
+
+// ---------------------------------------------------------------------
+// Visibility: the BSP is walked front to back, and an angle clipper (as
+// in GZDoom) remembers which directions solid walls already cover, so
+// only what can be seen is sent to the GPU.  Angles are measured around
+// the view, turned so the view direction is 0x80000000.
+
+typedef struct
+{
+    unsigned lo, hi;    // inclusive
+} cliprange_t;
+
+#define MAXCLIP 2048
+
+static cliprange_t cliprange[MAXCLIP];
+static int num_clip;
+static double clip_vx, clip_vy;
+static int *sector_seen;
+static int num_sector_seen;
+
+static int no_cull = -1;   // -noglcull: send everything (for comparison)
+
+static unsigned ClipAngle(double x, double y)
+{
+    const double a = atan2(y - clip_vy, x - clip_vx);
+    const long long u = (long long) floor(a * (4294967296.0 / (2.0 * M_PI)));
+
+    return (unsigned) u - viewangle + 0x80000000u;
+}
+
+// Is any part of lo..hi (lo <= hi) left uncovered?
+static boolean RangeVisible(unsigned lo, unsigned hi)
+{
+    int i;
+
+    for (i = 0; i < num_clip; ++i)
+    {
+        if (cliprange[i].lo <= lo && cliprange[i].hi >= hi)
+        {
+            return false;
+        }
+        if (cliprange[i].lo > lo)
+        {
+            break;
+        }
+    }
+    return true;
+}
+
+static void AddClipRange(unsigned lo, unsigned hi)
+{
+    cliprange_t merged;
+    int i, first, last;
+
+    // the ranges that overlap or touch lo..hi
+    for (first = 0; first < num_clip
+                    && (unsigned long long) cliprange[first].hi + 1 < lo;
+         ++first)
+    {
+    }
+    for (last = first; last < num_clip
+                       && cliprange[last].lo <= (unsigned long long) hi + 1;
+         ++last)
+    {
+    }
+    merged.lo = lo;
+    merged.hi = hi;
+    if (last > first)
+    {
+        merged.lo = MIN(lo, cliprange[first].lo);
+        merged.hi = MAX(hi, cliprange[last - 1].hi);
+    }
+    else if (num_clip == MAXCLIP)
+    {
+        return;     // full: draw a little more than needed
+    }
+    // replace first..last-1 with merged
+    memmove(&cliprange[first + 1], &cliprange[last],
+            (num_clip - last) * sizeof(cliprange[0]));
+    num_clip -= last - first - 1;
+    cliprange[first] = merged;
+    (void) i;
+}
+
+// lo to hi going anticlockwise, which may wrap through 0.
+static boolean ArcVisible(unsigned lo, unsigned hi)
+{
+    if (lo <= hi)
+    {
+        return RangeVisible(lo, hi);
+    }
+    return RangeVisible(lo, 0xffffffffu) || RangeVisible(0, hi);
+}
+
+static void AddArc(unsigned lo, unsigned hi)
+{
+    if (lo <= hi)
+    {
+        AddClipRange(lo, hi);
+    }
+    else
+    {
+        AddClipRange(lo, 0xffffffffu);
+        AddClipRange(0, hi);
+    }
+}
+
+// Start the frame: everything outside the view's horizontal extent is
+// covered.  Looking far enough up or down, the view sees all around.
+static void ClipStart(void)
+{
+    const float fovk = 1.0f / tanf(R_FieldOfView() * 3.14159265f / 360.0f);
+    const double f_x = fovk * scaledviewwidth_nonwide / (double) scaledviewwidth;
+    const double f_y = fovk * scaledviewwidth_nonwide / (double) viewheight;
+    // the lowest level-forward component of the view's corner rays
+    const double fmin = view_pcos - fabs(view_psin) / f_y;
+
+    clip_vx = viewx / 65536.0;
+    clip_vy = viewy / 65536.0;
+    num_clip = 0;
+    if (no_cull < 0)
+    {
+        no_cull = M_ParmExists("-noglcull");
+    }
+    if (fmin > 0.05 && !no_cull)
+    {
+        double half = atan2(1.0 / f_x, fmin) + 4.0 * M_PI / 180.0;
+        unsigned h;
+
+        if (half < M_PI * 0.98)
+        {
+            h = (unsigned) (half * (4294967296.0 / (2.0 * M_PI)));
+            AddClipRange(0, 0x80000000u - h);
+            AddClipRange(0x80000000u + h, 0xffffffffu);
+        }
+    }
+}
+
+static boolean ClipFull(void)
+{
+    return num_clip == 1 && cliprange[0].lo == 0
+        && cliprange[0].hi == 0xffffffffu;
+}
+
+static boolean BoxVisible(const fixed_t *box)
+{
+    const double top = box[BOXTOP] / 65536.0, bottom = box[BOXBOTTOM] / 65536.0;
+    const double left = box[BOXLEFT] / 65536.0, right = box[BOXRIGHT] / 65536.0;
+    unsigned a[4], ref;
+    int i, lo = 0, hi = 0;
+
+    if (clip_vx >= left - 1.0 && clip_vx <= right + 1.0
+     && clip_vy >= bottom - 1.0 && clip_vy <= top + 1.0)
+    {
+        return true;
+    }
+    a[0] = ClipAngle(left, top);
+    a[1] = ClipAngle(right, top);
+    a[2] = ClipAngle(right, bottom);
+    a[3] = ClipAngle(left, bottom);
+    ref = a[0];
+    for (i = 1; i < 4; ++i)
+    {
+        const int d = (int) (a[i] - ref);
+
+        lo = MIN(lo, d);
+        hi = MAX(hi, d);
+    }
+    return ArcVisible(ref + (unsigned) lo, ref + (unsigned) hi);
+}
+
+static void WalkSeg(const seg_t *seg)
+{
+    const double x1 = seg->v1->x / 65536.0, y1 = seg->v1->y / 65536.0;
+    const double x2 = seg->v2->x / 65536.0, y2 = seg->v2->y / 65536.0;
+    const sector_t *front = seg->frontsector, *back = seg->backsector;
+    unsigned a1, a2;
+
+    // the side facing away
+    if ((x2 - x1) * (clip_vy - y1) - (y2 - y1) * (clip_vx - x1) > 0.0)
+    {
+        return;
+    }
+    a1 = ClipAngle(x1, y1);
+    a2 = ClipAngle(x2, y2);
+    if (a1 - a2 >= 0x80000000u)
+    {
+        return;     // edge on, or seen from behind
+    }
+    if (!ArcVisible(a2, a1))
+    {
+        return;
+    }
+
+    AddSeg(seg);
+    if (seg->linedef != NULL)
+    {
+        seg->linedef->flags |= ML_MAPPED;
+    }
+
+    // Solid: one-sided, or a closed door or lift.
+    if (back == NULL
+     || back->interpceilingheight <= front->interpfloorheight
+     || back->interpfloorheight >= front->interpceilingheight
+     || back->interpceilingheight <= back->interpfloorheight)
+    {
+        if (!no_cull)
+        {
+            AddArc(a2, a1);
+        }
+    }
+}
+
+static void WalkSubsector(int num)
+{
+    const subsector_t *ss = &subsectors[num];
+    sector_t *sec = ss->sector;
+    int i;
+
+    if (sec != NULL)
+    {
+        const int secnum = (int) (sec - sectors);
+
+        if (secnum >= 0 && secnum < num_sector_seen
+         && sector_seen[secnum] != frame_count)
+        {
+            mobj_t *thing;
+
+            sector_seen[secnum] = frame_count;
+            for (thing = sec->thinglist; thing != NULL; thing = thing->snext)
+            {
+                AddThing(thing, sec);
+            }
+        }
+    }
+    if (num < num_sspolys)
+    {
+        AddFlats(num);
+    }
+    for (i = 0; i < ss->numlines; ++i)
+    {
+        WalkSeg(&segs[ss->firstline + i]);
+    }
+}
+
+static void WalkNode(int bspnum)
+{
+    while (!(bspnum & NF_SUBSECTOR))
+    {
+        const node_t *bsp = &nodes[bspnum];
+        const int side = R_PointOnSide(viewx, viewy, (node_t *) bsp);
+
+        if (BoxVisible(bsp->bbox[side]))
+        {
+            WalkNode(bsp->children[side]);
+        }
+        if (ClipFull() || !BoxVisible(bsp->bbox[side ^ 1]))
+        {
+            return;
+        }
+        bspnum = bsp->children[side ^ 1];
+    }
+    WalkSubsector(bspnum == -1 ? 0 : (bspnum & ~NF_SUBSECTOR));
 }
 
 // ---------------------------------------------------------------------
@@ -1265,11 +1909,40 @@ static int CompareTrans(const void *a, const void *b)
 static glvert_t *frame_verts;
 static int frame_max;
 
+// The palette flash as a tint of the base palette, per channel: the
+// current palette's darkest and brightest entries against the base's.
+static void SetFinishUniforms(const uniforms_t *u)
+{
+    float mul[3], add[3];
+    int c;
+
+    for (c = 0; c < 3; ++c)
+    {
+        const float bb = base_rgb[black_index * 3 + c];
+        const float wb = base_rgb[white_index * 3 + c];
+        const float bc = i_raw_palette[black_index * 3 + c];
+        const float wc = i_raw_palette[white_index * 3 + c];
+
+        mul[c] = wb > bb ? (wc - bc) / (wb - bb) : 1.0f;
+        add[c] = (bc - bb * mul[c]) / 255.0f;
+    }
+    qglUniform3f(u->tintmul, mul[0], mul[1], mul[2]);
+    qglUniform3f(u->tintadd, add[0], add[1], add[2]);
+    qglUniform1i(u->gamma, 3);
+    if (u->basepal >= 0)
+    {
+        qglUniform1i(u->basepal, 4);
+    }
+}
+
 void R_GL_RenderView(player_t *player)
 {
     int vp[4];
     int i, total, first, fixedrow;
-    sector_t *sec;
+    const boolean truecolor = TrueColor();
+    const uniforms_t *const wuni = truecolor ? &wru : &wu;
+    const uniforms_t *const suni = truecolor ? &sru : &su;
+    gltex_t *sky;
 
     (void) player;
 
@@ -1281,6 +1954,7 @@ void R_GL_RenderView(player_t *player)
     {
         R_GL_LevelLoaded();
     }
+    CheckTextureMode();
 
     ++frame_count;
     num_used = 0;
@@ -1291,6 +1965,8 @@ void R_GL_RenderView(player_t *player)
     view_z = viewz / 65536.0f;
     view_cos = (float) cos(viewangle * (2.0 * M_PI / 4294967296.0));
     view_sin = (float) sin(viewangle * (2.0 * M_PI / 4294967296.0));
+    view_pcos = (float) cos(r_gl_pitch);
+    view_psin = (float) sin(r_gl_pitch);
 
     for (i = 0; i < numsectors; ++i)
     {
@@ -1298,22 +1974,50 @@ void R_GL_RenderView(player_t *player)
     }
     R_InterpolateTextureOffsets();
 
-    // Geometry
-    for (i = 0; i < numsegs; ++i)
+    // What can be seen, front to back.
+    if (num_sector_seen != numsectors)
     {
-        AddSeg(&segs[i]);
+        free(sector_seen);
+        num_sector_seen = numsectors;
+        sector_seen = calloc(MAX(numsectors, 1), sizeof(*sector_seen));
     }
-    for (i = 0; i < numsubsectors && i < num_sspolys; ++i)
     {
-        AddFlats(i);
-    }
-    for (i = 0, sec = sectors; i < numsectors; ++i, ++sec)
-    {
-        mobj_t *thing;
+        static int stats = -1, frames, walk_us, last_ms;
+        const int t0 = stats ? I_GetTimeUS() : 0;
 
-        for (thing = sec->thinglist; thing != NULL; thing = thing->snext)
+        if (stats < 0)
         {
-            AddThing(thing, sec);
+            stats = M_ParmExists("-glstats");
+        }
+        ClipStart();
+        if (numnodes > 0)
+        {
+            WalkNode(numnodes - 1);
+        }
+        else if (numsubsectors > 0)
+        {
+            WalkSubsector(0);
+        }
+        if (stats)
+        {
+            int n = 0;
+
+            walk_us += I_GetTimeUS() - t0;
+            ++frames;
+            for (i = 0; i < num_used; ++i)
+            {
+                n += used[i]->num;
+            }
+            if (I_GetTimeMS() - last_ms >= 2000)
+            {
+                printf("R_GL: %d batches, %d vertices, %d sprites see-through,"
+                       " walk %.3f ms, %d fps\n", num_used, n, num_trans,
+                       walk_us / 1000.0 / frames,
+                       frames * 1000 / MAX(I_GetTimeMS() - last_ms, 1));
+                frames = 0;
+                walk_us = 0;
+                last_ms = I_GetTimeMS();
+            }
         }
     }
 
@@ -1360,7 +2064,10 @@ void R_GL_RenderView(player_t *player)
     }
 
     qglBindVertexArray(vao);
-    Upload_Verts(frame_verts, total);
+    if (total > 0)
+    {
+        Upload_Verts(frame_verts, total);
+    }
 
     // Viewport: the view window of the 2D buffer, in window pixels.
     I_GL_BufferRectToWindow(viewwindowx, viewwindowy, scaledviewwidth,
@@ -1372,68 +2079,81 @@ void R_GL_RenderView(player_t *player)
     qglClear(GL_DEPTH_BUFFER_BIT);
     qglDisable(GL_BLEND);
 
+    // Gamma, if it changed.
+    if (memcmp(gamma_now, I_GammaTable(), 256) != 0)
+    {
+        memcpy(gamma_now, I_GammaTable(), 256);
+        qglBindTexture(GL_TEXTURE_2D, gamma_tex);
+        qglTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RED,
+                         GL_UNSIGNED_BYTE, gamma_now);
+    }
+
     qglActiveTexture(GL_TEXTURE1);
     qglBindTexture(GL_TEXTURE_2D, colormap_tex);
     qglActiveTexture(GL_TEXTURE2);
     qglBindTexture(GL_TEXTURE_2D, I_GL_PaletteTexture());
+    qglActiveTexture(GL_TEXTURE3);
+    qglBindTexture(GL_TEXTURE_2D, gamma_tex);
+    qglActiveTexture(GL_TEXTURE4);
+    qglBindTexture(GL_TEXTURE_2D, basepal_tex);
     qglActiveTexture(GL_TEXTURE0);
 
     fixedrow = fixedcolormap != NULL
              ? (int) ((fixedcolormap - colormaps) / 256) : -1;
-
-    // Sky behind everything, then the sky "steps" that hide what is
-    // behind them, as the software renderer's sky hack does.
+    // smooth diminishing lighting has more rows; the shaders want 0..33
+    if (fixedrow > 0 && NUMCOLORMAPS != 32)
     {
-        gltex_t *sky = WallTexture(texturetranslation[skytexture]);
-
-        if (sky != NULL)
-        {
-            const float f_y = (float) scaledviewwidth_nonwide / viewheight;
-            float mid = skytexturemid / 65536.0f;
-            float iscale = 320.0f / scaledviewwidth_nonwide;
-
-            if (crispy->stretchsky && sky->h < 200)
-            {
-                iscale = iscale * sky->h / SKYSTRETCH_HEIGHT;
-                mid = mid * sky->h / SKYSTRETCH_HEIGHT;
-            }
-            (void) f_y;
-
-            qglUseProgram(sky_prog);
-            SetCommonUniforms(&su, vp);
-            qglUniform4f(su.sky,
-                         (float) (viewangle / 4294967296.0),
-                         mid, iscale * viewheight / 2.0f, 0.0f);
-            qglBindTexture(GL_TEXTURE_2D, sky->tex);
-
-            qglDisable(GL_DEPTH_TEST);
-            qglDepthMask(GL_FALSE);
-            qglUniform1i(su.full, 1);
-            qglDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-            qglUniform1i(su.full, 0);
-
-            qglEnable(GL_DEPTH_TEST);
-            qglDepthFunc(GL_LEQUAL);
-            qglDepthMask(GL_TRUE);
-            if (sky_batch.frame == frame_count && sky_batch.num > 0)
-            {
-                qglDrawArrays(GL_TRIANGLES, total - num_trans * 6
-                              - sky_batch.num, sky_batch.num);
-            }
-        }
+        fixedrow = fixedrow * 32 / NUMCOLORMAPS;
     }
 
     qglEnable(GL_DEPTH_TEST);
     qglDepthFunc(GL_LEQUAL);
     qglDepthMask(GL_TRUE);
-    qglUseProgram(world_prog);
-    SetCommonUniforms(&wu, vp);
-    qglUniform1i(wu.fixedrow, fixedrow);
-    qglUniform4f(wu.lightparams, (float) LIGHTSCALESHIFT,
+
+    sky = WallTexture(texturetranslation[skytexture]);
+    if (sky != NULL)
+    {
+        float mid = skytexturemid / 65536.0f;
+        float iscale = 320.0f / scaledviewwidth_nonwide;
+
+        if (crispy->stretchsky && sky->h < 200)
+        {
+            iscale = iscale * sky->h / SKYSTRETCH_HEIGHT;
+            mid = mid * sky->h / SKYSTRETCH_HEIGHT;
+        }
+        qglUseProgram(truecolor ? sky_rgb_prog : sky_prog);
+        SetCommonUniforms(suni, vp);
+        SetFinishUniforms(suni);
+        qglUniform1i(suni->fixedrow, fixedrow);
+        qglUniform4f(suni->sky, (float) (viewangle / 4294967296.0),
+                     mid, iscale * viewheight / 2.0f, 0.0f);
+        qglUniform3f(suni->skytop, sky->top[0], sky->top[1], sky->top[2]);
+        qglUniform3f(suni->skybot, sky->bottom[0], sky->bottom[1],
+                     sky->bottom[2]);
+        qglBindTexture(GL_TEXTURE_2D, sky->tex);
+
+        // The sky "steps" first: they hide what is behind them, as the
+        // software renderer's sky hack does.
+        if (sky_batch.frame == frame_count && sky_batch.num > 0)
+        {
+            qglDrawArrays(GL_TRIANGLES, total - num_trans * 6
+                          - sky_batch.num, sky_batch.num);
+        }
+    }
+
+    qglUseProgram(truecolor ? world_rgb_prog : world_prog);
+    SetCommonUniforms(wuni, vp);
+    if (truecolor)
+    {
+        SetFinishUniforms(wuni);
+        qglUniform1i(wuni->banded, !gl_smooth_light);
+    }
+    qglUniform1i(wuni->fixedrow, fixedrow);
+    qglUniform4f(wuni->lightparams, (float) LIGHTSCALESHIFT,
                  (float) MAXLIGHTSCALE, (float) LIGHTZSHIFT,
                  (float) MAXLIGHTZ);
-    qglUniform1f(wu.alpha, 1.0f);
-    qglUniform1i(wu.shadow, 0);
+    qglUniform1f(wuni->alpha, 1.0f);
+    qglUniform1i(wuni->shadow, 0);
 
     first = 0;
     for (i = 0; i < num_used; ++i)
@@ -1447,6 +2167,20 @@ void R_GL_RenderView(player_t *player)
         first += used[i]->num;
     }
 
+    // The sky where nothing else was drawn: only those pixels run its
+    // shader.
+    if (sky != NULL)
+    {
+        qglUseProgram(truecolor ? sky_rgb_prog : sky_prog);
+        qglBindTexture(GL_TEXTURE_2D, sky->tex);
+        qglDepthMask(GL_FALSE);
+        qglUniform1i(suni->full, 1);
+        qglDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        qglUniform1i(suni->full, 0);
+        qglDepthMask(GL_TRUE);
+        qglUseProgram(truecolor ? world_rgb_prog : world_prog);
+    }
+
     if (num_trans > 0)
     {
         first = total - num_trans * 6;
@@ -1455,8 +2189,8 @@ void R_GL_RenderView(player_t *player)
         qglDepthMask(GL_FALSE);
         for (i = 0; i < num_trans; ++i)
         {
-            qglUniform1i(wu.shadow, trans[i].shadow);
-            qglUniform1f(wu.alpha, trans[i].shadow ? 0.45f : 0.66f);
+            qglUniform1i(wuni->shadow, trans[i].shadow);
+            qglUniform1f(wuni->alpha, trans[i].shadow ? 0.45f : 0.66f);
             qglBindTexture(GL_TEXTURE_2D, trans[i].t->tex);
             qglDrawArrays(GL_TRIANGLES, first + i * 6, 6);
         }

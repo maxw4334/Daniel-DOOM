@@ -872,6 +872,9 @@ static default_t extra_defaults_list[] =
     // percentage of the window's (100 = native, 200 = supersampled).
     //
     CONFIG_VARIABLE_INT(gl_render_scale),
+    CONFIG_VARIABLE_INT(gl_texture_filter),
+    CONFIG_VARIABLE_INT(gl_anisotropy),
+    CONFIG_VARIABLE_INT(gl_smooth_light),
 
     //!
     // Maximum number of pixels to use for intermediate scaling buffer.

@@ -1123,10 +1123,21 @@ void I_SetGammaTable (void)
 	}
 }
 
+// [Daniel DOOM] the palette as the game set it, before gamma (the
+// hardware renderer's true-colour view derives its flash tint from it)
+byte i_raw_palette[768];
+
+const byte *I_GammaTable(void)
+{
+    return gamma2table[crispy->gamma];
+}
+
 #ifndef CRISPY_TRUECOLOR
 void I_SetPalette (byte *doompalette)
 {
     int i;
+
+    memcpy(i_raw_palette, doompalette, sizeof(i_raw_palette));
 
     for (i=0; i<256; ++i)
     {
@@ -2352,6 +2363,9 @@ void I_BindVideoVariables(void)
     M_BindIntVariable("force_software_renderer",   &force_software_renderer);
     M_BindIntVariable("vid_hardware",              &vid_hardware);
     M_BindIntVariable("gl_render_scale",           &gl_render_scale);
+    M_BindIntVariable("gl_texture_filter",         &gl_texture_filter);
+    M_BindIntVariable("gl_anisotropy",             &gl_anisotropy);
+    M_BindIntVariable("gl_smooth_light",           &gl_smooth_light);
     M_BindIntVariable("max_scaling_buffer_pixels", &max_scaling_buffer_pixels);
     M_BindIntVariable("window_width",              &window_width);
     M_BindIntVariable("window_height",             &window_height);

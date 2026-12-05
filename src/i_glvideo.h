@@ -78,6 +78,14 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_TEXTURE0               0x84C0
 #define GL_TEXTURE1               0x84C1
 #define GL_TEXTURE2               0x84C2
+#define GL_TEXTURE3               0x84C3
+#define GL_TEXTURE4               0x84C4
+#define GL_NEAREST_MIPMAP_NEAREST 0x2700
+#define GL_LINEAR_MIPMAP_NEAREST  0x2701
+#define GL_NEAREST_MIPMAP_LINEAR  0x2702
+#define GL_LINEAR_MIPMAP_LINEAR   0x2703
+#define GL_TEXTURE_MAX_ANISOTROPY 0x84FE
+#define GL_MAX_TEXTURE_MAX_ANISOTROPY 0x84FF
 #define GL_ARRAY_BUFFER           0x8892
 #define GL_STREAM_DRAW            0x88E0
 #define GL_FRAGMENT_SHADER        0x8B30
@@ -133,6 +141,10 @@ typedef ptrdiff_t GLsizeiptr;
                             const void *data)) \
     X(void, TexParameteri, (GLenum target, GLenum pname, GLint param)) \
     X(void, PixelStorei, (GLenum pname, GLint param)) \
+    X(void, TexParameterf, (GLenum target, GLenum pname, GLfloat param)) \
+    X(void, GenerateMipmap, (GLenum target)) \
+    X(void, GetFloatv, (GLenum pname, GLfloat *v)) \
+    X(void, ColorMask, (GLboolean r, GLboolean g, GLboolean b, GLboolean a)) \
     X(GLuint, CreateShader, (GLenum type)) \
     X(void, ShaderSource, (GLuint s, GLsizei n, const GLchar *const *src, \
                            const GLint *len)) \
@@ -190,6 +202,18 @@ typedef ptrdiff_t GLsizeiptr;
                            extern i_gl_##name##_t qgl##name;
 I_GL_FUNCS
 #undef X
+
+// [Daniel DOOM] hardware renderer look:
+//   gl_texture_filter: 0 none (sharp pixels), 1 none with mipmaps (sharp
+//     up close, no shimmer in the distance), 2 bilinear, 3 trilinear
+//   gl_anisotropy: 1 (off) to 16
+//   gl_smooth_light: 1 light fades smoothly with distance and true colour,
+//     0 the 32 COLORMAP bands of the software renderer
+// With filter 0 and smooth light 0 the 3D view uses the game's palette
+// and COLORMAP exactly, as the software renderer does.
+extern int gl_texture_filter;
+extern int gl_anisotropy;
+extern int gl_smooth_light;
 
 // Ask for an OpenGL window (call before SDL_CreateWindow); returns the
 // extra SDL window flags.

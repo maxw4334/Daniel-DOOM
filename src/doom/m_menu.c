@@ -543,6 +543,8 @@ enum
     launch_version,
     launch_renderer,
     launch_renderer_now,
+    launch_textures,
+    launch_lighting,
     launch_sep_mods,
     launch_mod0,
     launch_mod_last = launch_mod0 + LAUNCH_MAX_MODS - 1,
@@ -558,6 +560,8 @@ static void M_LaunchMod(int choice);
 static void M_LaunchStart(int choice);
 static void M_LaunchRenderer(int choice);
 static void M_LaunchStartup(int choice);
+static void M_LaunchTextures(int choice);
+static void M_LaunchLighting(int choice);
 
 static menuitem_t LaunchMenu[launch_end];
 
@@ -2088,6 +2092,8 @@ static void M_ChangeGame(int choice)
     LaunchMenu[launch_version] = (menuitem_t) {3, "", M_LaunchVersion, 'v'};
     LaunchMenu[launch_renderer] = (menuitem_t) {3, "", M_LaunchRenderer, 'r'};
     LaunchMenu[launch_startup] = (menuitem_t) {3, "", M_LaunchStartup, 'l'};
+    LaunchMenu[launch_textures] = (menuitem_t) {3, "", M_LaunchTextures, 't'};
+    LaunchMenu[launch_lighting] = (menuitem_t) {3, "", M_LaunchLighting, 'i'};
     for (i = 0; i < D_LauncherNumMods() && i < LAUNCH_MAX_MODS; i++)
     {
         LaunchMenu[launch_mod0 + i] = (menuitem_t) {3, "", M_LaunchMod, 'm'};
@@ -2130,6 +2136,21 @@ static void M_LaunchStartup(int choice)
     launcher_at_startup = !launcher_at_startup;
 }
 
+// [Daniel DOOM] hardware renderer look; takes effect at once
+static const char *const texture_filters[] = {
+    "Sharp", "Sharp, mipmapped", "Bilinear", "Trilinear"
+};
+
+static void M_LaunchTextures(int choice)
+{
+    gl_texture_filter = (gl_texture_filter + (choice ? 1 : 3)) % 4;
+}
+
+static void M_LaunchLighting(int choice)
+{
+    gl_smooth_light = !gl_smooth_light;
+}
+
 // [Daniel DOOM] the launcher, at start-up
 void M_OpenLauncher(void)
 {
@@ -2169,6 +2190,17 @@ static void M_DrawChangeGame(void)
         M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_renderer_now,
                     crispy_menu_text);
     }
+
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%sTextures: %s%s", crstr[CR_NONE], crstr[CR_GREEN],
+               texture_filters[BETWEEN(0, 3, gl_texture_filter)]);
+    M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_textures,
+                crispy_menu_text);
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%sLight: %s%s", crstr[CR_NONE], crstr[CR_GREEN],
+               gl_smooth_light ? "Smooth" : "Banded, like software");
+    M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_lighting,
+                crispy_menu_text);
 
     M_DrawCrispnessSeparator(launch_sep_mods, "Mods (the mods folder)");
     if (D_LauncherNumMods() == 0)

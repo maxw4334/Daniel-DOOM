@@ -1212,11 +1212,6 @@ void R_SetupFrame (player_t* player)
 //
 extern void R_DrawPlayerSprites (void);
 
-// [Daniel DOOM] column drawer that draws nothing (hardware renderer)
-static void R_GL_NoColumn (void)
-{
-}
-
 static void R_RenderPlayerView2 (player_t* player);
 
 // [Daniel DOOM] -mtcheck draws every frame twice, on one thread and on
@@ -1292,16 +1287,11 @@ static void R_RenderPlayerView2 (player_t* player)
     }
 
     // [Daniel DOOM] hardware renderer: the GPU draws the 3D view at the
-    // window's resolution; the software BSP walk still runs, drawing
-    // nothing, so the automap learns which lines have been seen.
+    // window's resolution.  Its own BSP walk marks the lines seen for the
+    // automap.
     if (R_GL_Active())
     {
-        void (*const saved) (void) = colfunc;
         int y;
-
-        colfunc = R_GL_NoColumn;
-        R_RenderBSPNode (numnodes-1);
-        colfunc = saved;
 
         R_GL_RenderView (player);
 
