@@ -186,6 +186,14 @@ static void Open(void)
     }
 }
 
+void C_Open(void)
+{
+    if (!consoleactive)
+    {
+        Open();
+    }
+}
+
 static void Close(void)
 {
     consoleactive = false;
@@ -1047,9 +1055,25 @@ boolean C_Responder(event_t *ev)
     {
         return false;
     }
+    if (ev->type == ev_joystick)
+    {
+        // B on a gamepad closes the console (it may have been opened
+        // from the menu with no keyboard at hand).
+        static boolean back_held = true;
+        boolean back = (ev->data1 & JOY_MENU_BACK_BIT) != 0;
+
+        if (back && !back_held)
+        {
+            back_held = true;
+            Close();
+            return true;
+        }
+        back_held = back;
+        return true;
+    }
     if (ev->type != ev_keydown)
     {
-        return ev->type == ev_mouse || ev->type == ev_joystick;
+        return ev->type == ev_mouse;
     }
 
     key = ev->data1;

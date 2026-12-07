@@ -25,6 +25,7 @@ extern boolean consoleactive;
 
 boolean C_Responder(event_t *ev);
 void C_Drawer(void);
+void C_Open(void);
 void C_Execute(const char *line);
 void C_Printf(const char *fmt, ...) PRINTF_ATTR(1, 2);
 

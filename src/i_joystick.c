@@ -1152,6 +1152,8 @@ static const char *TypeName(int type)
     return type >= 0 && type < (int) arrlen(names) ? names[type] : "other";
 }
 
+static void DescribeBindings(void (*print)(const char *fmt, ...));
+
 void I_DescribeGamepad(void (*print)(const char *fmt, ...))
 {
     if (gamepad == NULL)
@@ -1160,6 +1162,7 @@ void I_DescribeGamepad(void (*print)(const char *fmt, ...))
         return;
     }
     print("Pad: %s", SDL_GameControllerName(gamepad));
+    DescribeBindings(print);
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     print("Type: %s; rumble %s; trigger rumble %s",
           TypeName(SDL_GameControllerGetType(gamepad)),
@@ -1237,6 +1240,133 @@ void I_AddGamepadJumpCrouch(void)
 {
     AddGamepadButton(&joybjump, SDL_CONTROLLER_BUTTON_X);
     AddGamepadButton(&joybcrouch, SDL_CONTROLLER_BUTTON_B);
+}
+
+// Daniel DOOM: put an action on a physical button whatever the config
+// says: whichever other action had that button loses it.
+
+static int *const pad_actions[] =
+{
+    &joybfire, &joybuse, &joybstrafe, &joybspeed, &joybstrafeleft,
+    &joybstraferight, &joybprevweapon, &joybnextweapon, &joybjump,
+    &joybcrouch, &joybmenu, &joybautomap, &joybuseartifact,
+    &joybinvleft, &joybinvright, &joybflyup, &joybflydown,
+    &joybflycenter,
+};
+
+static void ForceGamepadButton(int *var, int physical)
+{
+    boolean used[NUM_VIRTUAL_BUTTONS] = {0};
+    int i, slot = -1;
+
+    for (i = 0; i < arrlen(pad_actions); ++i)
+    {
+        int *a = pad_actions[i];
+
+        if (a == var || *a < 0 || *a >= NUM_VIRTUAL_BUTTONS)
+        {
+            continue;
+        }
+        if (joystick_physical_buttons[*a] == physical)
+        {
+            *a = -1;            // that action gives the button up
+        }
+        else
+        {
+            used[*a] = true;
+        }
+    }
+    if (*var >= 0 && *var < NUM_VIRTUAL_BUTTONS && !used[*var])
+    {
+        slot = *var;
+    }
+    for (i = 0; slot < 0 && i < NUM_VIRTUAL_BUTTONS; ++i)
+    {
+        if (!used[i])
+        {
+            slot = i;
+        }
+    }
+    if (slot >= 0)
+    {
+        *var = slot;
+        joystick_physical_buttons[slot] = physical;
+    }
+}
+
+void I_ForceGamepadJumpCrouch(void)
+{
+    ForceGamepadButton(&joybjump, SDL_CONTROLLER_BUTTON_X);
+    ForceGamepadButton(&joybcrouch, SDL_CONTROLLER_BUTTON_B);
+}
+
+static const char *PhysicalName(int physical)
+{
+    static const char *const names[] =
+    {
+        "A", "B", "X", "Y", "Back", "Guide", "Start", "Left stick",
+        "Right stick", "LB", "RB", "D-pad up", "D-pad down",
+        "D-pad left", "D-pad right", "Misc", "Paddle 1", "Paddle 2",
+        "Paddle 3", "Paddle 4", "Touchpad",
+    };
+
+    if (physical == GAMEPAD_BUTTON_TRIGGERLEFT)
+    {
+        return "LT";
+    }
+    if (physical == GAMEPAD_BUTTON_TRIGGERRIGHT)
+    {
+        return "RT";
+    }
+    if (physical >= 0 && physical < arrlen(names))
+    {
+        return names[physical];
+    }
+    return "?";
+}
+
+static void DescribeBindings(void (*print)(const char *fmt, ...))
+{
+    static const struct { int *var; const char *name; } binds[] =
+    {
+        { &joybfire, "fire" }, { &joybuse, "use" }, { &joybspeed, "run" },
+        { &joybjump, "jump" }, { &joybcrouch, "crouch" },
+        { &joybprevweapon, "prev weapon" }, { &joybnextweapon, "next weapon" },
+        { &joybmenu, "menu" }, { &joybautomap, "map" },
+        { &joybstrafe, "strafe" },
+    };
+    char line[160] = "";
+    int i;
+
+    for (i = 0; i < arrlen(binds); ++i)
+    {
+        int v = *binds[i].var;
+        char part[40];
+
+        if (v < 0 || v >= NUM_VIRTUAL_BUTTONS)
+        {
+            M_snprintf(part, sizeof(part), "%s: -", binds[i].name);
+        }
+        else
+        {
+            M_snprintf(part, sizeof(part), "%s: %s", binds[i].name,
+                       PhysicalName(joystick_physical_buttons[v]));
+        }
+        if (strlen(line) + strlen(part) + 3 > 44)
+        {
+            print("%s", line);
+            line[0] = '\0';
+        }
+        if (line[0])
+        {
+            M_StringConcat(line, ", ", sizeof(line));
+        }
+        M_StringConcat(line, part, sizeof(line));
+    }
+    if (line[0])
+    {
+        print("%s", line);
+    }
 }
 
 void I_SetGamepadLookDefaults(void)

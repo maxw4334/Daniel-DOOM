@@ -73,6 +73,7 @@
 #include "v_trans.h" // [crispy] colored "invert mouse" message
 
 #include "d_pwad.h" // [crispy] kex secret level
+#include "c_console.h"
 #include "d_launch.h" // [Daniel DOOM] Change Game
 
 //
@@ -273,6 +274,8 @@ static void M_ClearMenus (void);
 // [Daniel DOOM] Change Game
 static void M_ChangeGame(int choice);
 static void M_DrawChangeGame(void);
+static void M_OpenConsole(int choice); // [Daniel DOOM]
+static int M_ItemY(const menu_t *menu, int item); // [Daniel DOOM]
 
 // [crispy] Crispness menu
 static void M_CrispnessCur(int choice);
@@ -413,6 +416,7 @@ enum
     soundvol,
     crispness, // [crispy] Crispness menu
     changegame, // [Daniel DOOM] Change Game
+    openconsole, // [Daniel DOOM] Console
     opt_end
 } options_e;
 
@@ -429,6 +433,7 @@ menuitem_t OptionsMenu[]=
     // [Daniel DOOM] no graphic: drawn as text by M_DrawOptions, so the
     // other items keep theirs
     {1,"",	M_ChangeGame,'g'},
+    {1,"",	M_OpenConsole,'`'}, // [Daniel DOOM]
 };
 
 menu_t  OptionsDef =
@@ -437,7 +442,7 @@ menu_t  OptionsDef =
     &MainDef,
     OptionsMenu,
     M_DrawOptions,
-    60,30, // [Daniel DOOM] 7 higher (was 37): room for Change Game above the status bar
+    60,19, // [Daniel DOOM] was 37: room for Change Game and Console above the status bar
     0
 };
 
@@ -1713,7 +1718,7 @@ static const char *msgNames[2] = {"M_MSGOFF","M_MSGON"};
 
 void M_DrawOptions(void)
 {
-    V_DrawPatchDirect(108, 15, W_CacheLumpName(DEH_String("M_OPTTTL"),
+    V_DrawPatchDirect(108, 3, W_CacheLumpName(DEH_String("M_OPTTTL"), // [Daniel DOOM] was 15
                                                PU_CACHE));
 	
     if (OptionsDef.lumps_missing == -1)
@@ -1753,9 +1758,12 @@ void M_DrawOptions(void)
     M_DrawThermo(OptionsDef.x,OptionsDef.y+LINEHEIGHT*(scrnsize+1),
 		 9 + (crispy->widescreen ? 6 : 3),screenSize); // [crispy] Crispy HUD
 
-    // [Daniel DOOM] Change Game, in text whatever the other items use
-    M_WriteText(OptionsDef.x, OptionsDef.y + LINEHEIGHT * changegame + 3,
+    // [Daniel DOOM] Change Game and Console, in text whatever the other
+    // items use, on shorter rows so both fit above the status bar
+    M_WriteText(OptionsDef.x, M_ItemY(&OptionsDef, changegame) + 3,
                 "Change Game");
+    M_WriteText(OptionsDef.x, M_ItemY(&OptionsDef, openconsole) + 3,
+                "Console");
 }
 
 // [crispy] mouse sensitivity menu
@@ -2155,6 +2163,13 @@ static void M_ToLauncherResponse(int key)
         return;
     }
     D_OpenExternalLauncher();
+}
+
+// [Daniel DOOM] Options > Console
+static void M_OpenConsole(int choice)
+{
+    M_ClearMenus();
+    C_Open();
 }
 
 static void M_ChangeGame(int choice)
@@ -3768,6 +3783,26 @@ static void M_DrawOPLDev(void)
 // Called after the view has been rendered,
 // but before it has been blitted.
 //
+// [Daniel DOOM] Text-only rows at the foot of the Options menu (Change
+// Game, Console) are 11 pixels tall instead of 16, so they fit above the
+// status bar.
+
+static boolean M_ShortRow(const menu_t *menu, int item)
+{
+    return menu == &OptionsDef && item >= changegame;
+}
+
+static int M_ItemY(const menu_t *menu, int item)
+{
+    int i, y = menu->y;
+
+    for (i = 0; i < item; ++i)
+    {
+        y += M_ShortRow(menu, i) ? 11 : LINEHEIGHT;
+    }
+    return y;
+}
+
 void M_Drawer (void)
 {
     static short	x;
@@ -3859,6 +3894,7 @@ void M_Drawer (void)
     {
         const char *alttext = currentMenu->menuitems[i].alttext;
         name = DEH_String(currentMenu->menuitems[i].name);
+        y = M_ItemY(currentMenu, i); // [Daniel DOOM] short text rows
 
 	if (name[0] && (W_CheckNumForName(name) > 0 || alttext))
 	{
@@ -3881,9 +3917,20 @@ void M_Drawer (void)
 	dp_translation = NULL;
     }
     else
-    V_DrawPatchDirect(x + SKULLXOFF, currentMenu->y - 5 + itemOn*LINEHEIGHT,
-		      W_CacheLumpName(DEH_String(skullName[whichSkull]),
-				      PU_CACHE));
+    {
+	patch_t *skull = W_CacheLumpName(DEH_String(skullName[whichSkull]),
+	                                 PU_CACHE);
+	int sy = M_ItemY(currentMenu, itemOn) - 5;
+
+	// [Daniel DOOM] a short text row: centre on it, and never reach
+	// into the status bar (it is not redrawn under the menu)
+	if (M_ShortRow(currentMenu, itemOn))
+	{
+	    sy = MIN(sy - 3, ORIGHEIGHT - 32 - SHORT(skull->height)
+	                     + SHORT(skull->topoffset));
+	}
+	V_DrawPatchDirect(x + SKULLXOFF, sy, skull);
+    }
 }
 
 

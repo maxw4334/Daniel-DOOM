@@ -541,7 +541,7 @@ void M_ApplyPlatformDefaults(void)
 // changes are left alone.
 //
 
-#define DANIEL_CONTROLS_VERSION 3
+#define DANIEL_CONTROLS_VERSION 4
 
 int M_UpgradeControls(void)
 {
@@ -551,6 +551,9 @@ int M_UpgradeControls(void)
     }
 
     // Version 3: jump and crouch (the caller adds the gamepad buttons).
+    // Version 4: the same, but X and B are taken back from whatever
+    // action an older config had put on them, and jumping is turned on
+    // even if it had been switched off.
     if (!crispy->jump)
     {
         crispy->jump = JUMP_LOW;

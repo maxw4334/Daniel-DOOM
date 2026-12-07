@@ -2077,7 +2077,7 @@ void D_DoomMain (void)
             printf("Controls: mouse and right-stick look with direct aim turned on.\n");
             // fall through
         case 3:
-            I_AddGamepadJumpCrouch();
+            I_ForceGamepadJumpCrouch();
             printf("Controls: jumping on; gamepad X jumps, B crouches (keys / and C).\n");
             break;
     }

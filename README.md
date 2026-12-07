@@ -41,7 +41,8 @@ No id Software data is included or will be committed. You need your own:
 
 ## Console
 
-Press `` ` `` (the key left of 1; rebindable as `key_console`), or tap **CON**
+Press `` ` `` (the key left of 1; rebindable as `key_console`), pick
+**Options > Console** (works from a controller; B closes it), or tap **CON**
 on the touch controls. The game pauses while it is open. Tab completes,
 Up/Down recall earlier lines, PgUp/PgDn scroll. `HELP` lists everything:
 
@@ -55,11 +56,13 @@ Up/Down recall earlier lines, PgUp/PgDn scroll. `HELP` lists everything:
 | `god`, `noclip`, `give all`/`health`/`ammo`/..., `kill` | cheats |
 | `spawn imp` / `spawn spectre` / `spawn 3001` | put a monster or thing in front of you |
 | `pos`, `tp X Y [ANGLE]`, `fps` | where you are; go somewhere; FPS counter |
-| `pad` | the gamepad as SDL sees it, and whether DualSense trigger effects get through |
+| `pad` | the gamepad as SDL sees it, what each button is bound to, and whether DualSense trigger effects get through |
 | `fov [DEGREES]` | field of view, 60 to 130 (Doom's own is 90); also in Crispness, page 1 |
 | `daniel-doom-launcher.exe` (Windows; also opened by starting the game with no arguments, and by Options > Change Game) | pick game, version, level, skill, renderer, monster options and mods (with load order); keyboard, mouse or Xbox controller |
 | Options > Crispness, page 6 | hardware look, each part on its own: colors (true / palette), texture filter, anisotropic filter, light falloff, look up/down (true 3D / sheared), sky (dome / tiled), sprites in floors |
 | `-listiwads file` / `-nolauncher` | write the IWADs found (for the launcher) / start without the launcher |
+| `-viewtest FILE` | for each `X Y ANGLE [PITCH]` line, stand there and save `VT0000.png`..., then quit (renderer comparisons) |
+| `-noglsectorflats` | hardware renderer: build floors per subsector (the old way) instead of whole-sector outlines |
 | `-glstats` / `-noglcull` | hardware renderer: print what is drawn each 2 s / turn visibility culling off (to compare) |
 | `set NAME VALUE`, `cvarlist [part]`, or just `NAME [VALUE]` | any config setting |
 

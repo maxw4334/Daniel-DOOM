@@ -32,6 +32,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "i_system.h"
 #include "i_glvideo.h"
 #include "i_video.h"
 #include "i_swap.h"
@@ -128,6 +129,22 @@ typedef struct
 static sspoly_t *sspolys;
 static int num_sspolys;
 static boolean level_ready;
+
+// Daniel DOOM: whole-sector floors and ceilings, filled from the
+// sector's own outline (even-odd rule), so no part of a floor depends on
+// how the node builder cut the map. Sectors whose outline does not close
+// keep the per-subsector polygons above.
+
+typedef struct
+{
+    float *xy;      // triangles: num * 2 floats
+    int num;        // vertices (a multiple of 3); 0: use the subsectors
+    int drawn;      // frame_count when last added
+} secpoly_t;
+
+static secpoly_t *secpolys;
+static int num_secpolys;
+static int no_sector_flats;     // -noglsectorflats: the old way, to compare
 
 // ---------------------------------------------------------------------
 // GL objects
@@ -1244,6 +1261,302 @@ static void CarveNode(int nodenum, const pt_t *poly, int n)
     free(back);
 }
 
+// One edge of a sector's outline, bottom (y0) to top (y1).
+typedef struct
+{
+    double x0, y0, x1, y1;
+} sedge_t;
+
+static double EdgeX(const sedge_t *e, double y)
+{
+    return e->x0 + (e->x1 - e->x0) * (y - e->y0) / (e->y1 - e->y0);
+}
+
+typedef struct
+{
+    int left, right;    // edge numbers
+    double ybot;        // where this strip started
+    boolean live;
+} strip_t;
+
+static float *tri_out;
+static int tri_num, tri_max;
+
+static void EmitTri(double ax, double ay, double bx, double by,
+                    double cx, double cy)
+{
+    const double area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+
+    if (fabs(area) < 1e-7)
+    {
+        return;
+    }
+    if (tri_num + 3 > tri_max)
+    {
+        tri_max = tri_max ? tri_max * 2 : 192;
+        tri_out = I_Realloc(tri_out, tri_max * 2 * sizeof(float));
+    }
+    tri_out[tri_num * 2 + 0] = (float) ax;
+    tri_out[tri_num * 2 + 1] = (float) ay;
+    tri_out[tri_num * 2 + 2] = (float) bx;
+    tri_out[tri_num * 2 + 3] = (float) by;
+    tri_out[tri_num * 2 + 4] = (float) cx;
+    tri_out[tri_num * 2 + 5] = (float) cy;
+    tri_num += 3;
+}
+
+static void EmitStrip(const sedge_t *edges, const strip_t *st, double ytop)
+{
+    const sedge_t *l = &edges[st->left], *r = &edges[st->right];
+    const double lb = EdgeX(l, st->ybot), lt = EdgeX(l, ytop);
+    const double rb = EdgeX(r, st->ybot), rt = EdgeX(r, ytop);
+
+    EmitTri(lb, st->ybot, lt, ytop, rt, ytop);
+    EmitTri(lb, st->ybot, rt, ytop, rb, st->ybot);
+}
+
+static int CompareDouble(const void *a, const void *b)
+{
+    const double x = *(const double *) a, y = *(const double *) b;
+
+    return x < y ? -1 : x > y;
+}
+
+static const sedge_t *sort_edges;
+static double sort_y;
+
+static int CompareEdgeAtY(const void *a, const void *b)
+{
+    const double xa = EdgeX(&sort_edges[*(const int *) a], sort_y);
+    const double xb = EdgeX(&sort_edges[*(const int *) b], sort_y);
+
+    return xa < xb ? -1 : xa > xb;
+}
+
+// Fill one sector: sweep it bottom to top in strips between the heights
+// of its vertices, pair up the edges crossing each strip (even-odd), and
+// grow a trapezoid upward for as long as the same two edges bound it.
+// Returns false if the outline is not closed.
+
+static boolean BuildSectorPolys(const sector_t *sec, secpoly_t *out)
+{
+    sedge_t *edges;
+    double *ys;
+    int *active;
+    strip_t *open, *next;
+    int numedges = 0, numys = 0, numopen = 0, i, j, k;
+    int balance_bad = 0;
+    boolean pruned, *keep;
+
+    out->num = 0;
+    edges = malloc((sec->linecount + 1) * sizeof(*edges));
+    ys = malloc((sec->linecount * 2 + 2) * sizeof(*ys));
+
+    // Mapper errors leave dangling chains of lines (a line whose far
+    // end no other line of the sector touches, e.g. Doom 2 MAP22's
+    // torch niches).  They enclose nothing, so drop them, then require
+    // what remains to be closed: each vertex used an even number of times.
+    keep = malloc((sec->linecount + 1) * sizeof(*keep));
+    for (i = 0; i < sec->linecount; ++i)
+    {
+        keep[i] = sec->lines[i]->frontsector != sec->lines[i]->backsector;
+    }
+    do
+    {
+        pruned = false;
+        for (i = 0; i < sec->linecount; ++i)
+        {
+            const line_t *ld = sec->lines[i];
+            int uses1 = 0, uses2 = 0;
+
+            if (!keep[i])
+            {
+                continue;
+            }
+            for (j = 0; j < sec->linecount; ++j)
+            {
+                const line_t *o = sec->lines[j];
+
+                if (!keep[j])
+                {
+                    continue;
+                }
+                uses1 += (o->v1 == ld->v1) + (o->v2 == ld->v1);
+                uses2 += (o->v1 == ld->v2) + (o->v2 == ld->v2);
+            }
+            if (uses1 == 1 || uses2 == 1)
+            {
+                keep[i] = false;
+                pruned = true;
+                continue;
+            }
+            if (!pruned)
+            {
+                balance_bad += (uses1 & 1) + (uses2 & 1);
+            }
+        }
+        if (pruned)
+        {
+            balance_bad = 0;
+        }
+    } while (pruned);
+
+    for (i = 0; i < sec->linecount; ++i)
+    {
+        const line_t *ld = sec->lines[i];
+        double x1, y1, x2, y2;
+
+        if (!keep[i])
+        {
+            continue;
+        }
+        x1 = ld->v1->x / 65536.0;
+        y1 = ld->v1->y / 65536.0;
+        x2 = ld->v2->x / 65536.0;
+        y2 = ld->v2->y / 65536.0;
+        ys[numys++] = y1;
+        ys[numys++] = y2;
+        if (y1 == y2)
+        {
+            continue;   // flat edges bound no strip
+        }
+        if (y1 > y2)
+        {
+            double t = x1; x1 = x2; x2 = t;
+            t = y1; y1 = y2; y2 = t;
+        }
+        edges[numedges].x0 = x1;
+        edges[numedges].y0 = y1;
+        edges[numedges].x1 = x2;
+        edges[numedges].y1 = y2;
+        ++numedges;
+    }
+
+    free(keep);
+    if (balance_bad || numedges < 2)
+    {
+        free(edges);
+        free(ys);
+        return false;
+    }
+
+    qsort(ys, numys, sizeof(*ys), CompareDouble);
+    for (i = 1, j = 1; i < numys; ++i)
+    {
+        if (ys[i] != ys[j - 1])
+        {
+            ys[j++] = ys[i];
+        }
+    }
+    numys = j;
+
+    active = malloc(numedges * sizeof(*active));
+    open = calloc(numedges, sizeof(*open));
+    next = calloc(numedges, sizeof(*next));
+    tri_num = 0;
+    sort_edges = edges;
+
+    for (k = 0; k + 1 < numys; ++k)
+    {
+        const double ya = ys[k], yb = ys[k + 1];
+        int numactive = 0, numnext = 0;
+
+        for (i = 0; i < numedges; ++i)
+        {
+            if (edges[i].y0 <= ya && edges[i].y1 >= yb)
+            {
+                active[numactive++] = i;
+            }
+        }
+        sort_y = (ya + yb) * 0.5;
+        qsort(active, numactive, sizeof(*active), CompareEdgeAtY);
+
+        if (numactive & 1)
+        {
+            // Two outlines cross here; the even-odd rule cannot pair
+            // these up, so this sector is drawn the old way.
+            free(edges); free(ys); free(active); free(open); free(next);
+            tri_num = 0;
+            return false;
+        }
+
+        // Continue strips whose two edges still bound this slab; close
+        // the others.
+        for (i = 0; i + 1 < numactive; i += 2)
+        {
+            strip_t st = { active[i], active[i + 1], ya, true };
+
+            for (j = 0; j < numopen; ++j)
+            {
+                if (open[j].live && open[j].left == st.left
+                 && open[j].right == st.right)
+                {
+                    st.ybot = open[j].ybot;
+                    open[j].live = false;
+                    break;
+                }
+            }
+            next[numnext++] = st;
+        }
+        for (j = 0; j < numopen; ++j)
+        {
+            if (open[j].live)
+            {
+                EmitStrip(edges, &open[j], ya);
+            }
+        }
+        memcpy(open, next, numnext * sizeof(*open));
+        numopen = numnext;
+    }
+    for (j = 0; j < numopen; ++j)
+    {
+        EmitStrip(edges, &open[j], ys[numys - 1]);
+    }
+
+    free(edges);
+    free(ys);
+    free(active);
+    free(open);
+    free(next);
+
+    if (tri_num == 0)
+    {
+        return false;
+    }
+    out->xy = malloc(tri_num * 2 * sizeof(float));
+    memcpy(out->xy, tri_out, tri_num * 2 * sizeof(float));
+    out->num = tri_num;
+    return true;
+}
+
+static void BuildAllSectorPolys(void)
+{
+    int i, fallback = 0;
+
+    for (i = 0; i < num_secpolys; ++i)
+    {
+        free(secpolys[i].xy);
+    }
+    free(secpolys);
+    num_secpolys = numsectors;
+    secpolys = calloc(MAX(num_secpolys, 1), sizeof(*secpolys));
+    no_sector_flats = M_ParmExists("-noglsectorflats");
+
+    for (i = 0; i < numsectors; ++i)
+    {
+        secpolys[i].drawn = -1;
+        if (!BuildSectorPolys(&sectors[i], &secpolys[i]))
+        {
+            ++fallback;
+        }
+    }
+    if (fallback > 0)
+    {
+        printf("R_GL: %d of %d sectors have open outlines; drawn per "
+               "subsector\n", fallback, numsectors);
+    }
+}
+
 void R_GL_LevelLoaded(void)
 {
     double minx = 1e9, miny = 1e9, maxx = -1e9, maxy = -1e9;
@@ -1286,6 +1599,7 @@ void R_GL_LevelLoaded(void)
     {
         CarveSubsector(0, box, 4);
     }
+    BuildAllSectorPolys();
     level_ready = true;
 }
 
@@ -1436,6 +1750,40 @@ static void AddSeg(const seg_t *seg)
     }
 }
 
+static void AddSectorFlats(const sector_t *sec, secpoly_t *sp)
+{
+    const float floorz = sec->interpfloorheight / 65536.0f;
+    const float ceilz = sec->interpceilingheight / 65536.0f;
+    const float light = SectorStart(sec, 0);
+    int pass, i;
+
+    sp->drawn = frame_count;
+    for (pass = 0; pass < 2; ++pass)
+    {
+        const float z = pass ? ceilz : floorz;
+        const int pic = pass ? sec->ceilingpic : sec->floorpic;
+        gltex_t *t;
+        glvert_t *v;
+
+        if ((pass ? view_z >= ceilz : view_z <= floorz) || IsSky(pic))
+        {
+            continue;
+        }
+        t = FlatTexture(flattranslation[pic]);
+        if (t == NULL)
+        {
+            continue;
+        }
+        v = AddVerts(t, sp->num);
+        for (i = 0; i < sp->num; ++i)
+        {
+            const float x = sp->xy[i * 2], y = sp->xy[i * 2 + 1];
+
+            SetVert(&v[i], x, y, z, x / 64.0f, -y / 64.0f, light, MODE_FLAT);
+        }
+    }
+}
+
 static void AddFlats(int ssnum)
 {
     const sspoly_t *p = &sspolys[ssnum];
@@ -1444,6 +1792,21 @@ static void AddFlats(int ssnum)
     const float ceilz = sec->interpceilingheight / 65536.0f;
     float light;
     int i;
+
+    // Daniel DOOM: the whole sector at once, when its outline allows
+    {
+        const int secnum = (int) (sec - sectors);
+
+        if (secnum >= 0 && secnum < num_secpolys && secpolys[secnum].num > 0
+         && !no_sector_flats)
+        {
+            if (secpolys[secnum].drawn != frame_count)
+            {
+                AddSectorFlats(sec, &secpolys[secnum]);
+            }
+            return;
+        }
+    }
 
     if (p->num < 3)
     {

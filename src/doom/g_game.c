@@ -1462,6 +1462,8 @@ static void G_CrispyScreenShot()
 // G_Ticker
 // Make ticcmd_ts for the players.
 //
+static void G_ViewTest(void);
+
 void G_Ticker (void) 
 { 
     int		i;
@@ -1472,6 +1474,8 @@ void G_Ticker (void)
     for (i=0 ; i<MAXPLAYERS ; i++) 
 	if (playeringame[i] && players[i].playerstate == PST_REBORN) 
 	    G_DoReborn (i);
+
+    G_ViewTest(); // [Daniel DOOM] -viewtest
     
     // do things to change the game state
     while (gameaction != ga_nothing) 
@@ -1992,6 +1996,83 @@ void G_DoReborn (int playernum)
 } 
  
  
+
+// [Daniel DOOM] -viewtest FILE: renderer testing.  Each line of FILE is
+// "X Y ANGLE [PITCH]"; the player is put there in turn and a screenshot
+// is taken of each view, then the game quits.  Compare runs with
+// -software and -hardware to find where the two renderers differ.
+
+static void G_ViewTestShot(void)
+{
+    V_ScreenShot("VT%04i.%s");
+}
+
+static void G_ViewTest(void)
+{
+    static FILE *f;
+    static boolean started, done;
+    static int phase;
+    static char line[128];
+    player_t *p = &players[consoleplayer];
+
+    if (done || gamestate != GS_LEVEL || p->mo == NULL)
+    {
+        return;
+    }
+    if (!started)
+    {
+        int i = M_CheckParmWithArgs("-viewtest", 1);
+
+        started = true;
+        if (i <= 0 || (f = M_fopen(myargv[i + 1], "r")) == NULL)
+        {
+            done = true;
+            return;
+        }
+    }
+    if (phase == 0)
+    {
+        int x, y, a, pitch = 0;
+
+        if (fgets(line, sizeof(line), f) == NULL)
+        {
+            fclose(f);
+            done = true;
+            I_Quit();
+            return;
+        }
+        if (sscanf(line, "%d %d %d %d", &x, &y, &a, &pitch) < 3)
+        {
+            return;
+        }
+        p->cheats |= CF_GODMODE;
+        p->health = p->mo->health = 100;
+        p->playerstate = PST_LIVE;
+        p->viewheight = VIEWHEIGHT;
+        P_TeleportMove(p->mo, x * FRACUNIT, y * FRACUNIT);
+        p->mo->z = p->mo->floorz;
+        p->mo->angle = (angle_t) (((int64_t) a % 360) * ANG1);
+        p->lookdir = pitch;
+        p->viewz = p->mo->z + p->viewheight;
+        p->mo->oldx = p->mo->x;
+        p->mo->oldy = p->mo->y;
+        p->mo->oldz = p->mo->z;
+        p->mo->oldangle = p->mo->angle;
+        p->oldviewz = p->viewz;
+        p->oldlookdir = p->lookdir;
+        p->bob = 0;
+        p->mo->momx = p->mo->momy = p->mo->momz = 0;
+        printf("viewtest: %d %d %d -> z %d sector %d\n", x, y, a,
+               p->mo->z >> FRACBITS,
+               (int) (p->mo->subsector->sector - sectors));
+    }
+    else if (phase == 4)
+    {
+        crispy->post_rendering_hook = G_ViewTestShot;
+    }
+    phase = (phase + 1) % 6;
+}
+
 void G_ScreenShot (void) 
 { 
     gameaction = ga_screenshot; 
