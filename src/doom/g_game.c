@@ -249,6 +249,7 @@ static int      joyxmove;
 static int      joyymove;
 static int      joystrafemove;
 static int      joylook; // [crispy]
+static boolean  joyturn_frame; // [Daniel DOOM] stick turned per frame
 static boolean  joyarray[MAX_JOY_BUTTONS + 1]; 
 static boolean *joybuttons = &joyarray[1];		// allow [-1] 
  
@@ -605,7 +606,11 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
 	    angle -= angleturn[tspeed];
 	if (gamekeydown[key_left] || mousebuttons[mousebturnleft])
 	    angle += angleturn[tspeed];
-        if (use_analog && joyxmove)
+        if (joyturn_frame)
+        {
+            // [Daniel DOOM] already turned in G_PrepTiccmd
+        }
+        else if (use_analog && joyxmove)
         {
             // Cubic response curve allows for finer control when stick
             // deflection is small.
@@ -1428,6 +1433,36 @@ void G_PrepTiccmd (void)
 {
     const boolean strafe = gamekeydown[key_strafe] ||
         mousebuttons[mousebstrafe] || joybuttons[joybstrafe];
+
+    // [Daniel DOOM] read the turning stick every frame and turn by the share
+    // of a tic that has passed, the way the mouse does, instead of once a
+    // tic: at 35 updates a second a stick feels sluggish at high frame rates.
+    {
+        static uint64_t last_us;
+        const uint64_t now_us = I_GetTimeUS();
+        double tics = last_us ? (double) (now_us - last_us) * TICRATE / 1000000.0
+                              : 0.0;
+        int joyturn;
+
+        last_us = now_us;
+        if (tics > 1.0)
+        {
+            tics = 1.0;
+        }
+
+        joyturn_frame = use_analog && !strafe && gamestate == GS_LEVEL
+                     && !menuactive && !paused && I_ReadJoystickTurn(&joyturn);
+        if (joyturn_frame && joyturn && joystick_turn_sensitivity)
+        {
+            fixed_t j = FixedMul(FixedMul(joyturn, joyturn), joyturn);
+
+            j = j * joystick_turn_sensitivity / 10;
+            localview.rawangle -= (double) FixedMul(angleturn[1], j) * tics;
+            basecmd.angleturn = CarryAngle(localview.rawangle);
+            localview.angle = crispy->fliplevels ?
+                -(basecmd.angleturn << 16) : (basecmd.angleturn << 16);
+        }
+    }
 
     if (mousex && !strafe)
     {

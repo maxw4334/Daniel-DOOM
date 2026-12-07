@@ -251,8 +251,11 @@ boolean I_GL_Active(void)
     return gl_active;
 }
 
+static boolean gl_vsync_on;
+
 void I_GL_SetVsync(boolean vsync)
 {
+    gl_vsync_on = vsync;
     // Adaptive vsync where the driver has it, plain vsync otherwise.
     if (vsync)
     {
@@ -463,6 +466,14 @@ void I_GL_Present(const byte *buffer, int w, int h, int display_h,
     qglBlitFramebuffer(0, 0, fbo_w, fbo_h, 0, 0, dw, dh, GL_COLOR_BUFFER_BIT,
                        (fbo_w == dw && fbo_h == dh) ? GL_NEAREST : GL_LINEAR);
     SDL_GL_SwapWindow(gl_window);
+
+    // With vsync the driver may queue up to three frames ahead of the
+    // screen, each one a refresh of input lag.  Waiting for the swap here
+    // keeps it to the frame being shown.
+    if (gl_vsync_on)
+    {
+        qglFinish();
+    }
 
     BindFrame();
 }

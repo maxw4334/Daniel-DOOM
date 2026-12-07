@@ -36,6 +36,7 @@
 
 static SDL_GameController *gamepad = NULL;
 static SDL_Joystick *joystick = NULL;
+static int GetAxisState(int axis, int invert, int dead_zone);
 static boolean gamepad_subsystem = false;
 
 // Configuration variables:
@@ -532,6 +533,43 @@ void I_UpdateGamepad(void)
 
         D_PostEvent(&ev);
     }
+}
+
+// Daniel DOOM: the turn axis as it stands now, read once a frame so that
+// turning on a stick is as smooth as on a mouse.  Returns false when there
+// is no stick to read.
+boolean I_ReadJoystickTurn(int *value)
+{
+    if (!usejoystick)
+    {
+        return false;
+    }
+
+    if (use_gamepad)
+    {
+        int axis_values[SDL_CONTROLLER_AXIS_MAX];
+        int i;
+
+        if (gamepad == NULL || joystick_x_axis >= SDL_CONTROLLER_AXIS_MAX)
+        {
+            return false;
+        }
+        for (i = 0; i < SDL_CONTROLLER_AXIS_MAX; i++)
+        {
+            axis_values[i] = SDL_GameControllerGetAxis(gamepad, i);
+        }
+        *value = GetAxisStateGamepad(axis_values, joystick_x_axis,
+                                     joystick_x_invert, joystick_x_dead_zone);
+        return true;
+    }
+
+    if (joystick == NULL)
+    {
+        return false;
+    }
+    *value = GetAxisState(joystick_x_axis, joystick_x_invert,
+                          joystick_x_dead_zone);
+    return true;
 }
 
 void I_ShutdownJoystick(void)

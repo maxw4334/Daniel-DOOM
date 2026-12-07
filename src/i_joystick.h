@@ -113,6 +113,7 @@ extern int joystick_look_sensitivity;
 void I_InitJoystick(void);
 void I_ShutdownJoystick(void);
 void I_UpdateJoystick(void);
+boolean I_ReadJoystickTurn(int *value);
 
 void I_BindJoystickVariables(void);
 void I_SetModernGamepadDefaults(void);

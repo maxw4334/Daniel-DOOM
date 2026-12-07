@@ -188,6 +188,7 @@ typedef ptrdiff_t GLsizeiptr;
                                   const void *ptr)) \
     X(void, EnableVertexAttribArray, (GLuint index)) \
     X(void, DrawArrays, (GLenum mode, GLint first, GLsizei count)) \
+    X(void, Finish, (void)) \
     X(void, GenFramebuffers, (GLsizei n, GLuint *f)) \
     X(void, DeleteFramebuffers, (GLsizei n, const GLuint *f)) \
     X(void, BindFramebuffer, (GLenum target, GLuint f)) \
