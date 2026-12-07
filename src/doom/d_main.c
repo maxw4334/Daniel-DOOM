@@ -2598,7 +2598,9 @@ void D_DoomMain (void)
 		D_LoadSigilWads();
 	}
 
-	if (gamemission == doom2)
+	// [Daniel DOOM] not under PlayStation Doom: the expansions' own
+	// texture lists replace the PlayStation one, and their maps are PC maps
+	if (gamemission == doom2 && !psxmode)
 	{
 		D_LoadNerveWad();
 		D_LoadMasterlevelsWad();
