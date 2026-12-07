@@ -31,7 +31,7 @@
 #include "psx_conv.h"
 
 // Bump when the converted output changes so old caches are rebuilt.
-#define CONV_VERSION "DDPSX 6"
+#define CONV_VERSION "DDPSX 7"
 
 boolean psxmode = false;
 psxmapinfo_t psxmaps[PSX_NUMMAPS + 1];
@@ -1507,6 +1507,12 @@ char *PSX_PrepareIWAD(const char *src, const char *doom2)
             if (!strcmp(nm, "F_END") || !strcmp(nm, "FF_END")) { in_flats = false; continue; }
             if (!strcmp(nm, "P_START") || !strcmp(nm, "PP_START")) { in_patches = true; continue; }
             if (!strcmp(nm, "P_END") || !strcmp(nm, "PP_END")) { in_patches = false; continue; }
+            if (in_flats && !strcmp(nm, "GRNROCK"))
+            {
+                // the border and widescreen status bar background
+                OutLump(nm, d2file + pos, size, false);
+                continue;
+            }
             if (in_flats || in_patches)
             {
                 continue;

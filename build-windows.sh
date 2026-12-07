@@ -2,6 +2,7 @@
 # Cross-compile the Windows build: ./build-windows.sh  ->  build-win/src/*.exe
 set -e
 cd "$(dirname "$0")"
+tools/check-shaders.sh   # NVIDIA rejects GLSL that Mesa lets through
 touch src/doom/c_console.c src/i_video.c   # the console and title show this build's date and time
 [ -f win-deps/lib/libSDL2.dll.a ] || win-deps/setup.sh
 [ -f win-deps/lib/libfluidsynth.a ] && [ -f "win-deps/soundfonts/GeneralUser GS.sf2" ] || win-deps/fluidsynth.sh

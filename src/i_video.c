@@ -155,6 +155,10 @@ static int max_scaling_buffer_pixels = 16000000;
 
 int fullscreen = true;
 
+// [Daniel DOOM] fullscreen that takes the display over (a mode change at
+// the desktop's own size and refresh rate) instead of a borderless window
+int fullscreen_exclusive = false;
+
 // Aspect ratio correction mode
 
 int aspect_ratio_correct = true;
@@ -178,15 +182,15 @@ int force_software_renderer = false;
 
 // [Daniel DOOM] Hardware (OpenGL) renderer: 0 = software, 1 = hardware.
 // The 3D view's resolution is gl_render_scale percent of the window's.
-int vid_hardware = 0;
+int vid_hardware = 1;
 int gl_render_scale = 100;
 static boolean gl_unavailable;
 
 // -hardware / -software override the setting for this run only.
 static boolean WantHardware(void)
 {
-#ifdef __ANDROID__
-    // OpenGL 3.3 is a desktop API; phones have OpenGL ES.
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
+    // OpenGL 3.3 is a desktop API; phones and browsers have OpenGL ES.
     return false;
 #endif
     //!
@@ -479,32 +483,72 @@ static boolean ToggleFullScreenKeyShortcut(SDL_Keysym *sym)
             sym->scancode == SDL_SCANCODE_KP_ENTER) && (sym->mod & flags) != 0;
 }
 
-static void I_ToggleFullScreen(void)
+// [Daniel DOOM] 0 windowed, 1 fullscreen (borderless), 2 exclusive
+int I_GetDisplayMode(void)
 {
-    unsigned int flags = 0;
+    return !fullscreen ? 0 : fullscreen_exclusive ? 2 : 1;
+}
 
-    // TODO: Consider implementing fullscreen toggle for SDL_WINDOW_FULLSCREEN
-    // (mode-changing) setup. This is hard because we have to shut down and
-    // restart again.
-    if (fullscreen_width != 0 || fullscreen_height != 0)
+static boolean ExclusiveSize(void)
+{
+    return fullscreen_exclusive
+        || fullscreen_width != 0 || fullscreen_height != 0;
+}
+
+void I_SetDisplayMode(int mode)
+{
+    mode = BETWEEN(0, 2, mode);
+    fullscreen = mode != 0;
+    if (mode != 0)
+    {
+        fullscreen_exclusive = mode == 2;
+    }
+    if (screen == NULL)
     {
         return;
     }
 
-    fullscreen = !fullscreen;
-
-    if (fullscreen)
+    if (mode == 0)
     {
-        flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-    }
-
-    SDL_SetWindowFullscreen(screen, flags);
-
-    if (!fullscreen)
-    {
+        SDL_SetWindowFullscreen(screen, 0);
         AdjustWindowSize();
         SDL_SetWindowSize(screen, window_width, window_height);
     }
+    else if (!ExclusiveSize())
+    {
+        SDL_SetWindowFullscreen(screen, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    }
+    else
+    {
+        SDL_DisplayMode dm;
+        const int d = SDL_GetWindowDisplayIndex(screen);
+
+        // the desktop's size and refresh rate, or the configured size
+        if (SDL_GetDesktopDisplayMode(d < 0 ? 0 : d, &dm) == 0)
+        {
+            if (fullscreen_width != 0 && fullscreen_height != 0)
+            {
+                SDL_DisplayMode want = dm, got;
+
+                want.w = fullscreen_width;
+                want.h = fullscreen_height;
+                if (SDL_GetClosestDisplayMode(d < 0 ? 0 : d, &want, &got))
+                {
+                    dm = got;
+                }
+            }
+            SDL_SetWindowDisplayMode(screen, &dm);
+        }
+        // from borderless to exclusive, SDL wants windowed in between
+        SDL_SetWindowFullscreen(screen, 0);
+        SDL_SetWindowFullscreen(screen, SDL_WINDOW_FULLSCREEN);
+    }
+}
+
+static void I_ToggleFullScreen(void)
+{
+    // Alt+Enter: windowed, or back to the last kind of fullscreen
+    I_SetDisplayMode(fullscreen ? 0 : fullscreen_exclusive ? 2 : 1);
 }
 
 void I_GetEvent(void)
@@ -1659,7 +1703,7 @@ static void SetVideoMode(void)
 
     if (fullscreen)
     {
-        if (fullscreen_width == 0 && fullscreen_height == 0)
+        if (!ExclusiveSize())
         {
             // This window_flags means "Never change the screen resolution!
             // Instead, draw to the entire screen by scaling the texture
@@ -1668,8 +1712,17 @@ static void SetVideoMode(void)
         }
         else
         {
+            SDL_DisplayMode dm;
+
+            // [Daniel DOOM] exclusive at the desktop's size by default
             w = fullscreen_width;
             h = fullscreen_height;
+            if ((w == 0 || h == 0)
+             && SDL_GetDesktopDisplayMode(video_display, &dm) == 0)
+            {
+                w = dm.w;
+                h = dm.h;
+            }
             window_flags |= SDL_WINDOW_FULLSCREEN;
         }
     }
@@ -2352,6 +2405,7 @@ void I_BindVideoVariables(void)
 {
     M_BindIntVariable("use_mouse",                 &usemouse);
     M_BindIntVariable("fullscreen",                &fullscreen);
+    M_BindIntVariable("fullscreen_exclusive",      &fullscreen_exclusive);
     M_BindIntVariable("video_display",             &video_display);
     M_BindIntVariable("aspect_ratio_correct",      &aspect_ratio_correct);
     M_BindIntVariable("integer_scaling",           &integer_scaling);

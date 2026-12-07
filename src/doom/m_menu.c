@@ -275,6 +275,7 @@ static void M_ClearMenus (void);
 static void M_ChangeGame(int choice);
 static void M_DrawChangeGame(void);
 static void M_OpenConsole(int choice); // [Daniel DOOM]
+static void M_ChangeDisplayMode(int choice); // [Daniel DOOM]
 static int M_ItemY(const menu_t *menu, int item); // [Daniel DOOM]
 
 // [crispy] Crispness menu
@@ -299,6 +300,7 @@ enum
     savegame,
     readthis,
     quitdoom,
+    displaymode, // [Daniel DOOM] Display: windowed / fullscreen / exclusive
     main_end
 } main_e;
 
@@ -310,7 +312,8 @@ menuitem_t MainMenu[]=
     {1,"M_SAVEG",M_SaveGame,'s'},
     // Another hickup with Special edition.
     {1,"M_RDTHIS",M_ReadThis,'r'},
-    {1,"M_QUITG",M_QuitDOOM,'q'}
+    {1,"M_QUITG",M_QuitDOOM,'q'},
+    {2,"",M_ChangeDisplayMode,'d'}, // [Daniel DOOM] drawn as text
 };
 
 menu_t  MainDef =
@@ -319,7 +322,7 @@ menu_t  MainDef =
     NULL,
     MainMenu,
     M_DrawMainMenu,
-    97,64,
+    97,63, // [Daniel DOOM] was 64: room for Display above the status bar
     0
 };
 
@@ -1478,6 +1481,24 @@ void M_DrawMainMenu(void)
 
     V_DrawPatchDirect(94, 2,
                       W_CacheLumpName(DEH_String("M_DOOM"), PU_CACHE));
+
+    // [Daniel DOOM] Display, in text, on a short last row
+    {
+        static const char *const names[3] =
+            { "Windowed", "Fullscreen", "Exclusive" };
+        char text[48];
+
+        M_snprintf(text, sizeof(text), "Display: %s",
+                   names[I_GetDisplayMode()]);
+        M_WriteText(MainDef.x, M_ItemY(&MainDef, MainDef.numitems - 1) + 1,
+                    text);
+    }
+}
+
+// [Daniel DOOM] Display: left goes back, right and Enter go forward
+static void M_ChangeDisplayMode(int choice)
+{
+    I_SetDisplayMode((I_GetDisplayMode() + (choice ? 1 : 2)) % 3);
 }
 
 
@@ -3796,7 +3817,8 @@ static void M_DrawOPLDev(void)
 
 static boolean M_ShortRow(const menu_t *menu, int item)
 {
-    return menu == &OptionsDef && item >= changegame;
+    return (menu == &OptionsDef && item >= changegame)
+        || (menu == &MainDef && item == menu->numitems - 1);
 }
 
 static int M_ItemY(const menu_t *menu, int item)
@@ -4033,6 +4055,7 @@ void M_Init (void)
                   && W_CheckNumForName("HELP") >= 0))
     {
         MainMenu[readthis] = MainMenu[quitdoom];
+        MainMenu[quitdoom] = MainMenu[displaymode]; // [Daniel DOOM]
         MainDef.numitems--;
         MainDef.y += 8;
         NewDef.prevMenu = &MainDef;

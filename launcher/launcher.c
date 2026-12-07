@@ -852,7 +852,7 @@ static int GameConfigHardware(void)
     wchar_t path[MAX_PATH];
     DWORD n;
     char *text, *p;
-    int hw = 0;
+    int hw = 1;     // hardware unless the game's config says otherwise
 
     _snwprintf(path, MAX_PATH, L"%s\\daniel-doom.cfg", exedir);
     text = ReadAll(path, &n);

@@ -30,6 +30,13 @@
 #include "SDL.h"
 
 #include "doomtype.h"
+
+// [Daniel DOOM] on laptops with two GPUs, ask the NVIDIA and AMD drivers
+// for the fast one, so OpenGL does not land on the integrated graphics.
+#ifdef _WIN32
+__declspec(dllexport) unsigned long NvOptimusEnablement = 1;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+#endif
 #include "i_system.h"
 #include "m_argv.h"
 #include "m_misc.h"

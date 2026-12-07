@@ -249,10 +249,10 @@ static const char world_fs[] =
     // [Daniel DOOM] PlayStation light: x = LIGHTLEVELS, y = LIGHTBRIGHT\n"
     "uniform vec2 u_psx;\n"
     "uniform sampler2D u_psxlight;\n"
-    "float PsxRow(float start, float depth, bool flat) {\n"
+    "float PsxRow(float start, float depth, bool isflat) {\n"
     "    float lightnum = u_psx.x - u_psx.y - start * u_psx.x / 64.0;\n"
     "    float level = clamp((lightnum + 0.5) * 256.0 / u_psx.x, 0.0, 255.0);\n"
-    "    float inten = flat ? 160.0 - depth * 0.5 : 32768.0 / depth;\n"
+    "    float inten = isflat ? 160.0 - depth * 0.5 : 32768.0 / depth;\n"
     "    inten = clamp(inten, 64.0, 160.0);\n"
     "    return clamp(32.0 - inten * level * 256.0 / 163840.0, -19.0, 31.0);\n"
     "}\n"
@@ -348,10 +348,10 @@ static const char world_rgb_fs[] =
     // [Daniel DOOM] PlayStation light: x = LIGHTLEVELS, y = LIGHTBRIGHT\n"
     "uniform vec2 u_psx;\n"
     "uniform sampler2D u_psxlight;\n"
-    "float PsxRow(float start, float depth, bool flat) {\n"
+    "float PsxRow(float start, float depth, bool isflat) {\n"
     "    float lightnum = u_psx.x - u_psx.y - start * u_psx.x / 64.0;\n"
     "    float level = clamp((lightnum + 0.5) * 256.0 / u_psx.x, 0.0, 255.0);\n"
-    "    float inten = flat ? 160.0 - depth * 0.5 : 32768.0 / depth;\n"
+    "    float inten = isflat ? 160.0 - depth * 0.5 : 32768.0 / depth;\n"
     "    inten = clamp(inten, 64.0, 160.0);\n"
     "    return clamp(32.0 - inten * level * 256.0 / 163840.0, -19.0, 31.0);\n"
     "}\n"
@@ -2573,10 +2573,17 @@ void R_GL_RenderView(player_t *player)
     const uniforms_t *const suni = truecolor ? &sru : &su;
     gltex_t *sky;
 
-    (void) player;
-
     if (!InitGL())
     {
+        static boolean warned;
+
+        // [Daniel DOOM] say so on screen, not only in the log
+        if (!warned && player != NULL)
+        {
+            warned = true;
+            player->message = "HARDWARE RENDERER FAILED: USING SOFTWARE "
+                              "(SEE DANIEL-DOOM.LOG)";
+        }
         return;
     }
     if (!level_ready || num_sspolys != numsubsectors)

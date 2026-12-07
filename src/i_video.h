@@ -147,6 +147,9 @@ extern pixel_t *I_VideoBuffer;
 extern int screen_width;
 extern int screen_height;
 extern int fullscreen;
+extern int fullscreen_exclusive; // [Daniel DOOM]
+int I_GetDisplayMode(void); // [Daniel DOOM] 0 windowed, 1 fullscreen, 2 exclusive
+void I_SetDisplayMode(int mode);
 extern int aspect_ratio_correct;
 extern int integer_scaling;
 extern int smooth_pixel_scaling;

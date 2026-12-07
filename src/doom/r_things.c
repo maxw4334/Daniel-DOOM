@@ -1221,7 +1221,9 @@ void R_DrawPSprite (pspdef_t* psp, psprnum_t psprnum) // [crispy] differentiate 
         }
     }
 
-    // [crispy] free look
+    // [crispy] free look (the PlayStation placement above is already
+    // measured from the view's bottom edge, whatever the pitch)
+    if (!psxmode)
     vis->texturemid += FixedMul(((centery - viewheight / 2) << FRACBITS),
         SQUAREPIXELS ? FixedDiv(pspriteiscale, pixelaspect) : pspriteiscale) >> detailshift;
 

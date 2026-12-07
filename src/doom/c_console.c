@@ -785,6 +785,25 @@ static void Cmd_Fov(int argc, char **argv)
              R_FieldOfView());
 }
 
+// Look up (positive) or down; the units are those of the look keys.
+static void Cmd_Look(int argc, char **argv)
+{
+    player_t *p = Player();
+
+    if (argc >= 2)
+    {
+        const int up = P_TruePitch() ? TRUEPITCH_MAX : LOOKDIRMAX;
+        const int down = P_TruePitch() ? TRUEPITCH_MAX : LOOKDIRMIN;
+
+        p->lookdir = BETWEEN(-down * MLOOKUNIT, up * MLOOKUNIT,
+                             atoi(argv[1]) * MLOOKUNIT);
+        p->oldlookdir = p->lookdir;
+    }
+    C_Printf("Looking %d (up to %d up, %d down).", p->lookdir / MLOOKUNIT,
+             P_TruePitch() ? TRUEPITCH_MAX : LOOKDIRMAX,
+             P_TruePitch() ? TRUEPITCH_MAX : LOOKDIRMIN);
+}
+
 static void Cmd_Fps(int argc, char **argv)
 {
     crispy->showfps = !crispy->showfps;
@@ -893,6 +912,7 @@ static const command_t commands[] = {
     {"pad",       NULL,       Cmd_Pad,       "",           "the gamepad, as the game sees it"},
     {"tp",        "teleport", Cmd_Tp,        "X Y [ANGLE]", "go to a place on the map"},
     {"fov",       NULL,       Cmd_Fov,       "[DEGREES]",  "field of view"},
+    {"look",      NULL,       Cmd_Look,      "[AMOUNT]",   "look up (+) or down (-)"},
     {"fps",       NULL,       Cmd_Fps,       "",           "FPS counter on or off"},
     {"set",       "get",      Cmd_Set,       "NAME [VALUE]", "show or change any setting"},
     {"cvarlist",  NULL,       Cmd_CvarList,  "[PART]",     "list the settings"},
