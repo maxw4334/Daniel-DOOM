@@ -1201,6 +1201,52 @@ static char *CachePath(void)
     return M_StringJoin(configdir, "psxdoom-converted.wad", NULL);
 }
 
+// [Daniel DOOM] The PSXCONV stamp of a converted WAD, if it has one.
+static boolean ReadStamp(const char *path, char *buf, int bufsize)
+{
+    FILE *f = M_fopen(path, "rb");
+    byte head[12], e[16];
+    boolean ok = false;
+    int n, dir, i;
+
+    if (f == NULL)
+    {
+        return false;
+    }
+    if (fread(head, 1, 12, f) == 12
+     && (!memcmp(head, "IWAD", 4) || !memcmp(head, "PWAD", 4)))
+    {
+        n = RdLong(head + 4);
+        dir = RdLong(head + 8);
+        for (i = n - 1; i >= 0 && i >= n - 4; i--)
+        {
+            fseek(f, dir + i * 16, SEEK_SET);
+            if (fread(e, 1, 16, f) == 16 && !strncmp((char *) e + 8, "PSXCONV", 8))
+            {
+                int size = RdLong(e + 4);
+
+                memset(buf, 0, bufsize);
+                fseek(f, RdLong(e), SEEK_SET);
+                ok = size < bufsize && fread(buf, 1, size, f) == (size_t) size;
+                break;
+            }
+        }
+    }
+    fclose(f);
+    return ok;
+}
+
+int PSX_ConvertedWad(const char *path)
+{
+    char buf[128];
+
+    if (!ReadStamp(path, buf, sizeof(buf)))
+    {
+        return 0;
+    }
+    return strncmp(buf, CONV_VERSION " ", strlen(CONV_VERSION) + 1) ? 2 : 1;
+}
+
 static boolean CacheValid(const char *path, const char *stamp)
 {
     FILE *f = M_fopen(path, "rb");

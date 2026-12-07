@@ -88,4 +88,8 @@ int PSX_Cluster(int map);
 int PSX_NextMap(int map, boolean secret);
 boolean PSX_FinaleAfter(int map, int next);
 
+// [Daniel DOOM] 0: not a converted PlayStation WAD; 1: one from this
+// version of the converter; 2: one from an older version.
+int PSX_ConvertedWad(const char *path);
+
 #endif

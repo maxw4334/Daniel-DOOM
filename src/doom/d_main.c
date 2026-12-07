@@ -2132,6 +2132,73 @@ void D_DoomMain (void)
         }
         psxmode = true;
     }
+    else
+    {
+        // [Daniel DOOM] a converted PlayStation WAD loaded by hand, as the
+        // IWAD or as a mod, is PlayStation Doom too: without PlayStation
+        // rules its weapons, lights and sky come out wrong.
+        int ip = M_CheckParmWithArgs("-iwad", 1);
+        int fp = M_CheckParm("-file");
+        int i;
+
+        int last = 0;
+
+        // the -file list runs up to the next option
+        if (fp > 0)
+        {
+            for (last = fp + 1; last < myargc && myargv[last][0] != '-'; last++);
+        }
+        for (i = 1; i < myargc && !psxmode; i++)
+        {
+            int kind;
+
+            if (!(ip > 0 && i == ip + 1) && !(fp > 0 && i > fp && i < last))
+            {
+                continue;
+            }
+            kind = PSX_ConvertedWad(myargv[i]);
+            if (kind != 0)
+            {
+                char *conv = myargv[i];
+
+                // ticked as a mod: play it as the IWAD instead, as -psx
+                // does (on top of Doom II its flats and lights go wrong)
+                if (i != ip + 1)
+                {
+                    memmove(&myargv[i], &myargv[i + 1],
+                            (myargc - i - 1) * sizeof(char *));
+                    --myargc;
+                    if (ip > 0)
+                    {
+                        if (ip > i)
+                        {
+                            --ip;
+                        }
+                        myargv[ip + 1] = conv;
+                    }
+                    else
+                    {
+                        char **args = malloc((myargc + 2) * sizeof(char *));
+
+                        memcpy(args, myargv, myargc * sizeof(char *));
+                        args[myargc] = "-iwad";
+                        args[myargc + 1] = conv;
+                        myargv = args;
+                        myargc += 2;
+                    }
+                }
+                psxmode = true;
+                printf("PlayStation Doom: %s is a converted PlayStation "
+                       "WAD; PlayStation rules on.\n", conv);
+                if (kind == 2)
+                {
+                    printf("PlayStation Doom: it was made by an older "
+                           "version; start PlayStation Doom from the disc "
+                           "to update it.\n");
+                }
+            }
+        }
+    }
 
     iwadfile = D_FindIWAD(IWAD_MASK_DOOM, &gamemission);
 

@@ -1273,6 +1273,21 @@ R_InitBuffer
 //  for variable screen sizes
 // Also draws a beveled edge.
 //
+// [Daniel DOOM] The border flat, or another if a WAD lacks it (an
+// older converted PlayStation WAD has no GRNROCK).
+int R_BorderFlat(const char *name)
+{
+    static const char *const others[] = { "GRNROCK", "FLOOR7_2", "F_SKY1" };
+    int lump = W_CheckNumForName(name);
+    size_t i;
+
+    for (i = 0; lump < 0 && i < sizeof(others) / sizeof(*others); i++)
+    {
+        lump = W_CheckNumForName(DEH_String(others[i]));
+    }
+    return lump >= 0 ? lump : W_GetNumForName(name);
+}
+
 void R_FillBackScreen (void) 
 { 
     byte*	src;
@@ -1316,7 +1331,7 @@ void R_FillBackScreen (void)
     else
 	name = name1;
     
-    src = W_CacheLumpName(name, PU_CACHE); 
+    src = W_CacheLumpNum(R_BorderFlat(name), PU_CACHE);
     dest = background_buffer;
 	 
     // [crispy] use unified flat filling function
