@@ -535,6 +535,12 @@ R_DrawVisSprite
 	
     dc_iscale = (SQUAREPIXELS ? FixedDiv(abs(vis->xiscale), pixelaspect)
                                : abs(vis->xiscale))>>detailshift;
+    // [Daniel DOOM] a PlayStation weapon is drawn 5/4 wide and 5/6 tall:
+    // step down its columns at 6/5, not at the 4/5 used across them
+    if (vis->psxweapon)
+    {
+        dc_iscale = FixedMul(dc_iscale, 3 * FRACUNIT / 2);
+    }
     dc_texturemid = vis->texturemid;
     frac = vis->startfrac;
     spryscale = vis->scale;
@@ -768,6 +774,7 @@ void R_ProjectSprite (mobj_t* thing)
     vis->translation = NULL; // [crispy] no color translation
     vis->mobjflags = thing->flags;
     vis->psxblend = psxmode ? PSX_BlendMode(thing) + 1 : 0;
+    vis->psxweapon = 0;
     vis->scale = yscale<<detailshift;
     vis->gx = interpx;
     vis->gy = interpy;
@@ -1134,6 +1141,7 @@ void R_DrawPSprite (pspdef_t* psp, psprnum_t psprnum) // [crispy] differentiate 
                                    FRACUNIT * 126 / 125);
         vis->xiscale = FixedMul(vis->xiscale, 4 * FRACUNIT / 5);
     }
+    vis->psxweapon = psxmode;
     
     if (vis->x1 > x1)
 	vis->startfrac += vis->xiscale*(vis->x1-x1);

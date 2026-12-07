@@ -427,6 +427,7 @@ typedef struct vissprite_s
 #endif
     // [Daniel DOOM] PlayStation blend mode + 1 (0: solid)
     byte			psxblend;
+    byte psxweapon; // [Daniel DOOM] PSX weapon: taller than wide in texels
     
 } vissprite_t;
 
