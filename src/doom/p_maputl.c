@@ -918,7 +918,11 @@ static void InterceptsOverrun(int num_intercepts, intercept_t *intercept)
 {
     int location;
 
-    if (num_intercepts <= MAXINTERCEPTS_ORIGINAL)
+    // [Daniel DOOM] emulate only while a demo plays or records; in normal
+    // play the overrun moves bmaporgx/bmaporgy, so collision checks read the
+    // wrong blockmap cells and monsters walk through walls and off ledges
+    // (NUTS.WAD: barons falling into the cyberdemon pit).
+    if (num_intercepts <= MAXINTERCEPTS_ORIGINAL || !(demoplayback || demorecording))
     {
         // No overrun
 

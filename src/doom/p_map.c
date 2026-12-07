@@ -272,7 +272,9 @@ boolean PIT_CheckLine (line_t* ld)
 	numspechit++;
 
         // fraggle: spechits overrun emulation code from prboom-plus
-        if (numspechit > MAXSPECIALCROSS_ORIGINAL)
+        // [Daniel DOOM] only while a demo plays or records: the emulated
+        // overrun scribbles over tmbbox and lets things pass walls (NUTS.WAD)
+        if (numspechit > MAXSPECIALCROSS_ORIGINAL && (demoplayback || demorecording))
         {
             // [crispy] print a warning
             if (numspechit == MAXSPECIALCROSS_ORIGINAL + 1)
