@@ -1476,6 +1476,46 @@ void G_Ticker (void)
 	    G_DoReborn (i);
 
     G_ViewTest(); // [Daniel DOOM] -viewtest
+
+    // [Daniel DOOM] -demogod: keep the player alive while a demo plays,
+    // so a benchmark demo (e.g. NUTS.WAD) keeps every monster fighting.
+    // Playback no longer matches the recording; for timing only.
+    {
+        static int demogod = -1;
+
+        if (demogod < 0)
+        {
+            demogod = M_ParmExists("-demogod");
+        }
+        if (demogod && demoplayback && players[consoleplayer].mo != NULL)
+        {
+            players[consoleplayer].cheats |= CF_GODMODE;
+            players[consoleplayer].health = 100;
+            players[consoleplayer].mo->health = 100;
+            players[consoleplayer].playerstate = PST_LIVE;
+            if (leveltime % 350 == 0)
+            {
+                thinker_t *th;
+                int alive = 0, awake = 0;
+
+                for (th = thinkercap.next; th != &thinkercap; th = th->next)
+                {
+                    if (th->function.acp1 == (actionf_p1) P_MobjThinker)
+                    {
+                        mobj_t *mo = (mobj_t *) th;
+
+                        if ((mo->flags & MF_COUNTKILL) && mo->health > 0)
+                        {
+                            alive++;
+                            awake += mo->target != NULL;
+                        }
+                    }
+                }
+                fprintf(stderr, "demogod: tic %d, %d monsters alive, %d awake\n",
+                        leveltime, alive, awake);
+            }
+        }
+    }
     
     // do things to change the game state
     while (gameaction != ga_nothing) 
@@ -2066,7 +2106,7 @@ static void G_ViewTest(void)
                p->mo->z >> FRACBITS,
                (int) (p->mo->subsector->sector - sectors));
     }
-    else if (phase == 4)
+    else if (phase == 4 && !M_ParmExists("-viewtestnoshot"))
     {
         crispy->post_rendering_hook = G_ViewTestShot;
     }
