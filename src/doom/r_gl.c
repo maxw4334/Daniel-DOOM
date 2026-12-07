@@ -153,6 +153,7 @@ static int no_sector_flats;     // -noglsectorflats: the old way, to compare
 static boolean gl_ready, gl_failed;
 static GLuint world_prog, sky_prog, world_rgb_prog, sky_rgb_prog;
 static GLuint gamma_tex, basepal_tex;
+static GLuint psxlight_tex;     // [Daniel DOOM] PlayStation light colours
 static byte base_rgb[768];         // PLAYPAL 0, before gamma
 static int black_index, white_index;
 static byte gamma_now[256];
@@ -165,6 +166,7 @@ typedef struct
 {
     GLint viewpos, viewz, fwd, right, proj, pitch, zparams;
     GLint tex, colormap, palette, fixedrow, lightparams, alpha, shadow, psx;
+    GLint psxlight;
     GLint full, viewport, sky;
     GLint gamma, tintmul, tintadd, banded, skytop, skybot, basepal, skydome;
 } uniforms_t;
@@ -232,6 +234,7 @@ static const char world_fs[] =
     "in vec3 v_world;\n"
     // [Daniel DOOM] PlayStation light: x = LIGHTLEVELS, y = LIGHTBRIGHT\n"
     "uniform vec2 u_psx;\n"
+    "uniform sampler2D u_psxlight;\n"
     "float PsxRow(float start, float depth, bool flat) {\n"
     "    float lightnum = u_psx.x - u_psx.y - start * u_psx.x / 64.0;\n"
     "    float level = clamp((lightnum + 0.5) * 256.0 / u_psx.x, 0.0, 255.0);\n"
@@ -280,11 +283,19 @@ static const char world_fs[] =
     "        row = int(light.x) - int(j) / 2;\n"
     "    }\n"
     "    row = clamp(row, 0, 31);\n"
-    "    if (u_psx.x > 0.0 && u_fixedrow < 0 && light.y < 1.5)\n"
-    "        row = int(floor(PsxRow(light.x, depth, light.y > 0.5)));\n"
+    // PlayStation: the light colour's COLORMAP set, 4 across
+    "    int set = 0;\n"
+    "    if (u_psx.x > 0.0 && u_fixedrow < 0) {\n"
+    "        float col = floor(light.x / 256.0);\n"
+    "        float lx = light.x - col * 256.0;\n"
+    "        set = int(col);\n"
+    "        row = light.y > 1.5 ? int(lx + 0.5) - 19\n"
+    "            : int(floor(PsxRow(lx, depth, light.y > 0.5)));\n"
+    "    }\n"
     "    if (u_fixedrow >= 0) row = u_fixedrow;\n"
     "    if (u_psx.x > 0.0) row += 19;\n"
-    "    int pal = int(texelFetch(u_colormap, ivec2(index, row), 0).r"
+    "    int pal = int(texelFetch(u_colormap, ivec2(index + 256 * (set % 4),"
+    " row + 53 * (set / 4)), 0).r"
     " * 255.0 + 0.5);\n"
     "    color = vec4(texelFetch(u_palette, ivec2(pal, 0), 0).rgb,"
     " u_alpha);\n"
@@ -322,6 +333,7 @@ static const char world_rgb_fs[] =
     "uniform float u_viewz;\n"
     // [Daniel DOOM] PlayStation light: x = LIGHTLEVELS, y = LIGHTBRIGHT\n"
     "uniform vec2 u_psx;\n"
+    "uniform sampler2D u_psxlight;\n"
     "float PsxRow(float start, float depth, bool flat) {\n"
     "    float lightnum = u_psx.x - u_psx.y - start * u_psx.x / 64.0;\n"
     "    float level = clamp((lightnum + 0.5) * 256.0 / u_psx.x, 0.0, 255.0);\n"
@@ -367,13 +379,19 @@ static const char world_rgb_fs[] =
     "    }\n"
     "    if (u_banded != 0) row = floor(row);\n"
     "    row = clamp(row, 0.0, 31.0);\n"
-    "    if (u_psx.x > 0.0 && u_fixedrow < 0 && light.y < 1.5)\n"
-    "        row = PsxRow(light.x, depth, light.y > 0.5);\n"
+    "    vec3 tint = vec3(1.0);\n"
+    "    if (u_psx.x > 0.0 && u_fixedrow < 0) {\n"
+    "        float col = floor(light.x / 256.0);\n"
+    "        float lx = light.x - col * 256.0;\n"
+    "        tint = texelFetch(u_psxlight, ivec2(int(col), 0), 0).rgb;\n"
+    "        row = light.y > 1.5 ? floor(lx + 0.5) - 19.0\n"
+    "            : PsxRow(lx, depth, light.y > 0.5);\n"
+    "    }\n"
     "    vec3 c = t.rgb;\n"
     "    if (u_fixedrow == 32) {\n"
     "        c = vec3(1.0 - dot(c, vec3(0.299, 0.587, 0.114)));\n"
     "    } else {\n"
-    "        c *= (1.0 - row / 32.0) * (u_psx.x > 0.0 ? 1.25 : 1.0);\n"
+    "        c *= (1.0 - row / 32.0) * (u_psx.x > 0.0 ? 1.25 : 1.0) * tint;\n"
     "    }\n"
     "    color = vec4(Finish(c), u_alpha);\n"
     "}\n";
@@ -492,6 +510,7 @@ static void GetUniforms(GLuint prog, uniforms_t *u)
     u->fixedrow = qglGetUniformLocation(prog, "u_fixedrow");
     u->lightparams = qglGetUniformLocation(prog, "u_lightparams");
     u->psx = qglGetUniformLocation(prog, "u_psx");
+    u->psxlight = qglGetUniformLocation(prog, "u_psxlight");
     u->alpha = qglGetUniformLocation(prog, "u_alpha");
     u->shadow = qglGetUniformLocation(prog, "u_shadow");
     u->full = qglGetUniformLocation(prog, "u_full");
@@ -563,10 +582,53 @@ static boolean InitGL(void)
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     qglPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    // [Daniel DOOM] PSX: overbright rows come first (see psx_conv.c)
-    qglTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256,
-                  W_LumpLength(W_GetNumForName("COLORMAP")) / 256, 0, GL_RED,
-                  GL_UNSIGNED_BYTE, colormap);
+    // [Daniel DOOM] PSX: overbright rows come first (see psx_conv.c), and
+    // with coloured light the 256 sets lie 4 across, 64 down.
+    if (psxcolored)
+    {
+        const byte *sets = W_CacheLumpName("PSXCMAPS", PU_STATIC);
+        byte *grid = calloc(1024 * 64 * 53, 1);
+        int s, r;
+
+        for (s = 0; s < 256; s++)
+        {
+            for (r = 0; r < 53; r++)
+            {
+                memcpy(grid + ((s / 4) * 53 + r) * 1024 + (s % 4) * 256,
+                       sets + s * PSX_CMAPSIZE + r * 256, 256);
+            }
+        }
+        qglTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 1024, 64 * 53, 0, GL_RED,
+                      GL_UNSIGNED_BYTE, grid);
+        free(grid);
+    }
+    else
+    {
+        qglTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256,
+                      W_LumpLength(W_GetNumForName("COLORMAP")) / 256, 0,
+                      GL_RED, GL_UNSIGNED_BYTE, colormap);
+    }
+    // the light colours themselves, for the true-colour shader
+    {
+        byte rgba[256 * 4];
+        int k;
+
+        for (k = 0; k < 256; k++)
+        {
+            const boolean white = k == 0 || !psxmode;
+
+            rgba[k * 4] = white ? 255 : psxlights[k][0];
+            rgba[k * 4 + 1] = white ? 255 : psxlights[k][1];
+            rgba[k * 4 + 2] = white ? 255 : psxlights[k][2];
+            rgba[k * 4 + 3] = 255;
+        }
+        qglGenTextures(1, &psxlight_tex);
+        qglBindTexture(GL_TEXTURE_2D, psxlight_tex);
+        qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        qglTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 256, 1, 0, GL_RGBA,
+                      GL_UNSIGNED_BYTE, rgba);
+    }
 
     // The base palette, before gamma: true-colour textures are made from
     // it, and its darkest and brightest entries measure the flash tint.
@@ -1090,9 +1152,20 @@ static int SectorLight(const sector_t *sec)
     return (sec->rlightlevel >> LIGHTSEGSHIFT) + extralight * LIGHTBRIGHT;
 }
 
-// The COLORMAP start row for a sector (plus a wall's fake contrast); with
-// smooth light, between the rows, from the exact light level.
+static float SectorStartRow(const sector_t *sec, int contrast);
+
+// The COLORMAP start row for a sector (plus a wall's fake contrast); in
+// PlayStation Doom, plus 256 times the sector's light colour, which the
+// shaders take apart again.
 static float SectorStart(const sector_t *sec, int contrast)
+{
+    const float start = SectorStartRow(sec, contrast);
+
+    return psxcolored ? start + 256.0f * sec->psxcolor : start;
+}
+
+// With smooth light, between the rows, from the exact light level.
+static float SectorStartRow(const sector_t *sec, int contrast)
 {
     float lightnum;
 
@@ -2008,7 +2081,17 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
     rx = view_sin;
     ry = -view_cos;
 
-    if (fixedcolormap == NULL && (thing->frame & FF_FULLBRIGHT))
+    if (fixedcolormap == NULL && psxmode)
+    {
+        // [Daniel DOOM] PlayStation Doom: no fall-off with distance; the
+        // row (+19) comes from here.  Full bright is white, 1.25x.
+        mode = MODE_FULL;
+        light = (thing->frame & FF_FULLBRIGHT) ? PSX_OVERROWS
+              : PSX_OVERROWS + PSX_LightRow(MIN(255, sec->rlightlevel
+                                                   + extralight * 16), 128)
+                + (psxcolored ? 256.0f * sec->psxcolor : 0.0f);
+    }
+    else if (fixedcolormap == NULL && (thing->frame & FF_FULLBRIGHT))
     {
         mode = MODE_FULL;
         light = 0;
@@ -2341,6 +2424,10 @@ static void SetCommonUniforms(const uniforms_t *u, const int *vp)
     qglUniform1i(u->tex, 0);
     qglUniform1i(u->colormap, 1);
     qglUniform1i(u->palette, 2);
+    if (u->psxlight >= 0)
+    {
+        qglUniform1i(u->psxlight, 5);
+    }
     qglUniform1i(u->full, 0);
     if (u->viewport >= 0)
     {
@@ -2565,6 +2652,8 @@ void R_GL_RenderView(player_t *player)
     qglBindTexture(GL_TEXTURE_2D, gamma_tex);
     qglActiveTexture(GL_TEXTURE4);
     qglBindTexture(GL_TEXTURE_2D, basepal_tex);
+    qglActiveTexture(GL_TEXTURE5);
+    qglBindTexture(GL_TEXTURE_2D, psxlight_tex);
     qglActiveTexture(GL_TEXTURE0);
 
     fixedrow = fixedcolormap != NULL

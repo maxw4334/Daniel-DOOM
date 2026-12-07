@@ -33,6 +33,7 @@
 #include "r_sky.h"
 #include "r_bmaps.h" // [crispy] R_BrightmapForTexName()
 #include "r_swirl.h" // [crispy] R_DistortedFlat()
+#include "psx_conv.h" // [Daniel DOOM]
 
 
 
@@ -76,6 +77,7 @@ int			spanstop[MAXHEIGHT];
 // texture mapping
 //
 lighttable_t**		planezlight;
+static int planepsxcm; // [Daniel DOOM] PSX colour set of the plane being drawn
 fixed_t			planeheight;
 
 fixed_t*			yslope;
@@ -179,7 +181,7 @@ R_MapPlane
 	if (index >= MAXLIGHTZ )
 	    index = MAXLIGHTZ-1;
 
-	ds_colormap[0] = planezlight[index];
+	ds_colormap[0] = planezlight[index] + planepsxcm;
 	ds_colormap[1] = colormaps;
     }
 	
@@ -514,7 +516,7 @@ void R_DrawPlanes (void)
 	ds_brightmap = R_BrightmapForFlatNum(lumpnum-firstflat);
 	
 	planeheight = abs(pl->height-viewz);
-	light = (pl->lightlevel >> LIGHTSEGSHIFT)+(extralight * LIGHTBRIGHT);
+	light = ((pl->lightlevel & 0xffff) >> LIGHTSEGSHIFT)+(extralight * LIGHTBRIGHT);
 
 	if (light >= LIGHTLEVELS)
 	    light = LIGHTLEVELS-1;
@@ -523,6 +525,8 @@ void R_DrawPlanes (void)
 	    light = 0;
 
 	planezlight = zlight[light];
+	// [Daniel DOOM] PlayStation Doom: the sector's colour, in bits 16-23
+	planepsxcm = psxcolored ? (pl->lightlevel >> 16) * PSX_CMAPSIZE : 0;
 
 	pl->top[pl->maxx+1] = 0xffffffffu; // [crispy] hires / 32-bit integer math
 	pl->top[pl->minx-1] = 0xffffffffu; // [crispy] hires / 32-bit integer math

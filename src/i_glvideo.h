@@ -80,6 +80,7 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_TEXTURE2               0x84C2
 #define GL_TEXTURE3               0x84C3
 #define GL_TEXTURE4               0x84C4
+#define GL_TEXTURE5               0x84C5
 #define GL_NEAREST_MIPMAP_NEAREST 0x2700
 #define GL_LINEAR_MIPMAP_NEAREST  0x2701
 #define GL_NEAREST_MIPMAP_LINEAR  0x2702

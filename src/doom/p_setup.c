@@ -48,6 +48,7 @@
 
 #include "p_mapformat.h" // [crispy] support extended node formats
 #include "r_gl.h" // [Daniel DOOM]
+#include "psx_conv.h" // [Daniel DOOM]
 
 void	P_SpawnMapThing (mapthing_t*	mthing);
 
@@ -1379,6 +1380,11 @@ P_SetupLevel
     crispy_validblockmap = P_LoadBlockMap (lumpnum + (betamaplayout ? ML_REJECT : ML_BLOCKMAP)); // [crispy] (re-)create BLOCKMAP if necessary
     P_LoadVertexes (lumpnum+ML_VERTEXES);
     P_LoadSectors (lumpnum+ML_SECTORS);
+    // [Daniel DOOM] PlayStation Doom sector colours
+    if (psxmode)
+    {
+        PSX_LoadSectorColors(lumpnum);
+    }
     P_LoadSideDefs (lumpnum+ML_SIDEDEFS);
 
     if (crispy_mapformat.hexen)

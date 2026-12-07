@@ -1176,9 +1176,17 @@ void R_InitColormaps (void)
     lump = W_GetNumForName(DEH_String("COLORMAP"));
     colormaps = W_CacheLumpNum(lump, PU_STATIC);
     NUMCOLORMAPS = 32; // [crispy] smooth diminishing lighting
-    // [Daniel DOOM] PSX: overbright rows come before row 0
+    // [Daniel DOOM] PSX: overbright rows come before row 0, and a tinted
+    // set follows for each light colour (the first is the white one)
     if (psxmode && W_LumpLength(lump) >= (PSX_OVERROWS + 34) * 256)
     {
+        const int cm = W_CheckNumForName("PSXCMAPS");
+
+        if (cm >= 0 && W_LumpLength(cm) >= 256 * PSX_CMAPSIZE)
+        {
+            colormaps = W_CacheLumpNum(cm, PU_STATIC);
+            psxcolored = true;
+        }
         colormaps += PSX_OVERROWS * 256;
     }
 #else

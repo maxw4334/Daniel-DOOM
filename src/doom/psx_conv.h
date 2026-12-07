@@ -30,6 +30,17 @@
 // (64-160, distance based); may be negative (overbright).
 int PSX_LightRow(int lightlevel, int intensity);
 
+// Bytes in one COLORMAP set: overbright rows, 32 rows, invulnerability
+// and black.  PSXCMAPS holds 256 of them, one per light colour.
+#define PSX_CMAPSIZE ((PSX_OVERROWS + 34) * 256)
+
+// The coloured sets are loaded ('colormaps' points into the white one).
+extern boolean psxcolored;
+
+// Reads the map's sector colours from its PSXDATA lump (the lump after
+// BLOCKMAP); call after P_LoadSectors.
+void PSX_LoadSectorColors(int maplump);
+
 // Builds (or reuses) the converted IWAD.  'src' is the folder, .cue,
 // .bin or .iso; 'doom2' is the path to DOOM2.WAD.  Returns the path of
 // the converted WAD (malloc'd); calls I_Error on failure.

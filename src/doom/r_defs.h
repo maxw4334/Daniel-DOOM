@@ -165,6 +165,11 @@ typedef	struct
 
     // [crispy] A11Y light level used for rendering
     short	rlightlevel;
+
+    // [Daniel DOOM] PlayStation Doom: the sector's light colour (LIGHTS
+    // index) and the offset of its tinted COLORMAP set from 'colormaps'
+    byte	psxcolor;
+    int	psxcm;
 } sector_t;
 
 

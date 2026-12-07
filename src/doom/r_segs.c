@@ -32,6 +32,7 @@
 #include "r_local.h"
 #include "r_sky.h"
 #include "r_bmaps.h" // [crispy] brightmaps
+#include "psx_conv.h" // [Daniel DOOM]
 
 
 // OPTIMIZE: closed two sided lines as single sided
@@ -265,7 +266,7 @@ R_RenderMaskedSegRange
 
 		// [crispy] brightmaps for mid-textures
 		dc_brightmap = texturebrightmap[texnum];
-		dc_colormap[0] = walllights[index];
+		dc_colormap[0] = walllights[index] + frontsector->psxcm; // [Daniel DOOM] PSX colour
 		dc_colormap[1] = (crispy->brightmaps & BRIGHTMAPS_TEXTURES) ? colormaps : dc_colormap[0];
 	    }
 			
@@ -390,7 +391,7 @@ void R_RenderSegLoop (void)
 		index = MAXLIGHTSCALE-1;
 
 	    // [crispy] optional brightmaps
-	    dc_colormap[0] = walllights[index];
+	    dc_colormap[0] = walllights[index] + frontsector->psxcm; // [Daniel DOOM] PSX colour
 	    dc_colormap[1] = (!fixedcolormap && (crispy->brightmaps & BRIGHTMAPS_TEXTURES)) ? colormaps : dc_colormap[0];
 	    dc_x = rw_x;
 	    dc_iscale = 0xffffffffu / (unsigned)rw_scale;

@@ -86,6 +86,7 @@ fixed_t		pspritescale;
 fixed_t		pspriteiscale;
 
 lighttable_t**	spritelights;
+static lighttable_t *psxspritecm; // [Daniel DOOM] PSX: this sector's things
 
 // constant arrays
 //  used for psprite clipping and initializing clipping
@@ -800,7 +801,12 @@ void R_ProjectSprite (mobj_t* thing)
 	// full bright
 	vis->colormap[0] = vis->colormap[1] = colormaps;
     }
-    
+    else if (psxmode)
+    {
+	// [Daniel DOOM] PlayStation Doom: things take the sector's colour,
+	// with no fall-off with distance
+	vis->colormap[0] = vis->colormap[1] = psxspritecm;
+    }
     else
     {
 	// diminished light
@@ -992,6 +998,13 @@ void R_AddSprites (sector_t* sec)
     else
 	spritelights = scalelight[lightnum];
 
+    // [Daniel DOOM] PlayStation Doom: brightness = sector light / 128
+    if (psxmode)
+    {
+	psxspritecm = colormaps + sec->psxcm + 256 *
+	    PSX_LightRow(MIN(255, sec->rlightlevel + extralight * 16), 128);
+    }
+
     // Handle all things in sector.
     for (thing = sec->thinglist ; thing ; thing = thing->snext)
 	R_ProjectSprite (thing);
@@ -1129,6 +1142,16 @@ void R_DrawPSprite (pspdef_t* psp, psprnum_t psprnum) // [crispy] differentiate 
     {
 	// fixed color
 	vis->colormap[0] = vis->colormap[1] = fixedcolormap;
+    }
+    else if (psxmode)
+    {
+	// [Daniel DOOM] PlayStation Doom: the sector's colour; full bright
+	// frames at 5/8 of it (1.25x the sector's brightness)
+	const sector_t *const sec = viewplayer->mo->subsector->sector;
+	const int level = MIN(255, sec->rlightlevel + extralight * 16);
+
+	vis->colormap[0] = vis->colormap[1] = colormaps + sec->psxcm + 256 *
+	    PSX_LightRow(level, (psp->state->frame & FF_FULLBRIGHT) ? 80 : 128);
     }
     else if (psp->state->frame & FF_FULLBRIGHT)
     {

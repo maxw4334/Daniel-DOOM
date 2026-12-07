@@ -35,6 +35,7 @@
 
 //#include "r_local.h"
 #include "p_mapformat.h" // [crispy] support extended node formats
+#include "psx_conv.h" // [Daniel DOOM]
 
 
 
@@ -559,7 +560,8 @@ void R_Subsector (int num)
 				  frontsector->floorpic == skyflatnum &&
 				  frontsector->sky & PL_SKYFLAT ? frontsector->sky :
 				  frontsector->floorpic,
-				  frontsector->rlightlevel); // [crispy] A11Y
+				  frontsector->rlightlevel // [crispy] A11Y
+				  + (frontsector->psxcolor << 16)); // [Daniel DOOM] PSX colour
     }
     else
 	floorplane = NULL;
@@ -572,7 +574,8 @@ void R_Subsector (int num)
 				    frontsector->ceilingpic == skyflatnum &&
 				    frontsector->sky & PL_SKYFLAT ? frontsector->sky :
 				    frontsector->ceilingpic,
-				    frontsector->rlightlevel); // [crispy] A11Y
+				    frontsector->rlightlevel // [crispy] A11Y
+				    + (frontsector->psxcolor << 16)); // [Daniel DOOM] PSX colour
     }
     else
 	ceilingplane = NULL;

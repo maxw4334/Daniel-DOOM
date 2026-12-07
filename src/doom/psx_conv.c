@@ -15,6 +15,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdint.h>
+#include <time.h>
 
 #include "doomtype.h"
 #include "i_system.h"
@@ -22,18 +24,20 @@
 #include "m_argv.h"
 #include "m_config.h"
 #include "m_misc.h"
+#include "r_state.h"
 #include "w_wad.h"
 #include "z_zone.h"
 
 #include "psx_conv.h"
 
 // Bump when the converted output changes so old caches are rebuilt.
-#define CONV_VERSION "DDPSX 3"
+#define CONV_VERSION "DDPSX 4"
 
 boolean psxmode = false;
 psxmapinfo_t psxmaps[PSX_NUMMAPS + 1];
 byte psxlights[256][3];
 int psxsecretmap;
+boolean psxcolored;
 
 int PSX_Cluster(int map)
 {
@@ -662,15 +666,24 @@ static void OutBuf(const char *name, buf_t *b)
     memset(b, 0, sizeof(*b));
 }
 
+// Writes to a temporary file first and renames it into place, so two
+// copies of the game starting at once never leave a half-written WAD.
 static boolean OutWrite(const char *path)
 {
-    FILE *f = M_fopen(path, "wb");
     buf_t dir = { 0 };
+    char *tmp = malloc(strlen(path) + 24);
+    FILE *f;
     int i, pos = 12;
     byte head[12];
+    boolean ok;
 
+    // a name of its own for each running copy
+    sprintf(tmp, "%s.%08x.tmp", path,
+            (unsigned) time(NULL) ^ (unsigned) (uintptr_t) &dir);
+    f = M_fopen(tmp, "wb");
     if (f == NULL)
     {
+        free(tmp);
         return false;
     }
     for (i = 0; i < out_num; i++)
@@ -698,7 +711,18 @@ static boolean OutWrite(const char *path)
     }
     fwrite(dir.data, 1, dir.size, f);
     free(dir.data);
-    return fclose(f) == 0;
+    ok = fclose(f) == 0;
+    if (ok)
+    {
+        M_remove(path);
+        ok = M_rename(tmp, path) == 0;
+    }
+    if (!ok)
+    {
+        M_remove(tmp);
+    }
+    free(tmp);
+    return ok;
 }
 
 static void OutFree(void)
@@ -786,6 +810,59 @@ static void MakeColormap(buf_t *b)
     {
         B_Byte(b, 0);
     }
+}
+
+// Coloured light: a COLORMAP like the one above for each of the 256
+// LIGHTS colours (entry 0 is white, as the PlayStation forces it), each
+// channel scaled by the light's colour / 256.  Colours are matched
+// through a 6-bit-per-channel table to keep the conversion quick.
+static void MakeColorColormaps(buf_t *b, const byte *lights, int size, buf_t *white)
+{
+    byte *inv = malloc(64 * 64 * 64);
+    int c, l, i, r, g, bb;
+
+    for (r = 0; r < 64; r++)
+    {
+        for (g = 0; g < 64; g++)
+        {
+            for (bb = 0; bb < 64; bb++)
+            {
+                inv[(r << 12) | (g << 6) | bb] = NearestColor(r * 4 + 2, g * 4 + 2, bb * 4 + 2);
+            }
+        }
+    }
+    for (c = 0; c < 256; c++)
+    {
+        int lr = 256, lg = 256, lb = 256;
+
+        if (c > 0 && c * 4 + 2 < size)
+        {
+            lr = lights[c * 4];
+            lg = lights[c * 4 + 1];
+            lb = lights[c * 4 + 2];
+        }
+        if (c == 0 || (lr >= 255 && lg >= 255 && lb >= 255))
+        {
+            B_Put(b, white->data, white->size);
+            continue;
+        }
+        for (l = -PSX_OVERROWS; l < 32; l++)
+        {
+            const int k = 5 * (32 - l);   // brightness * 128
+
+            for (i = 0; i < 256; i++)
+            {
+                const int cr = MIN(255, pal[0][i][0] * k * lr / (128 * 256));
+                const int cg = MIN(255, pal[0][i][1] * k * lg / (128 * 256));
+                const int cb = MIN(255, pal[0][i][2] * k * lb / (128 * 256));
+
+                B_Byte(b, inv[((cr >> 2) << 12) | ((cg >> 2) << 6) | (cb >> 2)]);
+            }
+        }
+        // invulnerability and black rows stay uncoloured
+        B_Put(b, white->data + (PSX_OVERROWS + 32) * 256, 2 * 256);
+    }
+    free(inv);
 }
 
 // Builds a Doom patch from an 8-bit PSX image (index 0 is transparent).
@@ -1324,7 +1401,20 @@ char *PSX_PrepareIWAD(const char *src, const char *doom2)
     B_Put(&b, pal, sizeof(pal));
     OutBuf("PLAYPAL", &b);
     MakeColormap(&b);
-    OutBuf("COLORMAP", &b);
+    {
+        // the coloured sets, built from the same white one
+        buf_t white = { 0 }, cm = { 0 };
+
+        B_Put(&white, b.data, b.size);
+        OutBuf("COLORMAP", &b);
+        l = PWadFind(&psx, "LIGHTS");
+        if (l != NULL)
+        {
+            MakeColorColormaps(&cm, l->data, l->size, &white);
+            OutBuf("PSXCMAPS", &cm);
+        }
+        free(white.data);
+    }
 
     // Sprite names the PSX data replaces
     sstart = PWadIndex(&psx, "S_START");
@@ -1673,6 +1763,34 @@ int PSX_LightRow(int lightlevel, int intensity)
     // brightness = intensity * level / 16384; row = 32 - brightness * 25.6
     row = 32 - (int) ((int64_t) intensity * lightlevel * 256 / (16384 * 10));
     return BETWEEN(-PSX_OVERROWS, 31, row);
+}
+
+void PSX_LoadSectorColors(int maplump)
+{
+    int i, lump = maplump + 11;     // MAPxx, THINGS ... BLOCKMAP, PSXDATA
+    const byte *d;
+
+    for (i = 0; i < numsectors; i++)
+    {
+        sectors[i].psxcolor = 0;
+        sectors[i].psxcm = 0;
+    }
+    if (lump >= numlumps || strncasecmp(lumpinfo[lump]->name, "PSXDATA", 8)
+     || W_LumpLength(lump) < 16)
+    {
+        return;
+    }
+    d = W_CacheLumpNum(lump, PU_STATIC);
+    if (!memcmp(d, "PXD1", 4) && RdLong(d + 4) == numsectors
+     && W_LumpLength(lump) >= 16 + numsectors)
+    {
+        for (i = 0; i < numsectors; i++)
+        {
+            sectors[i].psxcolor = d[16 + i];
+            sectors[i].psxcm = psxcolored ? d[16 + i] * PSX_CMAPSIZE : 0;
+        }
+    }
+    W_ReleaseLumpNum(lump);
 }
 
 void PSX_LoadInfo(void)
