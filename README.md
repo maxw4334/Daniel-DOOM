@@ -58,7 +58,7 @@ Up/Down recall earlier lines, PgUp/PgDn scroll. `HELP` lists everything:
 | `pos`, `tp X Y [ANGLE]`, `fps` | where you are; go somewhere; FPS counter |
 | `pad` | the gamepad as SDL sees it, what each button is bound to, and whether DualSense trigger effects get through |
 | `fov [DEGREES]` | field of view, 60 to 130 (Doom's own is 90); also in Crispness, page 1 |
-| `daniel-doom-launcher.exe` (Windows; also opened by starting the game with no arguments, and by Options > Change Game) | pick game, version, level, skill, renderer, monster options and mods (with load order); keyboard, mouse or Xbox controller |
+| `daniel-doom-launcher.exe` (Windows; also opened by starting the game with no arguments, and by Options > Change Game) | pick game, version, level, skill, renderer, monster options and mods (with load order); keyboard, mouse or Xbox controller. **Engine** runs the choice in Daniel DOOM or hands it to GZDoom / UZDoom (found in the launcher's folder, Downloads, Desktop or Program Files, or picked with **...**), for `.pk3` mods and `.ipk3` games such as PSX DOOM CE that Daniel DOOM can not run yet |
 | Options > Crispness, page 6 | hardware look, each part on its own: colors (true / palette), texture filter, anisotropic filter, light falloff, look up/down (true 3D / sheared), sky (dome / tiled), sprites in floors |
 | `-listiwads file` / `-nolauncher` | write the IWADs found (for the launcher) / start without the launcher |
 | `-viewtest FILE` | for each `X Y ANGLE [PITCH]` line, stand there and save `VT0000.png`..., then quit (renderer comparisons) |

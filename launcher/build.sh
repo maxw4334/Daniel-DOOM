@@ -5,4 +5,4 @@ cd "$(dirname "$0")"
 mkdir -p ../build-win/src
 x86_64-w64-mingw32-windres launcher.rc -O coff -o ../build-win/launcher-res.o
 x86_64-w64-mingw32-gcc -O2 -Wall -municode -mwindows -o ../build-win/src/daniel-doom-launcher.exe \
-  launcher.c ../build-win/launcher-res.o -lcomctl32 -lshell32 -lgdi32 -luser32 -static
+  launcher.c ../build-win/launcher-res.o -lcomctl32 -lcomdlg32 -lshell32 -lgdi32 -luser32 -static

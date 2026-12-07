@@ -29,6 +29,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <shellapi.h>
+#include <commdlg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -43,13 +44,14 @@
 
 // Missions, as the game numbers them (d_mode.h)
 enum { M_DOOM, M_DOOM2, M_TNT, M_PLUT, M_CHEX, M_HACX, M_DOOM2F = 9,
-       M_NERVE = 10, M_MASTER = 11, M_ALPHAS = 1000 };
+       M_NERVE = 10, M_MASTER = 11, M_ALPHAS = 1000,
+       M_IPK3 = 1001 };   // a GZDoom-family game (.ipk3), e.g. PSX DOOM CE
 
 enum
 {
     ID_PICTURE = 100, ID_GAME, ID_VERSION, ID_LEVEL, ID_SKILL, ID_SOFTWARE,
     ID_HARDWARE, ID_FAST, ID_RESPAWN, ID_NOMONSTERS, ID_MODS, ID_UP, ID_DOWN,
-    ID_ARGS, ID_MODSDIR, ID_COMMAND, ID_PATH,
+    ID_ARGS, ID_MODSDIR, ID_COMMAND, ID_PATH, ID_ENGINE, ID_FINDENGINE,
 };
 
 // ---------------------------------------------------------------------
@@ -75,7 +77,19 @@ typedef struct
     BOOL from_mod;
 } level_t;
 
-static game_t games[32];
+// Engines that can run the game: Daniel DOOM itself (entry 0), or a
+// GZDoom-family program found on this PC, for mods Daniel DOOM can not
+// run yet (ZScript, .pk3 files): the launcher hands the game over to it.
+typedef struct
+{
+    wchar_t path[MAX_PATH];     // "" for Daniel DOOM
+    wchar_t name[160];
+} engine_t;
+
+static engine_t engines[24];
+static int numengines;
+
+static game_t games[48];
 static int numgames;
 static mod_t mods[256];
 static int nummods;
@@ -88,6 +102,7 @@ static wchar_t inipath[MAX_PATH];
 static HWND wnd, w_game, w_version, w_level, w_skill, w_soft, w_hard;
 static HWND w_fast, w_respawn, w_nomonsters, w_mods, w_up, w_down, w_args;
 static HWND w_command, w_path, w_play, w_quit, w_modsdir, w_picture;
+static HWND w_engine, w_findengine;
 static HFONT font, font_small, font_bold;
 static int dpi = 96;
 static BOOL filling;    // controls being filled in: ignore their notices
@@ -129,6 +144,13 @@ static BOOL FileExists(const wchar_t *path)
     const DWORD a = GetFileAttributesW(path);
 
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+// Archives only a GZDoom-family engine loads (for now).
+static BOOL IsPk(const wchar_t *name)
+{
+    return EndsWithI(name, L".pk3") || EndsWithI(name, L".pk7")
+        || EndsWithI(name, L".pke") || EndsWithI(name, L".zip");
 }
 
 static void ModPath(const mod_t *m, wchar_t *out)
@@ -605,6 +627,71 @@ static int CurrentGame(void)
     return i >= 0 && i < numgames ? i : -1;
 }
 
+// The levels of a GZDoom-family game: its maps/NAME.wad files, read from
+// the zip archive's central directory (names only, nothing to unpack).
+static void ScanZipMaps(const wchar_t *path)
+{
+    DWORD size = 0;
+    unsigned char *z = ReadAll(path, &size);
+    long i, eocd = -1;
+    unsigned long cd, n, k;
+
+    if (z == NULL)
+    {
+        return;
+    }
+    for (i = (long) size - 22; i >= 0 && i >= (long) size - 65557; i--)
+    {
+        if (z[i] == 'P' && z[i + 1] == 'K' && z[i + 2] == 5 && z[i + 3] == 6)
+        {
+            eocd = i;
+            break;
+        }
+    }
+    if (eocd < 0)
+    {
+        free(z);
+        return;
+    }
+    n = z[eocd + 10] | (z[eocd + 11] << 8);
+    cd = z[eocd + 16] | (z[eocd + 17] << 8) | (z[eocd + 18] << 16)
+       | ((unsigned long) z[eocd + 19] << 24);
+    for (k = 0; k < n && cd + 46 <= size; k++)
+    {
+        const unsigned char *e = z + cd;
+        const unsigned nl = e[28] | (e[29] << 8);
+        const unsigned xl = e[30] | (e[31] << 8);
+        const unsigned cl = e[32] | (e[33] << 8);
+        char name[260], map[9];
+        unsigned j;
+
+        if (e[0] != 'P' || e[1] != 'K' || e[2] != 1 || e[3] != 2
+         || cd + 46 + nl > size)
+        {
+            break;
+        }
+        memcpy(name, e + 46, nl < 259 ? nl : 259);
+        name[nl < 259 ? nl : 259] = 0;
+        if (!_strnicmp(name, "maps/", 5) && strchr(name + 5, '/') == NULL)
+        {
+            const char *dot = strrchr(name + 5, '.');
+
+            if (dot != NULL && !_stricmp(dot, ".wad") && dot - (name + 5) <= 8
+             && dot > name + 5)
+            {
+                for (j = 0; name + 5 + j < dot; j++)
+                {
+                    map[j] = (char) toupper((unsigned char) name[5 + j]);
+                }
+                map[j] = 0;
+                AddLevel(map, FALSE);
+            }
+        }
+        cd += 46 + nl + xl + cl;
+    }
+    free(z);
+}
+
 static void ScanLevels(void)
 {
     const int g = CurrentGame();
@@ -617,6 +704,13 @@ static void ScanLevels(void)
     free(pic_lump);
     free(pal_lump);
     pic_lump = pal_lump = NULL;
+    if (g >= 0 && games[g].mission == M_IPK3)
+    {
+        ScanZipMaps(games[g].path);
+        qsort(levels, numlevels, sizeof(levels[0]), CompareLevels);
+        have_picture = FALSE;
+        return;
+    }
     if (g < 0 || games[g].mission == M_ALPHAS)
     {
         have_picture = FALSE;
@@ -758,6 +852,198 @@ static int GameConfigHardware(void)
 // ---------------------------------------------------------------------
 // Finding games and mods
 
+static int CurrentEngine(void)
+{
+    const int i = w_engine != NULL
+                ? (int) SendMessageW(w_engine, CB_GETCURSEL, 0, 0) : 0;
+
+    return i > 0 && i < numengines ? i : 0;
+}
+
+static void DirOf(const wchar_t *path, wchar_t *dir)
+{
+    wchar_t *slash;
+
+    wcsncpy(dir, path, MAX_PATH - 1);
+    dir[MAX_PATH - 1] = 0;
+    slash = wcsrchr(dir, L'\\');
+    if (slash != NULL)
+    {
+        *slash = 0;
+    }
+}
+
+static int AddEngine(const wchar_t *path)
+{
+    wchar_t dir[MAX_PATH], kind[64];
+    const wchar_t *base, *folder;
+    int i;
+
+    for (i = 1; i < numengines; i++)
+    {
+        if (!_wcsicmp(engines[i].path, path))
+        {
+            return i;
+        }
+    }
+    if (numengines >= 24 || !FileExists(path))
+    {
+        return -1;
+    }
+    base = wcsrchr(path, L'\\');
+    base = base != NULL ? base + 1 : path;
+    DirOf(path, dir);
+    folder = wcsrchr(dir, L'\\');
+    folder = folder != NULL ? folder + 1 : dir;
+    if (!_wcsnicmp(base, L"uzdoom", 6))
+    {
+        wcscpy(kind, L"UZDoom");
+    }
+    else if (!_wcsnicmp(base, L"gzdoom", 6))
+    {
+        wcscpy(kind, L"GZDoom");
+    }
+    else if (!_wcsnicmp(base, L"vkdoom", 6))
+    {
+        wcscpy(kind, L"VKDoom");
+    }
+    else if (!_wcsnicmp(base, L"lzdoom", 6))
+    {
+        wcscpy(kind, L"LZDoom");
+    }
+    else
+    {
+        _snwprintf(kind, 64, L"%s", base);
+        kind[63] = 0;
+    }
+    wcscpy(engines[numengines].path, path);
+    _snwprintf(engines[numengines].name, 160, L"%s (%s)", kind, folder);
+    engines[numengines].name[159] = 0;
+    return numengines++;
+}
+
+// Look for engines in DIR and, DEPTH levels down, its folders.
+static void ScanEngineDir(const wchar_t *dir, int depth)
+{
+    static const wchar_t *exes[] = {
+        L"uzdoom.exe", L"gzdoom.exe", L"vkdoom.exe", L"lzdoom.exe"
+    };
+    wchar_t path[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    HANDLE h;
+    int i;
+
+    for (i = 0; i < 4; i++)
+    {
+        _snwprintf(path, MAX_PATH, L"%s\\%s", dir, exes[i]);
+        path[MAX_PATH - 1] = 0;
+        AddEngine(path);
+    }
+    if (depth <= 0)
+    {
+        return;
+    }
+    _snwprintf(path, MAX_PATH, L"%s\\*", dir);
+    h = FindFirstFileW(path, &fd);
+    while (h != INVALID_HANDLE_VALUE)
+    {
+        if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+         && wcscmp(fd.cFileName, L".") && wcscmp(fd.cFileName, L".."))
+        {
+            _snwprintf(path, MAX_PATH, L"%s\\%s", dir, fd.cFileName);
+            path[MAX_PATH - 1] = 0;
+            ScanEngineDir(path, depth - 1);
+        }
+        if (!FindNextFileW(h, &fd))
+        {
+            break;
+        }
+    }
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        FindClose(h);
+    }
+}
+
+static void FindEngines(void)
+{
+    wchar_t saved[8192], dir[MAX_PATH], *p, *ctx = NULL;
+    DWORD n;
+
+    numengines = 1;
+    engines[0].path[0] = 0;
+    wcscpy(engines[0].name, L"Daniel DOOM");
+
+    // Ones picked with the ... button, then the usual places.
+    IniGet(L"engines", saved, 8192, L"");
+    for (p = wcstok_s(saved, L"|", &ctx); p != NULL; p = wcstok_s(NULL, L"|", &ctx))
+    {
+        AddEngine(p);
+    }
+    ScanEngineDir(exedir, 1);
+    n = GetEnvironmentVariableW(L"USERPROFILE", dir, MAX_PATH);
+    if (n > 0 && n < MAX_PATH - 16)
+    {
+        wcscat(dir, L"\\Downloads");
+        ScanEngineDir(dir, 1);
+        GetEnvironmentVariableW(L"USERPROFILE", dir, MAX_PATH);
+        wcscat(dir, L"\\Desktop");
+        ScanEngineDir(dir, 1);
+    }
+    n = GetEnvironmentVariableW(L"ProgramFiles", dir, MAX_PATH);
+    if (n > 0 && n < MAX_PATH)
+    {
+        ScanEngineDir(dir, 1);
+    }
+}
+
+// GZDoom-family games (.ipk3) in DIR.
+static void AddIpk3Games(const wchar_t *dir)
+{
+    wchar_t pattern[MAX_PATH];
+    WIN32_FIND_DATAW fd;
+    HANDLE h;
+    int i;
+
+    _snwprintf(pattern, MAX_PATH, L"%s\\*.ipk3", dir);
+    pattern[MAX_PATH - 1] = 0;
+    h = FindFirstFileW(pattern, &fd);
+    while (h != INVALID_HANDLE_VALUE && numgames < 47)
+    {
+        wchar_t path[MAX_PATH], *dot;
+        BOOL have = FALSE;
+
+        _snwprintf(path, MAX_PATH, L"%s\\%s", dir, fd.cFileName);
+        path[MAX_PATH - 1] = 0;
+        for (i = 0; i < numgames; i++)
+        {
+            have |= !_wcsicmp(games[i].path, path);
+        }
+        if (!have && EndsWithI(fd.cFileName, L".ipk3"))
+        {
+            wcscpy(games[numgames].path, path);
+            _snwprintf(games[numgames].name, 128, L"%s  (GZDoom/UZDoom game)",
+                       fd.cFileName);
+            games[numgames].name[127] = 0;
+            dot = wcsstr(games[numgames].name, L".ipk3");
+            if (dot != NULL)
+            {
+                memmove(dot, dot + 5, (wcslen(dot + 5) + 1) * sizeof(wchar_t));
+            }
+            games[numgames].mission = M_IPK3;
+            numgames++;
+        }
+        if (!FindNextFileW(h, &fd))
+        {
+            break;
+        }
+    }
+    if (h != INVALID_HANDLE_VALUE)
+    {
+        FindClose(h);
+    }
+}
+
 static void FindGames(void)
 {
     wchar_t tmp[MAX_PATH], list[MAX_PATH], exe[MAX_PATH], cmd[MAX_PATH * 2];
@@ -820,6 +1106,15 @@ static void FindGames(void)
         games[numgames].mission = M_ALPHAS;
         numgames++;
     }
+
+    // GZDoom-family games: in the mods folder and beside each engine.
+    _snwprintf(exe, MAX_PATH, L"%s\\mods", exedir);
+    AddIpk3Games(exe);
+    for (n = 1; n < (DWORD) numengines; n++)
+    {
+        DirOf(engines[n].path, exe);
+        AddIpk3Games(exe);
+    }
 }
 
 static int CompareMods(const void *a, const void *b)
@@ -856,7 +1151,8 @@ static void FindMods(void)
     while (h != INVALID_HANDLE_VALUE && numfound < 256)
     {
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-         && (EndsWithI(fd.cFileName, L".wad") || IsDeh(fd.cFileName)))
+         && (EndsWithI(fd.cFileName, L".wad") || IsDeh(fd.cFileName)
+          || IsPk(fd.cFileName)))
         {
             wcsncpy(found[numfound].file, fd.cFileName, MAX_PATH - 1);
             found[numfound].file[MAX_PATH - 1] = 0;
@@ -1053,12 +1349,20 @@ static const wchar_t *BuildCommand(void)
         _snwprintf(command, 8192, L"\"%s\"", exe);
         return exe;
     }
-    _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, GAME_EXE);
+    if (CurrentEngine() > 0)
+    {
+        wcscpy(exe, engines[CurrentEngine()].path);
+    }
+    else
+    {
+        _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, GAME_EXE);
+    }
     _snwprintf(command, 8192, L"\"%s\"", exe);
     Append(L"-iwad", FALSE);
     Append(games[g].path, TRUE);
     ver = (int) SendMessageW(w_version, CB_GETCURSEL, 0, 0);
-    if (ver > 0 && v[ver].label != NULL && v[ver].name[0])
+    if (CurrentEngine() == 0 && ver > 0 && v[ver].label != NULL
+     && v[ver].name[0])
     {
         Append(L"-gameversion", FALSE);
         Append(v[ver].name, FALSE);
@@ -1083,7 +1387,14 @@ static const wchar_t *BuildCommand(void)
         }
     }
     CurrentLevel(map);
-    if (map[0] == 'E')
+    if (map[0] && CurrentEngine() > 0)
+    {
+        // GZDoom and friends take any level name.
+        _snwprintf(buf, MAX_PATH, L"+map %S -skill %d", map,
+                   (int) SendMessageW(w_skill, CB_GETCURSEL, 0, 0) + 1);
+        Append(buf, FALSE);
+    }
+    else if (map[0] == 'E')
     {
         _snwprintf(buf, MAX_PATH, L"-warp %c %S -skill %d", map[1], map + 3,
                    (int) SendMessageW(w_skill, CB_GETCURSEL, 0, 0) + 1);
@@ -1107,8 +1418,11 @@ static const wchar_t *BuildCommand(void)
     {
         Append(L"-nomonsters", FALSE);
     }
-    Append(SendMessageW(w_hard, BM_GETCHECK, 0, 0) == BST_CHECKED
-           ? L"-hardware" : L"-software", FALSE);
+    if (CurrentEngine() == 0)
+    {
+        Append(SendMessageW(w_hard, BM_GETCHECK, 0, 0) == BST_CHECKED
+               ? L"-hardware" : L"-software", FALSE);
+    }
     GetWindowTextW(w_args, buf, MAX_PATH);
     if (buf[0])
     {
@@ -1117,38 +1431,81 @@ static const wchar_t *BuildCommand(void)
     return exe;
 }
 
+// Why the chosen game, mods and engine can not go together, or NULL.
+static const wchar_t *Blocked(void)
+{
+    const int g = CurrentGame();
+    const BOOL ext = CurrentEngine() > 0;
+    int i;
+
+    if (g < 0)
+    {
+        return NULL;
+    }
+    if (ext && games[g].mission == M_ALPHAS)
+    {
+        return L"The alphas and the press beta only run in Daniel DOOM: "
+               L"set Engine to Daniel DOOM.";
+    }
+    if (!ext && games[g].mission == M_IPK3)
+    {
+        return L"This game needs GZDoom or UZDoom: pick one under Engine "
+               L"(or ... to find one).";
+    }
+    for (i = 0; !ext && i < nummods; i++)
+    {
+        if (mods[i].on && IsPk(mods[i].file))
+        {
+            return L"Ticked .pk3 mods need GZDoom or UZDoom for now: pick "
+                   L"one under Engine.";
+        }
+    }
+    return NULL;
+}
+
 static void UpdateState(void)
 {
     const int g = CurrentGame();
+    const BOOL ext = CurrentEngine() > 0;
     const BOOL doom = g >= 0 && games[g].mission != M_ALPHAS;
+    const wchar_t *blocked = Blocked();
     char map[16];
-    wchar_t text[MAX_PATH + 16];
+    wchar_t text[MAX_PATH * 2 + 16];
 
     CurrentLevel(map);
-    EnableWindow(w_version, doom);
+    EnableWindow(w_version, doom && !ext && games[g].mission != M_IPK3);
     EnableWindow(w_level, doom);
     EnableWindow(w_skill, doom && map[0] != 0);
-    EnableWindow(w_soft, doom);
-    EnableWindow(w_hard, doom);
+    EnableWindow(w_soft, doom && !ext);
+    EnableWindow(w_hard, doom && !ext);
     EnableWindow(w_fast, doom);
     EnableWindow(w_respawn, doom);
     EnableWindow(w_nomonsters, doom);
     EnableWindow(w_mods, doom);
     EnableWindow(w_args, doom);
-    EnableWindow(w_play, g >= 0);
+    EnableWindow(w_play, g >= 0 && blocked == NULL);
 
     BuildCommand();
     SetWindowTextW(w_command, command);
     if (g < 0)
     {
-        _snwprintf(text, MAX_PATH + 16, L"No games found: put DOOM.WAD, "
+        _snwprintf(text, MAX_PATH * 2 + 16, L"No games found: put DOOM.WAD, "
                    L"DOOM2.WAD, TNT.WAD or PLUTONIA.WAD in %s", exedir);
+    }
+    else if (blocked != NULL)
+    {
+        _snwprintf(text, MAX_PATH * 2 + 16, L"%s", blocked);
+    }
+    else if (ext)
+    {
+        _snwprintf(text, MAX_PATH * 2 + 16, L"%s, run by %s", games[g].path,
+                   engines[CurrentEngine()].name);
     }
     else
     {
-        _snwprintf(text, MAX_PATH + 16, L"%s", games[g].path);
+        _snwprintf(text, MAX_PATH * 2 + 16, L"%s", games[g].path);
     }
-    text[MAX_PATH + 15] = 0;
+    text[MAX_PATH * 2 + 15] = 0;
     SetWindowTextW(w_path, text);
     InvalidateRect(w_picture, NULL, FALSE);
 }
@@ -1183,6 +1540,7 @@ static void SaveSettings(void)
     {
         IniSet(L"game", games[g].path);
     }
+    IniSet(L"engine", engines[CurrentEngine()].path);
     ver = (int) SendMessageW(w_version, CB_GETCURSEL, 0, 0);
     IniSet(L"version", ver >= 0 && v[ver].label != NULL ? v[ver].name : L"");
     CurrentLevel(map);
@@ -1218,8 +1576,34 @@ static void Play(void)
     {
         return;
     }
+    if (Blocked() != NULL)
+    {
+        return;
+    }
     SaveSettings();
     wcscpy(dir, exedir);
+    if (CurrentEngine() > 0)
+    {
+        wchar_t waddir[MAX_PATH];
+        int i;
+
+        // Start it in its own folder, so it finds its own files and any
+        // add-ons that sit beside it.  A game that is built on Doom II
+        // (PSX DOOM CE) finds DOOM2.WAD through DOOMWADDIR.
+        DirOf(engines[CurrentEngine()].path, dir);
+        if (GetEnvironmentVariableW(L"DOOMWADDIR", waddir, MAX_PATH) == 0)
+        {
+            for (i = 0; i < numgames; i++)
+            {
+                if (games[i].mission == M_DOOM2)
+                {
+                    DirOf(games[i].path, waddir);
+                    SetEnvironmentVariableW(L"DOOMWADDIR", waddir);
+                    break;
+                }
+            }
+        }
+    }
     memset(&si, 0, sizeof(si));
     si.cb = sizeof(si);
     if (!CreateProcessW(exe, command, NULL, NULL, FALSE, 0, NULL, dir, &si,
@@ -1235,6 +1619,118 @@ static void Play(void)
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     DestroyWindow(wnd);
+}
+
+static void FillEngines(int sel)
+{
+    int i;
+
+    SendMessageW(w_engine, CB_RESETCONTENT, 0, 0);
+    for (i = 0; i < numengines; i++)
+    {
+        SendMessageW(w_engine, CB_ADDSTRING, 0, (LPARAM) engines[i].name);
+    }
+    SendMessageW(w_engine, CB_SETCURSEL, sel >= 0 && sel < numengines ? sel : 0, 0);
+}
+
+static void FillGames(const wchar_t *want)
+{
+    int i, sel = 0;
+
+    SendMessageW(w_game, CB_RESETCONTENT, 0, 0);
+    for (i = 0; i < numgames; i++)
+    {
+        SendMessageW(w_game, CB_ADDSTRING, 0, (LPARAM) games[i].name);
+        if (want != NULL && !_wcsicmp(games[i].path, want))
+        {
+            sel = i;
+        }
+    }
+    SendMessageW(w_game, CB_SETCURSEL, numgames > 0 ? sel : -1, 0);
+}
+
+// The ... button: pick a GZDoom-family program anywhere.
+static void FindEngine(void)
+{
+    wchar_t path[MAX_PATH] = L"", saved[8192], dir[MAX_PATH];
+    wchar_t game[MAX_PATH] = L"";
+    OPENFILENAMEW ofn;
+    int e, g = CurrentGame();
+
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = wnd;
+    ofn.lpstrFilter = L"GZDoom / UZDoom (*.exe)\0*.exe\0";
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = L"Find GZDoom, UZDoom or another ZDoom-family engine";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn))
+    {
+        return;
+    }
+    e = AddEngine(path);
+    if (e < 0)
+    {
+        return;
+    }
+    IniGet(L"engines", saved, 8192, L"");
+    if (wcsstr(saved, path) == NULL && wcslen(saved) + wcslen(path) < 8000)
+    {
+        if (saved[0])
+        {
+            wcscat(saved, L"|");
+        }
+        wcscat(saved, path);
+        IniSet(L"engines", saved);
+    }
+    if (g >= 0)
+    {
+        wcscpy(game, games[g].path);
+    }
+    DirOf(path, dir);
+    AddIpk3Games(dir);
+    FillEngines(e);
+    FillGames(game);
+    GameChanged(NULL, NULL);
+}
+
+// A game only one kind of engine runs: switch to it.  A GZDoom-family
+// game prefers the engine in its own folder (its add-ons sit there).
+static void MatchEngine(void)
+{
+    const int g = CurrentGame();
+    wchar_t gdir[MAX_PATH], edir[MAX_PATH];
+    int i, e = -1;
+
+    if (g < 0)
+    {
+        return;
+    }
+    if (games[g].mission == M_ALPHAS && CurrentEngine() > 0)
+    {
+        e = 0;
+    }
+    else if (games[g].mission == M_IPK3 && numengines > 1)
+    {
+        DirOf(games[g].path, gdir);
+        for (i = 1; i < numengines && e < 0; i++)
+        {
+            DirOf(engines[i].path, edir);
+            if (!_wcsicmp(gdir, edir))
+            {
+                e = i;
+            }
+        }
+        if (e < 0 && CurrentEngine() == 0)
+        {
+            e = 1;
+        }
+    }
+    if (e >= 0)
+    {
+        SendMessageW(w_engine, CB_SETCURSEL, e, 0);
+    }
 }
 
 static void MoveMod(int dir)
@@ -1357,7 +1853,8 @@ static void PadPress(WORD b)
     {
         const int dir = (b & XB_LEFT) ? -1 : 1;
 
-        if (f == w_game || f == w_version || f == w_level || f == w_skill)
+        if (f == w_game || f == w_version || f == w_level || f == w_skill
+         || f == w_engine)
         {
             ComboStep(f, dir);
         }
@@ -1393,7 +1890,8 @@ static void PadPress(WORD b)
                 ListView_SetCheckState(w_mods, i, !ListView_GetCheckState(w_mods, i));
             }
         }
-        else if (f == w_game || f == w_version || f == w_level || f == w_skill)
+        else if (f == w_game || f == w_version || f == w_level || f == w_skill
+              || f == w_engine)
         {
             Play();
         }
@@ -1486,9 +1984,14 @@ static void CreateControls(void)
     Label(L"Game", 512, 14, 200);
     w_game = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
                   512, 34, 392, 300, ID_GAME, font);
-    Label(L"Version", 512, 66, 200);
+    Label(L"Version", 512, 66, 180);
     w_version = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL
-                     | WS_TABSTOP, 512, 86, 392, 300, ID_VERSION, font);
+                     | WS_TABSTOP, 512, 86, 180, 300, ID_VERSION, font);
+    Label(L"Engine", 700, 66, 160);
+    w_engine = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL
+                    | WS_TABSTOP, 700, 86, 164, 300, ID_ENGINE, font);
+    w_findengine = Make(L"BUTTON", L"...", WS_TABSTOP, 868, 86, 36, 25,
+                        ID_FINDENGINE, font);
     Label(L"Level", 512, 118, 200);
     w_level = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL
                    | WS_TABSTOP, 512, 138, 392, 400, ID_LEVEL, font);
@@ -1550,6 +2053,21 @@ static void CreateControls(void)
     IniGet(L"args", args, MAX_PATH, L"");
     SetWindowTextW(w_args, args);
 
+    FindEngines();
+    {
+        wchar_t want_engine[MAX_PATH];
+        int e = 0;
+
+        IniGet(L"engine", want_engine, MAX_PATH, L"");
+        for (i = 1; want_engine[0] && i < numengines; i++)
+        {
+            if (!_wcsicmp(engines[i].path, want_engine))
+            {
+                e = i;
+            }
+        }
+        FillEngines(e);
+    }
     FindGames();
     FindMods();
     FillMods(0);
@@ -1559,15 +2077,8 @@ static void CreateControls(void)
     IniGet(L"level", want_level16, 16, L"");
     WideCharToMultiByte(CP_UTF8, 0, want_level16, -1, want_level, 16, NULL,
                         NULL);
-    for (i = 0; i < numgames; i++)
-    {
-        SendMessageW(w_game, CB_ADDSTRING, 0, (LPARAM) games[i].name);
-        if (!_wcsicmp(games[i].path, want_game))
-        {
-            sel = i;
-        }
-    }
-    SendMessageW(w_game, CB_SETCURSEL, numgames > 0 ? sel : -1, 0);
+    (void) sel;
+    FillGames(want_game);
     GameChanged(want_version, want_level);
     SetFocus(numgames > 0 ? w_play : w_quit);
 }
@@ -1675,8 +2186,18 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 case ID_GAME:
                     if (HIWORD(wp) == CBN_SELCHANGE)
                     {
+                        MatchEngine();
                         GameChanged(NULL, NULL);
                     }
+                    return 0;
+                case ID_ENGINE:
+                    if (HIWORD(wp) == CBN_SELCHANGE)
+                    {
+                        GameChanged(NULL, NULL);
+                    }
+                    return 0;
+                case ID_FINDENGINE:
+                    FindEngine();
                     return 0;
                 case ID_VERSION:
                 case ID_LEVEL:
