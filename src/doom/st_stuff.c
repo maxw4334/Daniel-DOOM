@@ -64,6 +64,7 @@
 #include "sounds.h"
 
 #include "v_trans.h" // [crispy] colored cheat messages
+#include "psx_conv.h" // [Daniel DOOM]
 
 extern int screenblocks; // [crispy] for the Crispy HUD
 extern boolean inhelpscreens; // [crispy] prevent palette changes
@@ -1231,7 +1232,7 @@ ST_Responder (event_t* ev)
           {
               return false;
           }
-          if (map > 40)
+          if (map > (psxmode ? PSX_NUMMAPS : 40))
           {
               return false;
           }

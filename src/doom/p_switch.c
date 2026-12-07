@@ -38,6 +38,7 @@
 // State.
 #include "doomstat.h"
 #include "r_state.h"
+#include "psx_conv.h" // [Daniel DOOM]
 
 
 //
@@ -512,6 +513,7 @@ P_UseSpecialLine
       case 51:
 	// Secret EXIT
 	P_ChangeSwitchTexture(line,0);
+	psxsecretmap = line->tag; // [Daniel DOOM] PSX: tag = map
 	G_SecretExitLevel ();
 	break;
 	

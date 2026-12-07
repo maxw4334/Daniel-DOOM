@@ -85,6 +85,7 @@
 #include "c_console.h"
 #include "d_launch.h" // [Daniel DOOM] Change Game
 #include "p_haptic.h" // [Daniel DOOM] adaptive triggers
+#include "psx_conv.h" // [Daniel DOOM] PlayStation Doom
 
 #include "doom_icon.c"
 
@@ -2087,6 +2088,51 @@ void D_DoomMain (void)
 
     // Find main IWAD file and load it.
     D_ApplyLauncherChoice(); // [Daniel DOOM] Change Game
+
+    //!
+    // @arg <path>
+    // @category game
+    //
+    // Play PlayStation Doom from its disc: a folder holding PSXDOOM, a
+    // .cue, .bin or .iso image.  DOOM2.WAD supplies menus and sounds.
+    //
+    p = M_CheckParmWithArgs("-psx", 1);
+    if (p > 0)
+    {
+        int ip = M_CheckParmWithArgs("-iwad", 1);
+        char *doom2 = NULL, *conv;
+
+        if (ip > 0 && !strcasecmp(M_BaseName(myargv[ip + 1]), "doom2.wad"))
+        {
+            doom2 = D_TryFindWADByName(myargv[ip + 1]);
+        }
+        if (doom2 == NULL)
+        {
+            doom2 = D_FindWADByName("doom2.wad");
+        }
+        if (doom2 == NULL)
+        {
+            I_Error("PlayStation Doom needs DOOM2.WAD for its menus and sounds.\n"
+                    "Put DOOM2.WAD next to Daniel DOOM or name it with -iwad.");
+        }
+        conv = PSX_PrepareIWAD(myargv[p + 1], doom2);
+        if (ip > 0)
+        {
+            myargv[ip + 1] = conv;
+        }
+        else
+        {
+            char **args = malloc((myargc + 2) * sizeof(char *));
+
+            memcpy(args, myargv, myargc * sizeof(char *));
+            args[myargc] = "-iwad";
+            args[myargc + 1] = conv;
+            myargv = args;
+            myargc += 2;
+        }
+        psxmode = true;
+    }
+
     iwadfile = D_FindIWAD(IWAD_MASK_DOOM, &gamemission);
 
     // None found?
@@ -2103,6 +2149,11 @@ void D_DoomMain (void)
     D_AddFile(iwadfile);
 
     W_CheckCorrectIWAD(doom);
+
+    if (psxmode)
+    {
+        PSX_LoadInfo();
+    }
 
     // The press release beta loads developer lump overrides from disk next
     // to its WAD (wadfiles[] at 0x5216c: doompres.wad, texture1.lmp,
@@ -2535,7 +2586,7 @@ void D_DoomMain (void)
     // we've finished loading Dehacked patches.
     D_SetGameDescription();
 
-    savegamedir = M_GetSaveGameDir(D_SaveGameIWADName(gamemission, gamevariant));
+    savegamedir = M_GetSaveGameDir(psxmode ? "psxdoom.wad" : D_SaveGameIWADName(gamemission, gamevariant));
 
     // Check for -file in shareware
     if (modifiedgame && (gamevariant != freedoom))

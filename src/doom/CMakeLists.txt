@@ -2,6 +2,8 @@ add_library(doom STATIC
             am_map.c        am_map.h
             c_console.c     c_console.h
             d_launch.c      d_launch.h
+            psx_conv.c      psx_conv.h
+            psx_spec.c      psx_spec.h
             deh_ammo.c
             deh_binary.c
             deh_bexincl.c

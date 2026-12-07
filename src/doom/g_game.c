@@ -85,6 +85,7 @@
 #include "memio.h"
 
 #include "d_pwad.h" // [crispy] kex secret level
+#include "psx_conv.h" // [Daniel DOOM]
 
 #define SAVEGAMESIZE	0x2c000
 
@@ -1101,6 +1102,13 @@ void G_DoLoadLevel (void)
         }
 
         skytexturename = DEH_String(skytexturename);
+
+        // [Daniel DOOM] PlayStation Doom: each map names its sky
+        if (psxmode && gamemap <= PSX_NUMMAPS && psxmaps[gamemap].sky[0]
+         && R_CheckTextureNumForName(psxmaps[gamemap].sky) != -1)
+        {
+            skytexturename = psxmaps[gamemap].sky;
+        }
 
         skytexture = R_TextureNumForName(skytexturename);
     }
@@ -2172,7 +2180,7 @@ void G_ExitLevel (void)
 void G_SecretExitLevel (void) 
 { 
     // IF NO WOLF3D LEVELS, NO SECRET EXIT!
-    if ( (gamemode == commercial)
+    if ( (gamemode == commercial) && !psxmode
       && (W_CheckNumForName("map31")<0))
 	secretexit = false;
     else
@@ -2364,6 +2372,12 @@ void G_DoCompleted (void)
     wminfo.last = gamemap -1;
     
     // wminfo.next is 0 biased, unlike gamemap
+    // [Daniel DOOM] PlayStation Doom: secret exits name their map
+    if (psxmode)
+    {
+	wminfo.next = PSX_NextMap(gamemap, secretexit) - 1;
+    }
+    else
     if ( gamemission == pack_nerve && gamemap <= 9 )
     {
 	if (secretexit)
@@ -2466,6 +2480,11 @@ void G_DoCompleted (void)
 
     // Set par time. Exceptions are added for purposes of
     // statcheck regression testing.
+    if (psxmode)
+    {
+        wminfo.partime = 0;
+    }
+    else
     if (gamemode == commercial)
     {
         // map33 reads its par time from beyond the cpars[] array
@@ -2570,6 +2589,12 @@ void G_WorldDone (void)
       if (!crispy->havee1m10 || gameepisode != 1 || gamemap != 1)
 	players[consoleplayer].didsecret = true; 
 
+    if (psxmode)
+    {
+	if (PSX_FinaleAfter(gamemap, wminfo.next + 1))
+	    F_StartFinale ();
+    }
+    else
     if ( gamemission == pack_nerve )
     {
 	switch (gamemap)

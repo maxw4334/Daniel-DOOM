@@ -848,6 +848,25 @@ static void Cmd_Clear(int argc, char **argv)
     scrollback = 0;
 }
 
+// Finishes the level as its exit would; "secret" takes the secret exit.
+static void Cmd_ExitLevel(int argc, char **argv)
+{
+    if (gamestate != GS_LEVEL || !CanChangeLevel())
+    {
+        C_Printf("Start a game first.");
+        return;
+    }
+    if (argc > 1 && !strcasecmp(argv[1], "secret"))
+    {
+        G_SecretExitLevel();
+    }
+    else
+    {
+        G_ExitLevel();
+    }
+    Close();
+}
+
 static void Cmd_Quit(int argc, char **argv)
 {
     I_Quit();
@@ -858,6 +877,7 @@ static const command_t commands[] = {
     {"map",       "warp",     Cmd_Map,       "LEVEL",      "go to a level: E1M3, MAP07, 7"},
     {"next",      "nextmap",  Cmd_Next,      "",           "go to the next level"},
     {"prev",      "prevmap",  Cmd_Prev,      "",           "go to the previous level"},
+    {"exitlevel", "endlevel", Cmd_ExitLevel, "[SECRET]",   "finish the level, with the intermission"},
     {"restart",   NULL,       Cmd_Restart,   "",           "start this level again"},
     {"skill",     NULL,       Cmd_Skill,     "[1-5]",      "show or change the skill"},
     {"freeze",    NULL,       Cmd_Freeze,    "",           "stop or start monsters and projectiles"},

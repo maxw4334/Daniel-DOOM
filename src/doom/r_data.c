@@ -35,6 +35,7 @@
 #include "p_local.h"
 
 #include "doomstat.h"
+#include "psx_conv.h" // [Daniel DOOM]
 #include "r_sky.h"
 
 
@@ -1175,6 +1176,11 @@ void R_InitColormaps (void)
     lump = W_GetNumForName(DEH_String("COLORMAP"));
     colormaps = W_CacheLumpNum(lump, PU_STATIC);
     NUMCOLORMAPS = 32; // [crispy] smooth diminishing lighting
+    // [Daniel DOOM] PSX: overbright rows come before row 0
+    if (psxmode && W_LumpLength(lump) >= (PSX_OVERROWS + 34) * 256)
+    {
+        colormaps += PSX_OVERROWS * 256;
+    }
 #else
 	int c, i, j = 0;
 	byte r, g, b;

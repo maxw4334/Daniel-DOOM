@@ -28,7 +28,8 @@
 
 
 #include "doomdef.h"
-#include "doomstat.h" // [AM] leveltime, paused, menuactive
+#include "doomstat.h"
+#include "psx_conv.h" // [Daniel DOOM] // [AM] leveltime, paused, menuactive
 #include "d_loop.h"
 
 #include "m_bbox.h"
@@ -817,6 +818,13 @@ void R_InitLightTables (void)
 	    if (level >= NUMCOLORMAPS)
 		level = NUMCOLORMAPS-1;
 
+	    // [Daniel DOOM] PSX flats: intensity 160 - distance / 2
+	    if (psxmode && NUMCOLORMAPS == 32)
+	    {
+		level = PSX_LightRow(i * 256 / LIGHTLEVELS + 128 / LIGHTLEVELS,
+		                     160 - (((j + 1) << LIGHTZSHIFT) >> FRACBITS) / 2);
+	    }
+
 	    zlight[i][j] = colormaps + level*256;
 	}
     }
@@ -980,6 +988,16 @@ void R_ExecuteSetViewSize (void)
 
 	    if (level >= NUMCOLORMAPS)
 		level = NUMCOLORMAPS-1;
+
+	    // [Daniel DOOM] PSX walls: intensity = 32768 / distance, which
+	    // is 12.8 per unit of the 320-wide scale index above
+	    if (psxmode && NUMCOLORMAPS == 32)
+	    {
+		const int t = (int) ((int64_t) j*NONWIDEWIDTH*FovTangent()
+		                     / FRACUNIT)/(viewwidth_nonwide<<detailshift);
+		level = PSX_LightRow(i * 256 / LIGHTLEVELS + 128 / LIGHTLEVELS,
+		                     t * 128 / 10);
+	    }
 
 	    scalelight[i][j] = colormaps + level*256;
 	}

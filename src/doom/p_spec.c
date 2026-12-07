@@ -50,6 +50,8 @@
 
 // Data.
 #include "sounds.h"
+#include "psx_conv.h" // [Daniel DOOM]
+#include "psx_spec.h"
 
 #define HUSTR_SECRETFOUND	"A secret is revealed!"
 
@@ -897,6 +899,7 @@ P_CrossSpecialLinePtr
 	
       case 124:
 	// Secret EXIT
+	psxsecretmap = line->tag; // [Daniel DOOM] PSX: tag = map
 	G_SecretExitLevel ();
 	break;
 		
@@ -1295,6 +1298,25 @@ void P_UpdateSpecials (void)
 	line = linespeciallist[i];
 	switch(line->special)
 	{
+	  // [Daniel DOOM] PlayStation Doom: a unit per 15 Hz tic, both ways
+	  case 200:
+	  case 201:
+	  case 202:
+	  case 203:
+	    {
+		side_t *const side = &sides[line->sidenum[0]];
+		const fixed_t step = FRACUNIT * 3 / 7;
+
+		switch (line->special)
+		{
+		  case 200: side->basetextureoffset += step; break;
+		  case 201: side->basetextureoffset -= step; break;
+		  case 202: side->rowoffset += step; break;
+		  default:  side->rowoffset -= step; break;
+		}
+		side->textureoffset = side->basetextureoffset;
+	    }
+	    break;
 	  case 48:
 	    // EFFECT FIRSTCOL SCROLL +
 	    // [crispy] smooth texture scrolling
@@ -1688,7 +1710,24 @@ void P_SpawnSpecials (void)
                 P_SpawnFireFlicker(sector);
             }
             break;
+
+	  // [Daniel DOOM] PlayStation Doom lights
+	  case 200:
+	  case 201:
+	  case 202:
+	  case 204:
+	    if (psxmode)
+	    {
+		PSX_SpawnSectorLight(sector);
+	    }
+	    break;
 	}
+    }
+
+    // [Daniel DOOM] PlayStation Doom: bosses whose deaths open the way
+    if (psxmode)
+    {
+	PSX_InitBossSpecials();
     }
 
     
@@ -1698,6 +1737,15 @@ void P_SpawnSpecials (void)
     {
 	switch(lines[i].special)
 	{
+	  case 200: // [Daniel DOOM] PlayStation Doom scrolling walls
+	  case 201:
+	  case 202:
+	  case 203:
+	    if (!psxmode)
+	    {
+		break;
+	    }
+	    // fall through
 	  case 48:
 	  case 85: // [crispy] [JN] (Boom) Scroll Texture Right
             if (numlinespecials >= MAXLINEANIMS)

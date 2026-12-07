@@ -48,6 +48,7 @@
 #include "wi_stuff.h"
 
 #include "d_pwad.h" // [crispy] kex secret level
+#include "psx_conv.h" // [Daniel DOOM]
 
 //
 // Data needed to add patches to full screen intermission pics.
@@ -1522,6 +1523,12 @@ static boolean WI_drawParTime (void)
 
 	boolean result = true;
 
+	// [Daniel DOOM] PlayStation Doom shows no par times
+	if (psxmode)
+	{
+		return false;
+	}
+
 	// [crispy] PWADs have no par times (including The Master Levels)
 	if (!W_IsIWADLump(maplumpinfo))
 	{
@@ -1731,6 +1738,16 @@ static void WI_loadUnloadData(load_callback_t callback)
     char name[9];
     anim_t *a;
 
+    if (gamemode == commercial && psxmode)
+    {
+	// [Daniel DOOM] PlayStation level names, made by psx_conv.c
+	for (i=0 ; i<NUMCMAPS ; i++)
+	{
+	    M_snprintf(name, 9, "WIPSX%02d", i + 1);
+            callback(name, &lnames[i]);
+	}
+    }
+    else
     if (gamemode == commercial)
     {
 	for (i=0 ; i<NUMCMAPS ; i++)
@@ -1931,7 +1948,7 @@ void WI_loadData(void)
 {
     if (gamemode == commercial)
     {
-	NUMCMAPS = (crispy->havemap33) ? 33 : 32;
+	NUMCMAPS = psxmode ? PSX_NUMMAPS : (crispy->havemap33) ? 33 : 32;
 	lnames = (patch_t **) Z_Malloc(sizeof(patch_t*) * NUMCMAPS,
 				       PU_STATIC, NULL);
 	num_lnames = NUMCMAPS;

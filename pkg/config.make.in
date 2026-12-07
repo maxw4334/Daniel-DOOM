@@ -25,6 +25,6 @@ TARGET_OS = @TARGET_OS@
 
 DOC_FILES = README.md        \
             README.Music.md  \
-            COPYING.md       \
+            COPYING          \
             NEWS.md
 

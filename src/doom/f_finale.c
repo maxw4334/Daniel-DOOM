@@ -41,6 +41,7 @@
 #include "m_misc.h" // [crispy] M_StringDuplicate()
 #include "m_random.h" // [crispy] Crispy_Random()
 #include "d_pwad.h" // [crispy] kex secret level
+#include "psx_conv.h" // [Daniel DOOM]
 
 typedef enum
 {
@@ -159,6 +160,41 @@ void F_StartFinale (void)
         }
     }
 
+    // [Daniel DOOM] PlayStation Doom's two endings
+    if (psxmode)
+    {
+        if (PSX_Cluster(gamemap) == 1)
+        {
+            finaletext = "you have won!\n"
+                         "your victory enabled\n"
+                         "humankind to evacuate\n"
+                         "earth and escape the\n"
+                         "nightmare.\n"
+                         "but then earth control\n"
+                         "pinpoints the source\n"
+                         "of the alien invasion.\n"
+                         "you are their only hope.\n"
+                         "you painfully get up\n"
+                         "and return to the fray.";
+            finaleflat = "MARB01";
+        }
+        else
+        {
+            finaletext = "you did it!\n"
+                         "by turning the evil of\n"
+                         "the horrors of hell in\n"
+                         "upon itself you have\n"
+                         "destroyed the power of\n"
+                         "the demons.\n"
+                         "their dreadful invasion\n"
+                         "has been stopped cold!\n"
+                         "now you can retire to\n"
+                         "a lifetime of frivolity.\n"
+                         "congratulations!";
+            finaleflat = "ROK05";
+        }
+    }
+
     // Hack for kex masterlevels finale text
     if (logical_gamemission == pack_master && D_CheckMasterlevelKex() && players[consoleplayer].didsecret)
     {
@@ -211,6 +247,14 @@ void F_Ticker (void)
 				
       if (i < MAXPLAYERS)
       {	
+	if (psxmode)
+	{
+	  if (PSX_Cluster(gamemap) == 2)
+	    F_StartCast ();
+	  else
+	    gameaction = ga_worlddone;
+	}
+	else
 	if (gamemission == pack_nerve && gamemap == 8)
 	  F_StartCast ();
 	else

@@ -38,6 +38,8 @@
 
 // Data.
 #include "sounds.h"
+#include "psx_conv.h" // [Daniel DOOM]
+#include "psx_spec.h"
 
 
 
@@ -1844,6 +1846,13 @@ void A_BossDeath (mobj_t* mo)
     line_t	junk;
     int		i;
 		
+    // [Daniel DOOM] PlayStation Doom: tags 666-671 name the boss type
+    if (psxmode)
+    {
+	PSX_BossDeath(mo);
+	return;
+    }
+
     if ( gamemode == commercial)
     {
 	if (!P_CheckMapTag666())

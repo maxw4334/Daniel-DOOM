@@ -1803,6 +1803,7 @@ static void M_DrawMouse(void)
 
 // [crispy] Crispness menu
 #include "m_background.h"
+#include "psx_conv.h" // [Daniel DOOM]
 static void M_DrawCrispnessBackground(void)
 {
 	const byte *src = crispness_background;
@@ -2894,6 +2895,12 @@ static int G_GotoNextLevel(void)
   {
     int epsd, map;
 
+    if (gamemode == commercial && psxmode)
+    {
+      epsd = gameepisode;
+      map = gamemap < PSX_NUMMAPS ? gamemap + 1 : 1;
+    }
+    else
     if (gamemode == commercial)
     {
       epsd = gameepisode;

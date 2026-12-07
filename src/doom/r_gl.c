@@ -37,6 +37,7 @@
 #include "i_video.h"
 #include "i_swap.h"
 #include "doomstat.h"
+#include "psx_conv.h" // [Daniel DOOM]
 #include "p_local.h"
 #include "r_local.h"
 #include "r_sky.h"
@@ -163,7 +164,7 @@ static size_t vbo_size;
 typedef struct
 {
     GLint viewpos, viewz, fwd, right, proj, pitch, zparams;
-    GLint tex, colormap, palette, fixedrow, lightparams, alpha, shadow;
+    GLint tex, colormap, palette, fixedrow, lightparams, alpha, shadow, psx;
     GLint full, viewport, sky;
     GLint gamma, tintmul, tintadd, banded, skytop, skybot, basepal, skydome;
 } uniforms_t;
@@ -229,6 +230,15 @@ static const char world_fs[] =
     "uniform vec2 u_viewpos;\n"
     "uniform float u_viewz;\n"
     "in vec3 v_world;\n"
+    // [Daniel DOOM] PlayStation light: x = LIGHTLEVELS, y = LIGHTBRIGHT\n"
+    "uniform vec2 u_psx;\n"
+    "float PsxRow(float start, float depth, bool flat) {\n"
+    "    float lightnum = u_psx.x - u_psx.y - start * u_psx.x / 64.0;\n"
+    "    float level = clamp((lightnum + 0.5) * 256.0 / u_psx.x, 0.0, 255.0);\n"
+    "    float inten = flat ? 160.0 - depth * 0.5 : 32768.0 / depth;\n"
+    "    inten = clamp(inten, 64.0, 160.0);\n"
+    "    return clamp(32.0 - inten * level * 256.0 / 163840.0, -19.0, 31.0);\n"
+    "}\n"
     "void main() {\n"
     "    vec2 uv = v_uv;\n"
     "    vec2 light = v_light;\n"
@@ -270,7 +280,10 @@ static const char world_fs[] =
     "        row = int(light.x) - int(j) / 2;\n"
     "    }\n"
     "    row = clamp(row, 0, 31);\n"
+    "    if (u_psx.x > 0.0 && u_fixedrow < 0 && light.y < 1.5)\n"
+    "        row = int(floor(PsxRow(light.x, depth, light.y > 0.5)));\n"
     "    if (u_fixedrow >= 0) row = u_fixedrow;\n"
+    "    if (u_psx.x > 0.0) row += 19;\n"
     "    int pal = int(texelFetch(u_colormap, ivec2(index, row), 0).r"
     " * 255.0 + 0.5);\n"
     "    color = vec4(texelFetch(u_palette, ivec2(pal, 0), 0).rgb,"
@@ -307,6 +320,15 @@ static const char world_rgb_fs[] =
     "uniform int u_banded;\n"
     "uniform vec2 u_viewpos;\n"
     "uniform float u_viewz;\n"
+    // [Daniel DOOM] PlayStation light: x = LIGHTLEVELS, y = LIGHTBRIGHT\n"
+    "uniform vec2 u_psx;\n"
+    "float PsxRow(float start, float depth, bool flat) {\n"
+    "    float lightnum = u_psx.x - u_psx.y - start * u_psx.x / 64.0;\n"
+    "    float level = clamp((lightnum + 0.5) * 256.0 / u_psx.x, 0.0, 255.0);\n"
+    "    float inten = flat ? 160.0 - depth * 0.5 : 32768.0 / depth;\n"
+    "    inten = clamp(inten, 64.0, 160.0);\n"
+    "    return clamp(32.0 - inten * level * 256.0 / 163840.0, -19.0, 31.0);\n"
+    "}\n"
     FINISH_GLSL
     "void main() {\n"
     "    vec2 uv = v_uv;\n"
@@ -345,11 +367,13 @@ static const char world_rgb_fs[] =
     "    }\n"
     "    if (u_banded != 0) row = floor(row);\n"
     "    row = clamp(row, 0.0, 31.0);\n"
+    "    if (u_psx.x > 0.0 && u_fixedrow < 0 && light.y < 1.5)\n"
+    "        row = PsxRow(light.x, depth, light.y > 0.5);\n"
     "    vec3 c = t.rgb;\n"
     "    if (u_fixedrow == 32) {\n"
     "        c = vec3(1.0 - dot(c, vec3(0.299, 0.587, 0.114)));\n"
     "    } else {\n"
-    "        c *= 1.0 - row / 32.0;\n"
+    "        c *= (1.0 - row / 32.0) * (u_psx.x > 0.0 ? 1.25 : 1.0);\n"
     "    }\n"
     "    color = vec4(Finish(c), u_alpha);\n"
     "}\n";
@@ -467,6 +491,7 @@ static void GetUniforms(GLuint prog, uniforms_t *u)
     u->palette = qglGetUniformLocation(prog, "u_palette");
     u->fixedrow = qglGetUniformLocation(prog, "u_fixedrow");
     u->lightparams = qglGetUniformLocation(prog, "u_lightparams");
+    u->psx = qglGetUniformLocation(prog, "u_psx");
     u->alpha = qglGetUniformLocation(prog, "u_alpha");
     u->shadow = qglGetUniformLocation(prog, "u_shadow");
     u->full = qglGetUniformLocation(prog, "u_full");
@@ -538,7 +563,9 @@ static boolean InitGL(void)
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     qglTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     qglPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    qglTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, 34, 0, GL_RED,
+    // [Daniel DOOM] PSX: overbright rows come first (see psx_conv.c)
+    qglTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256,
+                  W_LumpLength(W_GetNumForName("COLORMAP")) / 256, 0, GL_RED,
                   GL_UNSIGNED_BYTE, colormap);
 
     // The base palette, before gamma: true-colour textures are made from
@@ -2597,6 +2624,8 @@ void R_GL_RenderView(player_t *player)
                  (float) MAXLIGHTZ);
     qglUniform1f(wuni->alpha, 1.0f);
     qglUniform1i(wuni->shadow, 0);
+    qglUniform2f(wuni->psx, psxmode ? (float) LIGHTLEVELS : 0.0f,
+                 (float) LIGHTBRIGHT);
 
     first = 0;
     for (i = 0; i < num_used; ++i)

@@ -34,6 +34,7 @@
 #include "r_local.h"
 
 #include "doomstat.h"
+#include "psx_conv.h" // [Daniel DOOM]
 
 #include "v_trans.h" // [crispy] colored blood sprites
 #include "p_local.h" // [crispy] MLOOKUNIT
@@ -1060,13 +1061,20 @@ void R_DrawPSprite (pspdef_t* psp, psprnum_t psprnum) // [crispy] differentiate 
 	
     // [crispy] fix sprite offsets for mirrored sprites
     tx -= flip ? 2 * tx - spriteoffset[lump] + spritewidth[lump] : spriteoffset[lump];
+    // [Daniel DOOM] PlayStation weapons are drawn for a 256x240 screen:
+    // 1.25 PC pixels wide, 5/6 of one tall.
+    if (psxmode)
+    {
+        tx = FixedMul(psp->sx2 - (flip ? spritewidth[lump] - spriteoffset[lump]
+                                        : spriteoffset[lump]), 5 * FRACUNIT / 4);
+    }
     x1 = (centerxfrac + FixedMul (tx,pspritescale) ) >>FRACBITS;
 
     // off the right side
     if (x1 > viewwidth)
 	return;		
 
-    tx +=  spritewidth[lump];
+    tx +=  psxmode ? FixedMul(spritewidth[lump], 5 * FRACUNIT / 4) : spritewidth[lump];
     x2 = ((centerxfrac + FixedMul (tx, pspritescale) ) >>FRACBITS) - 1;
 
     // off the left side
@@ -1092,6 +1100,18 @@ void R_DrawPSprite (pspdef_t* psp, psprnum_t psprnum) // [crispy] differentiate 
     {
 	vis->xiscale = pspriteiscale;
 	vis->startfrac = 0;
+    }
+
+    if (psxmode)
+    {
+        // PSX: top = sy + 199 - offset in a 200-line view whose weapon
+        // rests at sy 0 (Doom: 32), so its bottom edge is 33 - sy + offset
+        // PSX lines above the view's bottom; 200 PSX lines span Doom's 168.
+        vis->scale = FixedMul(vis->scale, 5 * FRACUNIT / 6);
+        vis->texturemid = FixedDiv((centery - viewheight) << FRACBITS, vis->scale)
+                        + FixedMul(33 * FRACUNIT - psp->sy2 + spritetopoffset[lump],
+                                   FRACUNIT * 126 / 125);
+        vis->xiscale = FixedMul(vis->xiscale, 4 * FRACUNIT / 5);
     }
     
     if (vis->x1 > x1)

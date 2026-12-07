@@ -39,6 +39,7 @@
 #include "z_zone.h"
 #include "g_game.h" // [crispy] demo_gotonextlvl
 #include "d_pwad.h" // [crispy] masterlevel kex music (MLK)
+#include "psx_conv.h" // [Daniel DOOM]
 
 // when to clip out sounds
 // Does not fit the large outdoor areas.
@@ -458,6 +459,11 @@ void S_Start(void)
                 mnum = mlkmus[gamemap - 1][1];
             }            
         }
+        else
+        // [Daniel DOOM] PlayStation Doom: 59 maps, ~20 tracks
+        if (psxmode)
+        mnum = mus_runnin + (gamemap <= PSX_NUMMAPS && psxmaps[gamemap].music > 0
+                             ? psxmaps[gamemap].music - 1 : gamemap - 1) % 32;
         else
         mnum = mus_runnin + gamemap - 1;
     }

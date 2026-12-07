@@ -51,6 +51,7 @@
 #include "r_state.h" // [crispy] pal_color
 #include "v_video.h" // [crispy] V_DrawPatch() et al.
 #include "v_trans.h" // [crispy] colored kills/items/secret/etc. messages
+#include "psx_conv.h" // [Daniel DOOM]
 
 //
 // Locally used constants, shortcuts.
@@ -754,6 +755,16 @@ void HU_Start(void)
 
     // [crispy] display names of single special levels in Automap
     HU_SetSpecialLevelName(W_WadNameForLump(maplumpinfo), &s);
+
+    // [Daniel DOOM] PlayStation Doom map names
+    if (psxmode && gamemap >= 1 && gamemap <= PSX_NUMMAPS)
+    {
+        static char psxtitle[48];
+
+        M_snprintf(psxtitle, sizeof(psxtitle), "%d: %s", gamemap,
+                   psxmaps[gamemap].name);
+        s = psxtitle;
+    }
 
     // Daniel DOOM: the press release levels are early layouts that do not
     // match the release maps' names, so show only the map slot.

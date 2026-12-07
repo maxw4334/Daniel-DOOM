@@ -13,7 +13,9 @@ CMAKE_FILES=                                   \
         cmake/config.h.cin
 
 DOC_FILES=                              \
-        COPYING.md                      \
+        COPYING                         \
+        COPYING-GPL2.md                 \
+        LICENSE-NOTE.md                 \
         README.md                       \
         README.Music.md                 \
         NEWS.md                         \
