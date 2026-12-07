@@ -32,4 +32,8 @@ void PSX_BossDeath(mobj_t *mo);
 // A map thing's blend mode (psx_conv.h): aim and nightmare health.
 void PSX_ApplyBlend(mobj_t *mo);
 
+// The animated fire sky: set up after the sky is chosen, then each tic.
+void PSX_InitFireSky(void);
+void PSX_FireSkyTicker(void);
+
 #endif

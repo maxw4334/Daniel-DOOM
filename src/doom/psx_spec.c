@@ -18,6 +18,10 @@
 #include "doomstat.h"
 #include "info.h"
 #include "m_random.h"
+#include "r_data.h"
+#include "r_gl.h"
+#include "r_sky.h"
+#include "r_state.h"
 #include "p_local.h"
 #include "p_spec.h"
 #include "w_wad.h"
@@ -277,5 +281,126 @@ void PSX_ApplyBlend(mobj_t *mo)
         {
             mo->health *= 2;
         }
+    }
+}
+
+// ---------------------------------------------------------------------
+// The fire sky (SKY09): a 64x128 field of heat that rises and spreads
+// each 15 Hz tic, coloured by palette 15 (mapped to the main palette by
+// the converter).  The update is the PlayStation's, after PsyDoom.
+
+#define FIRE_W 64
+#define FIRE_H 128
+
+static byte fireheat[FIRE_W * FIRE_H];
+static byte firecolor[256];
+static int firetex = -1;
+static int firerand;
+static int firefrac;
+
+static void FireStep(void)
+{
+    int x, y;
+
+    for (x = 0; x < FIRE_W; x++)
+    {
+        for (y = 1; y < FIRE_H; y++)
+        {
+            const byte heat = fireheat[y * FIRE_W + x];
+            byte *const dst = &fireheat[(y - 1) * FIRE_W];
+
+            if (heat == 0)
+            {
+                dst[x] = 0;
+            }
+            else
+            {
+                const int dx = M_RandomTable(firerand++) & 3;
+                const int decay = M_RandomTable(firerand++) & 1;
+
+                dst[(x + 1 - dx) & (FIRE_W - 1)] = heat - decay;
+            }
+        }
+    }
+}
+
+static void FirePaint(void)
+{
+    static byte pixels[FIRE_W * FIRE_H];
+    int x, y;
+
+    for (y = 0; y < FIRE_H; y++)
+    {
+        for (x = 0; x < FIRE_W; x++)
+        {
+            pixels[y * FIRE_W + x] = firecolor[fireheat[y * FIRE_W + x]];
+        }
+    }
+    if (R_GL_Active())
+    {
+        R_GL_UpdateTexture(firetex, pixels);
+    }
+    else
+    {
+        for (x = 0; x < FIRE_W; x++)
+        {
+            byte *const col = R_GetColumn(firetex, x);
+
+            for (y = 0; y < FIRE_H; y++)
+            {
+                col[y] = pixels[y * FIRE_W + x];
+            }
+        }
+    }
+}
+
+void PSX_InitFireSky(void)
+{
+    extern int *texturewidth;
+    const byte *d;
+    int lump, i;
+
+    firetex = -1;
+    if (!psxmode || skytexture <= 0)
+    {
+        return;
+    }
+    lump = W_CheckNumForName("FIRESKY");
+    if (skytexture != R_CheckTextureNumForName("SKY09") || lump < 0
+     || W_LumpLength(lump) < 256 + FIRE_W * FIRE_H
+     || texturewidth[skytexture] != FIRE_W
+     || (textureheight[skytexture] >> FRACBITS) != FIRE_H)
+    {
+        return;
+    }
+    d = W_CacheLumpNum(lump, PU_STATIC);
+    memcpy(firecolor, d, 256);
+    memcpy(fireheat, d + 256, FIRE_W * FIRE_H);
+    W_ReleaseLumpNum(lump);
+
+    firetex = skytexture;
+    firerand = 0;
+    firefrac = 0;
+    // get it going before the level is seen
+    for (i = 0; i < 64; i++)
+    {
+        FireStep();
+    }
+    FirePaint();
+}
+
+// Each Doom tic; the fire moves at the PlayStation's 15 Hz.
+void PSX_FireSkyTicker(void)
+{
+    if (firetex < 0)
+    {
+        return;
+    }
+    firefrac += 3;
+    if (firefrac >= 7)
+    {
+        firefrac -= 7;
+        FireStep();
+        FirePaint();
     }
 }

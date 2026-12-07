@@ -81,6 +81,12 @@ int M_Random (void)
     return rndtable[rndindex];
 }
 
+// [Daniel DOOM] the table itself, for effects with their own index
+int M_RandomTable(int i)
+{
+    return rndtable[i & 255];
+}
+
 // [crispy] our own private random function
 int Crispy_Random (void)
 {

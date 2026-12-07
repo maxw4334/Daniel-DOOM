@@ -981,6 +981,36 @@ static gltex_t *WallTexture(int texnum)
     return t;
 }
 
+// [Daniel DOOM] Replaces a wall texture's pixels (palette indices, row
+// by row), for textures the game animates (the PlayStation fire sky).
+void R_GL_UpdateTexture(int texnum, const byte *pixels)
+{
+    gltex_t *t;
+    byte *texels;
+    int i, w, h;
+
+    if (!R_GL_Active() || texnum <= 0 || texnum >= num_walltex)
+    {
+        return;
+    }
+    t = &walltex[texnum];
+    w = texturewidth[texnum];
+    h = textureheight[texnum] >> FRACBITS;
+    if (t->tex != 0)
+    {
+        qglDeleteTextures(1, &t->tex);
+        t->tex = 0;
+    }
+    texels = malloc((size_t) w * h * 2);
+    for (i = 0; i < w * h; ++i)
+    {
+        texels[i * 2] = pixels[i];
+        texels[i * 2 + 1] = 255;
+    }
+    Upload(t, texels, w, h, true);
+    free(texels);
+}
+
 static gltex_t *FlatTexture(int flatnum)
 {
     gltex_t *t;

@@ -1257,6 +1257,11 @@ void P_UpdateSpecials (void)
     line_t*	line;
 
     
+    if (psxmode)
+    {
+	PSX_FireSkyTicker();
+    }
+
     //	LEVEL TIMER
     if (levelTimer == true)
     {

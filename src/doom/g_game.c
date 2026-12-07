@@ -85,7 +85,8 @@
 #include "memio.h"
 
 #include "d_pwad.h" // [crispy] kex secret level
-#include "psx_conv.h" // [Daniel DOOM]
+#include "psx_conv.h"
+#include "psx_spec.h" // [Daniel DOOM]
 
 #define SAVEGAMESIZE	0x2c000
 
@@ -1114,6 +1115,8 @@ void G_DoLoadLevel (void)
     }
     // [crispy] sky texture scales
     R_InitSkyMap();
+    // [Daniel DOOM] PlayStation fire sky
+    PSX_InitFireSky();
 
     levelstarttic = gametic;        // for time calculation
     

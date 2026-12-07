@@ -31,7 +31,7 @@
 #include "psx_conv.h"
 
 // Bump when the converted output changes so old caches are rebuilt.
-#define CONV_VERSION "DDPSX 5"
+#define CONV_VERSION "DDPSX 6"
 
 boolean psxmode = false;
 psxmapinfo_t psxmaps[PSX_NUMMAPS + 1];
@@ -746,6 +746,7 @@ static void OutFree(void)
 //
 
 static byte pal[14][256][3];
+static byte firepal[256][3];    // palette 15, for the fire sky
 
 static void ConvertPalette(const byte *psx, int size)
 {
@@ -761,6 +762,14 @@ static void ConvertPalette(const byte *psx, int size)
             pal[p][i][1] = (((v >> 5) & 31) * 255 + 15) / 31;
             pal[p][i][2] = (((v >> 10) & 31) * 255 + 15) / 31;
         }
+    }
+    for (i = 0; i < 256; i++)
+    {
+        int v = (15 * 256 + i) * 2 + 1 < size ? RdUShort(psx + (15 * 256 + i) * 2) : 0;
+
+        firepal[i][0] = ((v & 31) * 255 + 15) / 31;
+        firepal[i][1] = (((v >> 5) & 31) * 255 + 15) / 31;
+        firepal[i][2] = (((v >> 10) & 31) * 255 + 15) / 31;
     }
 }
 
@@ -1651,6 +1660,25 @@ char *PSX_PrepareIWAD(const char *src, const char *doom2)
         pnames.data[0] = count & 0xff;
         pnames.data[1] = (count >> 8) & 0xff;
         OutBuf("PNAMES", &pnames);
+    }
+
+    // FIRESKY: the fire sky's starting heat (SKY09's pixels) and the
+    // colour of each heat in the main palette; the game animates it.
+    {
+        const int idx = PWadIndex(&psx, "SKY09");
+        int w, h, ox, oy;
+        const byte *pix;
+
+        if (idx >= 0 && PsxImage(&psx.lumps[idx], &w, &h, &ox, &oy, &pix)
+         && w == 64 && h == 128)
+        {
+            for (i = 0; i < 256; i++)
+            {
+                B_Byte(&b, NearestColor(firepal[i][0], firepal[i][1], firepal[i][2]));
+            }
+            B_Put(&b, pix, w * h);
+            OutBuf("FIRESKY", &b);
+        }
     }
 
     // Flats

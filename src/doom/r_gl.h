@@ -48,4 +48,6 @@ void R_GL_DrawPatchInto(const patch_t *patch, int x, int y,
 // texturewidth x textureheight (r_data.c).
 void R_GL_CompositeTexture(int texnum, byte *out);
 
+void R_GL_UpdateTexture(int texnum, const byte *pixels);
+
 #endif
