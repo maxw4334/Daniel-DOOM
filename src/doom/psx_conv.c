@@ -19,6 +19,7 @@
 #include "doomtype.h"
 #include "i_system.h"
 #include "crispy.h"
+#include "m_argv.h"
 #include "m_config.h"
 #include "m_misc.h"
 #include "w_wad.h"
@@ -367,7 +368,7 @@ static byte *SrcRead(const char *rel, int *size)
     return data;
 }
 
-static void SrcOpenImage(const char *path)
+static boolean SrcOpenImage(const char *path)
 {
     byte head[16];
     static const byte sync[12] = { 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0 };
@@ -375,7 +376,7 @@ static void SrcOpenImage(const char *path)
     src_img = M_fopen(path, "rb");
     if (src_img == NULL)
     {
-        I_Error("PlayStation Doom: cannot open %s", path);
+        return false;
     }
     if (fread(head, 1, 16, src_img) == 16 && !memcmp(head, sync, 12))
     {
@@ -387,10 +388,11 @@ static void SrcOpenImage(const char *path)
         img_secsize = 2048;
         img_dataoff = 0;
     }
+    return true;
 }
 
-// Opens a folder, .cue, .bin or .iso.
-static void SrcOpen(const char *src)
+// Opens a folder, .cue, .bin or .iso; false if it cannot.
+static boolean SrcOpen(const char *src)
 {
     static const char *subdirs[] = { "", "files", "disc", NULL };
     const char *ext = strrchr(src, '.');
@@ -407,7 +409,7 @@ static void SrcOpen(const char *src)
             {
                 free(wad);
                 src_dir = base;
-                return;
+                return true;
             }
             free(base);
         }
@@ -433,12 +435,13 @@ static void SrcOpen(const char *src)
             }
             if (cue != NULL)
             {
-                SrcOpen(cue);
+                const boolean ok = SrcOpen(cue);
+
                 free(cue);
-                return;
+                return ok;
             }
         }
-        I_Error("PlayStation Doom: no PSXDOOM folder or disc image in %s", src);
+        return false;
     }
 
     if (ext && !strcasecmp(ext, ".cue"))
@@ -449,30 +452,31 @@ static void SrcOpen(const char *src)
 
         if (text == NULL)
         {
-            I_Error("PlayStation Doom: cannot read %s", src);
+            return false;
         }
         q1 = strstr(text, "FILE");
         q1 = q1 ? strchr(q1, '"') : NULL;
         q2 = q1 ? strchr(q1 + 1, '"') : NULL;
         if (q2 == NULL)
         {
-            I_Error("PlayStation Doom: cannot read %s", src);
+            free(text);
+            return false;
         }
         *q2 = '\0';
         {
             char *dir = M_DirName(src);
             char *bin = M_StringJoin(dir, DIR_SEPARATOR_S, q1 + 1, NULL);
             char *found = M_FileCaseExists(bin);
+            const boolean ok = SrcOpenImage(found ? found : bin);
 
-            SrcOpenImage(found ? found : bin);
             free(dir);
             free(bin);
+            free(text);
+            return ok;
         }
-        free(text);
-        return;
     }
 
-    SrcOpenImage(src);
+    return SrcOpenImage(src);
 }
 
 static void SrcClose(void)
@@ -1212,6 +1216,49 @@ static void MakeNameGraphic(buf_t *b, const byte *d2file, const char *text)
     free(pix);
 }
 
+// True if SRC holds PlayStation Doom's data.
+static boolean ProbeSource(const char *src)
+{
+    boolean ok = false;
+
+    if (SrcOpen(src))
+    {
+        int len;
+        byte *wad = SrcRead("ABIN/PSXDOOM.WAD", &len);
+
+        ok = wad != NULL && len > 12;
+        free(wad);
+    }
+    SrcClose();
+    return ok;
+}
+
+char *PSX_FindDisc(void)
+{
+    const char *roots[3];
+    int i, k;
+
+    roots[0] = exedir;
+    roots[1] = configdir;
+    roots[2] = NULL;
+    for (i = 0; roots[i] != NULL; i++)
+    {
+        static const char *subs[] = { "psx", "PSX", "psxdoom", "iwads/psx", "iwads", NULL };
+
+        for (k = 0; subs[k] != NULL; k++)
+        {
+            char *dir = M_StringJoin(roots[i], DIR_SEPARATOR_S, subs[k], NULL);
+
+            if (IsDir(dir) && ProbeSource(dir))
+            {
+                return dir;
+            }
+            free(dir);
+        }
+    }
+    return NULL;
+}
+
 char *PSX_PrepareIWAD(const char *src, const char *doom2)
 {
     char *path = CachePath();
@@ -1226,7 +1273,11 @@ char *PSX_PrepareIWAD(const char *src, const char *doom2)
     char (*sprnames)[5];
     int numspr = 0;
 
-    SrcOpen(src);
+    if (!SrcOpen(src))
+    {
+        I_Error("PlayStation Doom: no PlayStation Doom disc (PSXDOOM folder, "
+                ".cue, .bin or .iso) at %s", src);
+    }
     psxfile = SrcRead("ABIN/PSXDOOM.WAD", &psxlen);
     if (psxfile == NULL)
     {

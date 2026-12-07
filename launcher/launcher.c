@@ -45,13 +45,15 @@
 // Missions, as the game numbers them (d_mode.h)
 enum { M_DOOM, M_DOOM2, M_TNT, M_PLUT, M_CHEX, M_HACX, M_DOOM2F = 9,
        M_NERVE = 10, M_MASTER = 11, M_ALPHAS = 1000,
-       M_IPK3 = 1001 };   // a GZDoom-family game (.ipk3), e.g. PSX DOOM CE
+       M_IPK3 = 1001,
+       M_PSX = 2000 };    // PlayStation Doom: a disc image or its files   // a GZDoom-family game (.ipk3), e.g. PSX DOOM CE
 
 enum
 {
     ID_PICTURE = 100, ID_GAME, ID_VERSION, ID_LEVEL, ID_SKILL, ID_SOFTWARE,
     ID_HARDWARE, ID_FAST, ID_RESPAWN, ID_NOMONSTERS, ID_MODS, ID_UP, ID_DOWN,
     ID_ARGS, ID_MODSDIR, ID_COMMAND, ID_PATH, ID_ENGINE, ID_FINDENGINE,
+    ID_FINDGAME,
 };
 
 // ---------------------------------------------------------------------
@@ -360,6 +362,7 @@ static const levelname_t *NameTable(int mission)
         case M_MASTER: return names_master;
         case M_DOOM2:
         case M_DOOM2F: return names_doom2;
+        case M_PSX:    return names_psx;
         default:       return NULL;
     }
 }
@@ -713,6 +716,18 @@ static void ScanLevels(void)
     }
     if (g < 0 || games[g].mission == M_ALPHAS)
     {
+        have_picture = FALSE;
+        return;
+    }
+    if (games[g].mission == M_PSX)
+    {
+        const levelname_t *t;
+
+        for (t = names_psx; t->map != NULL; t++)
+        {
+            AddLevel(t->map, FALSE);
+            Utf8ToWide(t->name, levels[numlevels - 1].title, 96);
+        }
         have_picture = FALSE;
         return;
     }
@@ -1098,6 +1113,26 @@ static void FindGames(void)
     }
     free(text);
 
+    // A PlayStation Doom disc picked with the ... button
+    {
+        wchar_t disc[MAX_PATH];
+        int k;
+        BOOL have = FALSE;
+
+        IniGet(L"psxdisc", disc, MAX_PATH, L"");
+        for (k = 0; k < numgames; k++)
+        {
+            have |= games[k].mission == M_PSX;
+        }
+        if (!have && disc[0] && GetFileAttributesW(disc) != INVALID_FILE_ATTRIBUTES)
+        {
+            wcscpy(games[numgames].path, disc);
+            wcscpy(games[numgames].name, L"PlayStation Doom");
+            games[numgames].mission = M_PSX;
+            numgames++;
+        }
+    }
+
     _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, ALPHAS_EXE);
     if (FileExists(exe))
     {
@@ -1358,7 +1393,7 @@ static const wchar_t *BuildCommand(void)
         _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, GAME_EXE);
     }
     _snwprintf(command, 8192, L"\"%s\"", exe);
-    Append(L"-iwad", FALSE);
+    Append(games[g].mission == M_PSX ? L"-psx" : L"-iwad", FALSE);
     Append(games[g].path, TRUE);
     ver = (int) SendMessageW(w_version, CB_GETCURSEL, 0, 0);
     if (CurrentEngine() == 0 && ver > 0 && v[ver].label != NULL
@@ -1442,6 +1477,11 @@ static const wchar_t *Blocked(void)
     {
         return NULL;
     }
+    if (ext && games[g].mission == M_PSX)
+    {
+        return L"PlayStation Doom runs in Daniel DOOM: set Engine to "
+               L"Daniel DOOM.";
+    }
     if (ext && games[g].mission == M_ALPHAS)
     {
         return L"The alphas and the press beta only run in Daniel DOOM: "
@@ -1473,7 +1513,8 @@ static void UpdateState(void)
     wchar_t text[MAX_PATH * 2 + 16];
 
     CurrentLevel(map);
-    EnableWindow(w_version, doom && !ext && games[g].mission != M_IPK3);
+    EnableWindow(w_version, doom && !ext && games[g].mission != M_IPK3
+                            && games[g].mission != M_PSX);
     EnableWindow(w_level, doom);
     EnableWindow(w_skill, doom && map[0] != 0);
     EnableWindow(w_soft, doom && !ext);
@@ -1649,6 +1690,50 @@ static void FillGames(const wchar_t *want)
     SendMessageW(w_game, CB_SETCURSEL, numgames > 0 ? sel : -1, 0);
 }
 
+static void MatchEngine(void);
+
+// The ... button by Game: pick a PlayStation Doom disc image (.cue,
+// .bin or .iso), or the PSXDOOM folder's parent copied from the disc.
+static void FindPsxDisc(void)
+{
+    wchar_t path[MAX_PATH] = L"";
+    OPENFILENAMEW ofn;
+    int i;
+
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = wnd;
+    ofn.lpstrFilter = L"PlayStation Doom disc (*.cue;*.bin;*.iso)\0"
+                      L"*.cue;*.bin;*.iso\0All files\0*.*\0";
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = L"Find your PlayStation Doom disc image";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn))
+    {
+        return;
+    }
+    IniSet(L"psxdisc", path);
+    for (i = 0; i < numgames; i++)
+    {
+        if (games[i].mission == M_PSX)
+        {
+            wcscpy(games[i].path, path);
+            break;
+        }
+    }
+    if (i == numgames && numgames < 47)
+    {
+        wcscpy(games[numgames].path, path);
+        wcscpy(games[numgames].name, L"PlayStation Doom");
+        games[numgames].mission = M_PSX;
+        numgames++;
+    }
+    FillGames(path);
+    MatchEngine();
+    GameChanged(NULL, NULL);
+}
+
 // The ... button: pick a GZDoom-family program anywhere.
 static void FindEngine(void)
 {
@@ -1707,7 +1792,8 @@ static void MatchEngine(void)
     {
         return;
     }
-    if (games[g].mission == M_ALPHAS && CurrentEngine() > 0)
+    if ((games[g].mission == M_ALPHAS || games[g].mission == M_PSX)
+     && CurrentEngine() > 0)
     {
         e = 0;
     }
@@ -1983,7 +2069,8 @@ static void CreateControls(void)
 
     Label(L"Game", 512, 14, 200);
     w_game = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
-                  512, 34, 392, 300, ID_GAME, font);
+                  512, 34, 352, 300, ID_GAME, font);
+    Make(L"BUTTON", L"...", WS_TABSTOP, 868, 34, 36, 25, ID_FINDGAME, font);
     Label(L"Version", 512, 66, 180);
     w_version = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL
                      | WS_TABSTOP, 512, 86, 180, 300, ID_VERSION, font);
@@ -2198,6 +2285,9 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                     return 0;
                 case ID_FINDENGINE:
                     FindEngine();
+                    return 0;
+                case ID_FINDGAME:
+                    FindPsxDisc();
                     return 0;
                 case ID_VERSION:
                 case ID_LEVEL:

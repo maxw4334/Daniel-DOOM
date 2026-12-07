@@ -35,6 +35,11 @@ int PSX_LightRow(int lightlevel, int intensity);
 // the converted WAD (malloc'd); calls I_Error on failure.
 char *PSX_PrepareIWAD(const char *src, const char *doom2);
 
+// A folder holding PlayStation Doom (extracted, or a disc image) beside
+// the program or in the config folder: psx, psxdoom or iwads/psx.
+// Returns NULL if there is none.
+char *PSX_FindDisc(void);
+
 // Per-map information from the PSXINFO lump, filled by PSX_LoadInfo().
 typedef struct
 {

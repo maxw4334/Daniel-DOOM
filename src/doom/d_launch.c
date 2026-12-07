@@ -34,6 +34,7 @@
 
 #include "doomtype.h"
 #include "d_iwad.h"
+#include "psx_conv.h" // [Daniel DOOM]
 #include "d_launch.h"
 #include "i_system.h"
 #include "m_argv.h"
@@ -212,6 +213,23 @@ static void ListIWADs(const char *file)
 #endif
             fprintf(f, "%s\t%d\t%s\n", full != NULL ? full : path,
                     (int) list[i]->mission, list[i]->description);
+        }
+    }
+    // PlayStation Doom (mission 2000 for the launcher), which needs
+    // DOOM2.WAD beside it for menus and sounds
+    if (f != NULL && D_FindWADByName("doom2.wad") != NULL)
+    {
+        char *psx = PSX_FindDisc();
+
+        if (psx != NULL)
+        {
+#ifdef _WIN32
+            char *full = _fullpath(NULL, psx, 0);
+#else
+            char *full = realpath(psx, NULL);
+#endif
+            fprintf(f, "%s\t%d\t%s\n", full != NULL ? full : psx, 2000,
+                    "PlayStation Doom");
         }
     }
     if (f != NULL)
