@@ -37,6 +37,7 @@
 // State.
 #include "doomstat.h"
 #include "i_glvideo.h" // [Daniel DOOM] I_GL_HOLE
+#include "psx_conv.h" // [Daniel DOOM] PSX_Doom2Flat
 
 static void R_ColumnArgs (drawargs_t *a);
 static void R_SpanArgs (drawargs_t *a);
@@ -1273,19 +1274,31 @@ R_InitBuffer
 //  for variable screen sizes
 // Also draws a beveled edge.
 //
-// [Daniel DOOM] The border flat, or another if a WAD lacks it (an
-// older converted PlayStation WAD has no GRNROCK).
-int R_BorderFlat(const char *name)
+// [Daniel DOOM] The border flat. An older converted PlayStation WAD has
+// no GRNROCK: then it comes from DOOM2.WAD itself.
+const byte *R_BorderFlat(const char *name)
 {
-    static const char *const others[] = { "GRNROCK", "FLOOR7_2", "F_SKY1" };
+    static const char *const others[] = { "GRNROCK", "FLOOR7_2" };
+    const byte *data;
     int lump = W_CheckNumForName(name);
     size_t i;
 
-    for (i = 0; lump < 0 && i < sizeof(others) / sizeof(*others); i++)
+    if (lump >= 0)
     {
-        lump = W_CheckNumForName(DEH_String(others[i]));
+        return W_CacheLumpNum(lump, PU_CACHE);
     }
-    return lump >= 0 ? lump : W_GetNumForName(name);
+    if ((data = PSX_Doom2Flat(name)) != NULL)
+    {
+        return data;
+    }
+    for (i = 0; i < sizeof(others) / sizeof(*others); i++)
+    {
+        if ((lump = W_CheckNumForName(DEH_String(others[i]))) >= 0)
+        {
+            return W_CacheLumpNum(lump, PU_CACHE);
+        }
+    }
+    return W_CacheLumpName(name, PU_CACHE);
 }
 
 void R_FillBackScreen (void) 
@@ -1331,7 +1344,7 @@ void R_FillBackScreen (void)
     else
 	name = name1;
     
-    src = W_CacheLumpNum(R_BorderFlat(name), PU_CACHE);
+    src = (byte *) R_BorderFlat(name);
     dest = background_buffer;
 	 
     // [crispy] use unified flat filling function

@@ -418,7 +418,7 @@ void ST_refreshBackground(boolean force)
 		pixel_t *dest;
 		const char *name = (gamemode == commercial) ? DEH_String("GRNROCK") : DEH_String("FLOOR7_2");
 
-		src = W_CacheLumpNum(R_BorderFlat(name), PU_CACHE); // [Daniel DOOM]
+		src = (byte *) R_BorderFlat(name); // [Daniel DOOM]
 		dest = st_backing_screen;
 
 		// [crispy] use unified flat filling function

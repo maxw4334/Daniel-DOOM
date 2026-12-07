@@ -2116,6 +2116,7 @@ void D_DoomMain (void)
                     "Put DOOM2.WAD next to Daniel DOOM or name it with -iwad.");
         }
         conv = PSX_PrepareIWAD(myargv[p + 1], doom2);
+        PSX_SetDoom2Path(doom2);
         if (ip > 0)
         {
             myargv[ip + 1] = conv;
@@ -2160,6 +2161,18 @@ void D_DoomMain (void)
             if (kind != 0)
             {
                 char *conv = myargv[i];
+
+                // DOOM2.WAD stays at hand for what an older WAD lacks
+                if (ip > 0 && i != ip + 1)
+                {
+                    PSX_SetDoom2Path(myargv[ip + 1]);
+                }
+                else
+                {
+                    char *d2 = D_FindWADByName("doom2.wad");
+
+                    PSX_SetDoom2Path(d2);
+                }
 
                 // ticked as a mod: play it as the IWAD instead, as -psx
                 // does (on top of Doom II its flats and lights go wrong)

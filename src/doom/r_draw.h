@@ -143,7 +143,7 @@ void	R_InitTranslationTables (void);
 
 // Rendering function.
 void R_FillBackScreen (void);
-int R_BorderFlat(const char *name); // [Daniel DOOM]
+const byte *R_BorderFlat(const char *name); // [Daniel DOOM]
 
 // If the view size is not full screen, draws a border around it.
 void R_DrawViewBorder (void);

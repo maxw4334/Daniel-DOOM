@@ -1301,6 +1301,42 @@ static const byte *IwadLump(const byte *file, const char *name, int *size)
     return NULL;
 }
 
+// [Daniel DOOM] DOOM2.WAD, for lumps an older converted WAD lacks.
+static char *psx_doom2_path;
+
+void PSX_SetDoom2Path(const char *path)
+{
+    free(psx_doom2_path);
+    psx_doom2_path = path != NULL ? M_StringDuplicate(path) : NULL;
+}
+
+const byte *PSX_Doom2Flat(const char *name)
+{
+    static byte flat[64 * 64];
+    static char have[9];
+    byte *file;
+    const byte *lump;
+    int len, size;
+
+    if (!strcasecmp(have, name))
+    {
+        return flat;
+    }
+    if (psx_doom2_path == NULL
+     || (file = ReadWhole(psx_doom2_path, &len)) == NULL)
+    {
+        return NULL;
+    }
+    lump = len >= 12 ? IwadLump(file, name, &size) : NULL;
+    if (lump != NULL && size >= (int) sizeof(flat))
+    {
+        memcpy(flat, lump, sizeof(flat));
+        M_StringCopy(have, name, sizeof(have));
+    }
+    free(file);
+    return lump != NULL && have[0] ? flat : NULL;
+}
+
 // Draws a Doom patch into an 8-bit buffer at (x, y), scale 'k'.
 static void BlitPatch(byte *dst, int dw, int dh, const byte *p, int size,
                       int x, int y, int k)

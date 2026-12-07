@@ -92,4 +92,9 @@ boolean PSX_FinaleAfter(int map, int next);
 // version of the converter; 2: one from an older version.
 int PSX_ConvertedWad(const char *path);
 
+// [Daniel DOOM] DOOM2.WAD's path, and a 64x64 flat from it (NULL if
+// it is not there).
+void PSX_SetDoom2Path(const char *path);
+const byte *PSX_Doom2Flat(const char *name);
+
 #endif
