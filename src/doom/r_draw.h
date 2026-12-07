@@ -28,6 +28,7 @@ typedef struct
     const byte *brightmap;
     byte *source;
     byte *translation;
+    const byte *tranmap;    // translucency table (NULL: the default)
     union
     {
         struct
@@ -60,6 +61,8 @@ extern fixed_t		dc_iscale;
 extern fixed_t		dc_texturemid;
 extern int		dc_texheight;
 extern const byte*		dc_brightmap;
+// [Daniel DOOM] the table the translucent drawers use; NULL for tranmap
+extern const byte*		dc_tranmap;
 
 // first pixel in a column
 extern byte*		dc_source;		

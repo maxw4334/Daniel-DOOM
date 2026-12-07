@@ -487,7 +487,13 @@ R_DrawVisSprite
     dc_colormap[1] = vis->colormap[1];
     dc_brightmap = vis->brightmap;
     
-    if (!dc_colormap[0])
+    if (vis->psxblend && psxblend && dc_colormap[0] && !R_GL_Active())
+    {
+	// [Daniel DOOM] PlayStation semi-transparency
+	colfunc = tlcolfunc;
+	dc_tranmap = psxblend + (vis->psxblend - 1) * 65536;
+    }
+    else if (!dc_colormap[0])
     {
 	// NULL colormap = shadow draw
 	// [Daniel DOOM] the hardware renderer only draws the weapon here,
@@ -511,7 +517,7 @@ R_DrawVisSprite
 	dc_translation = vis->translation;
     }
     // [crispy] translucent sprites
-    else if (crispy->translucency && vis->mobjflags & MF_TRANSLUCENT)
+    else if (!psxmode && crispy->translucency && vis->mobjflags & MF_TRANSLUCENT)
     {
 	if (!(vis->mobjflags & (MF_NOGRAVITY | MF_COUNTITEM)) ||
 	    (vis->mobjflags & MF_NOGRAVITY && crispy->translucency & TRANSLUCENCY_MISSILE) ||
@@ -556,6 +562,7 @@ R_DrawVisSprite
     }
 
     colfunc = basecolfunc;
+    dc_tranmap = NULL;
 #ifdef CRISPY_TRUECOLOR
     blendfunc = I_BlendOverTranmap;
 #endif
@@ -760,6 +767,7 @@ void R_ProjectSprite (mobj_t* thing)
     vis = R_NewVisSprite ();
     vis->translation = NULL; // [crispy] no color translation
     vis->mobjflags = thing->flags;
+    vis->psxblend = psxmode ? PSX_BlendMode(thing) + 1 : 0;
     vis->scale = yscale<<detailshift;
     vis->gx = interpx;
     vis->gy = interpy;
@@ -786,7 +794,7 @@ void R_ProjectSprite (mobj_t* thing)
     vis->patch = lump;
     
     // get light level
-    if (thing->flags & MF_SHADOW)
+    if ((thing->flags & MF_SHADOW) && !psxmode)
     {
 	// shadow draw
 	vis->colormap[0] = vis->colormap[1] = NULL;
@@ -1132,8 +1140,11 @@ void R_DrawPSprite (pspdef_t* psp, psprnum_t psprnum) // [crispy] differentiate 
 
     vis->patch = lump;
 
-    if (viewplayer->powers[pw_invisibility] > 4*32
-	|| viewplayer->powers[pw_invisibility] & 8)
+    // [Daniel DOOM] PlayStation: the weapon is drawn additive instead
+    vis->psxblend = psxmode && (viewplayer->powers[pw_invisibility] > 4*32
+			     || viewplayer->powers[pw_invisibility] & 8) ? 2 : 0;
+    if (!psxmode && (viewplayer->powers[pw_invisibility] > 4*32
+	|| viewplayer->powers[pw_invisibility] & 8))
     {
 	// shadow draw
 	vis->colormap[0] = vis->colormap[1] = NULL;

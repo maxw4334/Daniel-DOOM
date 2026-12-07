@@ -29,4 +29,7 @@ void A_BossDeath(mobj_t *mo);
 // dead, the sectors with that type's tag move.
 void PSX_BossDeath(mobj_t *mo);
 
+// A map thing's blend mode (psx_conv.h): aim and nightmare health.
+void PSX_ApplyBlend(mobj_t *mo);
+
 #endif

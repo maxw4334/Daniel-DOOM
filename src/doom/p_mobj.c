@@ -38,6 +38,8 @@
 #include "g_game.h" // [crispy] demo_gotonextlvl
 
 #include "doomstat.h"
+#include "psx_conv.h"
+#include "psx_spec.h"
 
 
 void G_PlayerReborn (int player);
@@ -1088,6 +1090,8 @@ void P_SpawnMapThing (mapthing_t* mthing)
     mobj->angle = ANG45 * (mthing->angle/45);
     if (mthing->options & MTF_AMBUSH)
 	mobj->flags |= MF_AMBUSH;
+    if (psxmode)
+	PSX_ApplyBlend(mobj);
 
     // [crispy] support MUSINFO lump (dynamic music changing)
     if (i == MT_MUSICSOURCE)

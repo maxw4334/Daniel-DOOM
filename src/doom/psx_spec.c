@@ -20,6 +20,7 @@
 #include "m_random.h"
 #include "p_local.h"
 #include "p_spec.h"
+#include "w_wad.h"
 #include "z_zone.h"
 
 #include "psx_conv.h"
@@ -217,4 +218,64 @@ void PSX_BossDeath(mobj_t *mo)
     }
 
     Trigger(i);
+}
+
+// ---------------------------------------------------------------------
+// Semi-transparency.  A map thing's flags 0x20-0x80 pick a blend: any of
+// them set makes it see-through, in mode (flags >> 6): 50%, additive,
+// subtractive (a "nightmare" monster, with twice the health) or 25%
+// additive.  Puffs and teleport/item fog are additive; an invisible
+// player is 25% additive.
+
+const byte *psxblend;
+
+void PSX_LoadBlend(void)
+{
+    const int lump = W_CheckNumForName("PSXBLEND");
+
+    psxblend = lump >= 0 && W_LumpLength(lump) >= 4 * 65536
+             ? W_CacheLumpNum(lump, PU_STATIC) : NULL;
+}
+
+static int SpawnBlend(const mobj_t *mo)
+{
+    const int bits = (mo->spawnpoint.options >> 5) & 7;
+
+    return bits ? bits >> 1 : -1;
+}
+
+int PSX_BlendMode(const mobj_t *mo)
+{
+    int b;
+
+    if (mo->player)
+    {
+        return (mo->flags & MF_SHADOW) ? 3 : -1;
+    }
+    if (mo->type == MT_PUFF || mo->type == MT_TFOG || mo->type == MT_IFOG)
+    {
+        return 1;
+    }
+    b = SpawnBlend(mo);
+    if (b >= 0)
+    {
+        return b;
+    }
+    return (mo->flags & MF_SHADOW) ? 0 : -1;
+}
+
+// After a map thing spawns or a monster is raised: blended monsters are
+// harder to aim at, and nightmare ones have twice the health.
+void PSX_ApplyBlend(mobj_t *mo)
+{
+    const int b = SpawnBlend(mo);
+
+    if (b >= 0)
+    {
+        mo->flags |= MF_SHADOW;
+        if (b == PSX_BLEND_SUB)
+        {
+            mo->health *= 2;
+        }
+    }
 }

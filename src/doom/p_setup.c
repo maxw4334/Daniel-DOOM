@@ -587,6 +587,11 @@ void P_LoadThings (int lump)
 	spawnthing.angle = SHORT(mt->angle);
 	spawnthing.type = SHORT(mt->type);
 	spawnthing.options = SHORT(mt->options);
+	if (psxmode)
+	{
+	    // [Daniel DOOM] PlayStation blend mode bits
+	    spawnthing.options |= PSX_ThingFlags(i) & 0xe0;
+	}
 
 	P_FixStuckThing(lump, i, &spawnthing);
 	
@@ -1391,6 +1396,10 @@ P_SetupLevel
 	P_LoadLineDefs_Hexen (lumpnum+ML_LINEDEFS);
     else
     P_LoadLineDefs (lumpnum+ML_LINEDEFS);
+    if (psxmode)
+    {
+        PSX_LoadLineFlags();
+    }
 
     if (gamebeta)
     {

@@ -6,6 +6,7 @@
 #define dc_brightmap    (a->brightmap)
 #define dc_source       (a->source)
 #define dc_translation  (a->translation)
+#define dc_tranmap      (a->tranmap)
 #define dc_iscale       (a->c.iscale)
 #define dc_texturemid   (a->c.texturemid)
 #define dc_x            (a->c.x)

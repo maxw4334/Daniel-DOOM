@@ -1713,6 +1713,7 @@ void G_Ticker (void)
     switch (gamestate) 
     { 
       case GS_LEVEL: 
+	C_StartupCommands();
 	P_Ticker (); 
 	P_TicHash ();
 	ST_Ticker (); 

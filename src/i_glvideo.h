@@ -47,6 +47,11 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_LEQUAL                 0x0203
 #define GL_SRC_ALPHA              0x0302
 #define GL_ONE_MINUS_SRC_ALPHA    0x0303
+#ifndef GL_ONE
+#define GL_ONE                    1
+#endif
+#define GL_FUNC_ADD               0x8006
+#define GL_FUNC_REVERSE_SUBTRACT  0x800B
 #define GL_DEPTH_TEST             0x0B71
 #define GL_BLEND                  0x0BE2
 #define GL_SCISSOR_TEST           0x0C11
@@ -128,6 +133,7 @@ typedef ptrdiff_t GLsizeiptr;
     X(void, Clear, (GLbitfield mask)) \
     X(void, ClearColor, (GLfloat r, GLfloat g, GLfloat b, GLfloat a)) \
     X(void, BlendFunc, (GLenum s, GLenum d)) \
+    X(void, BlendEquation, (GLenum mode)) \
     X(void, DepthFunc, (GLenum func)) \
     X(void, DepthMask, (GLboolean flag)) \
     X(void, GenTextures, (GLsizei n, GLuint *t)) \

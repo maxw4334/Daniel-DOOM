@@ -425,6 +425,8 @@ typedef struct vissprite_s
 #ifdef CRISPY_TRUECOLOR
     const pixel_t	(*blendfunc)(const pixel_t fg, const pixel_t bg);
 #endif
+    // [Daniel DOOM] PlayStation blend mode + 1 (0: solid)
+    byte			psxblend;
     
 } vissprite_t;
 

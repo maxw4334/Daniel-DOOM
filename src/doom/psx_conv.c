@@ -31,7 +31,7 @@
 #include "psx_conv.h"
 
 // Bump when the converted output changes so old caches are rebuilt.
-#define CONV_VERSION "DDPSX 4"
+#define CONV_VERSION "DDPSX 5"
 
 boolean psxmode = false;
 psxmapinfo_t psxmaps[PSX_NUMMAPS + 1];
@@ -816,10 +816,10 @@ static void MakeColormap(buf_t *b)
 // LIGHTS colours (entry 0 is white, as the PlayStation forces it), each
 // channel scaled by the light's colour / 256.  Colours are matched
 // through a 6-bit-per-channel table to keep the conversion quick.
-static void MakeColorColormaps(buf_t *b, const byte *lights, int size, buf_t *white)
+static byte *MakeInverse(void)
 {
     byte *inv = malloc(64 * 64 * 64);
-    int c, l, i, r, g, bb;
+    int r, g, bb;
 
     for (r = 0; r < 64; r++)
     {
@@ -831,6 +831,45 @@ static void MakeColorColormaps(buf_t *b, const byte *lights, int size, buf_t *wh
             }
         }
     }
+    return inv;
+}
+
+#define INV(r, g, b) inv[(((r) >> 2) << 12) | (((g) >> 2) << 6) | ((b) >> 2)]
+
+// PSXBLEND: the PlayStation's four semi-transparency modes as
+// translucency tables, indexed [background * 256 + foreground]:
+// 50% average, additive, subtractive and additive at 25%.
+static void MakeBlendTables(buf_t *b, const byte *inv)
+{
+    int m, d, s, c;
+
+    for (m = 0; m < 4; m++)
+    {
+        for (d = 0; d < 256; d++)
+        {
+            for (s = 0; s < 256; s++)
+            {
+                int o[3];
+
+                for (c = 0; c < 3; c++)
+                {
+                    const int bg = pal[0][d][c], fg = pal[0][s][c];
+
+                    o[c] = m == 0 ? (bg + fg) / 2 :
+                           m == 1 ? MIN(255, bg + fg) :
+                           m == 2 ? MAX(0, bg - fg) : MIN(255, bg + fg / 4);
+                }
+                B_Byte(b, INV(o[0], o[1], o[2]));
+            }
+        }
+    }
+}
+
+static void MakeColorColormaps(buf_t *b, const byte *lights, int size, buf_t *white,
+                               const byte *inv)
+{
+    int c, l, i;
+
     for (c = 0; c < 256; c++)
     {
         int lr = 256, lg = 256, lb = 256;
@@ -856,13 +895,12 @@ static void MakeColorColormaps(buf_t *b, const byte *lights, int size, buf_t *wh
                 const int cg = MIN(255, pal[0][i][1] * k * lg / (128 * 256));
                 const int cb = MIN(255, pal[0][i][2] * k * lb / (128 * 256));
 
-                B_Byte(b, inv[((cr >> 2) << 12) | ((cg >> 2) << 6) | (cb >> 2)]);
+                B_Byte(b, INV(cr, cg, cb));
             }
         }
         // invulnerability and black rows stay uncoloured
         B_Put(b, white->data + (PSX_OVERROWS + 32) * 256, 2 * 256);
     }
-    free(inv);
 }
 
 // Builds a Doom patch from an 8-bit PSX image (index 0 is transparent).
@@ -1404,15 +1442,20 @@ char *PSX_PrepareIWAD(const char *src, const char *doom2)
     {
         // the coloured sets, built from the same white one
         buf_t white = { 0 }, cm = { 0 };
+        byte *inv = MakeInverse();
 
         B_Put(&white, b.data, b.size);
         OutBuf("COLORMAP", &b);
+
         l = PWadFind(&psx, "LIGHTS");
         if (l != NULL)
         {
-            MakeColorColormaps(&cm, l->data, l->size, &white);
+            MakeColorColormaps(&cm, l->data, l->size, &white, inv);
             OutBuf("PSXCMAPS", &cm);
         }
+        MakeBlendTables(&cm, inv);
+        OutBuf("PSXBLEND", &cm);
+        free(inv);
         free(white.data);
     }
 
@@ -1765,32 +1808,75 @@ int PSX_LightRow(int lightlevel, int intensity)
     return BETWEEN(-PSX_OVERROWS, 31, row);
 }
 
+static unsigned short *psxlineflags, *psxthingflags;
+static int psxnumlines, psxnumthings;
+
 void PSX_LoadSectorColors(int maplump)
 {
     int i, lump = maplump + 11;     // MAPxx, THINGS ... BLOCKMAP, PSXDATA
     const byte *d;
+    int len;
 
     for (i = 0; i < numsectors; i++)
     {
         sectors[i].psxcolor = 0;
         sectors[i].psxcm = 0;
     }
+    psxnumlines = psxnumthings = 0;
     if (lump >= numlumps || strncasecmp(lumpinfo[lump]->name, "PSXDATA", 8)
      || W_LumpLength(lump) < 16)
     {
         return;
     }
+    len = W_LumpLength(lump);
     d = W_CacheLumpNum(lump, PU_STATIC);
     if (!memcmp(d, "PXD1", 4) && RdLong(d + 4) == numsectors
-     && W_LumpLength(lump) >= 16 + numsectors)
+     && len >= 16 + numsectors)
     {
+        const int nl = RdLong(d + 8), nt = RdLong(d + 12);
+        const byte *p = d + 16 + 2 * numsectors;
+
         for (i = 0; i < numsectors; i++)
         {
             sectors[i].psxcolor = d[16 + i];
             sectors[i].psxcm = psxcolored ? d[16 + i] * PSX_CMAPSIZE : 0;
         }
+        if (nl >= 0 && nt >= 0 && len >= 16 + 2 * numsectors + 2 * (nl + nt))
+        {
+            psxlineflags = I_Realloc(psxlineflags, (nl + 1) * sizeof(short));
+            psxthingflags = I_Realloc(psxthingflags, (nt + 1) * sizeof(short));
+            for (i = 0; i < nl; i++)
+            {
+                psxlineflags[i] = RdUShort(p + 2 * i);
+            }
+            p += 2 * nl;
+            for (i = 0; i < nt; i++)
+            {
+                psxthingflags[i] = RdUShort(p + 2 * i);
+            }
+            psxnumlines = nl;
+            psxnumthings = nt;
+        }
     }
     W_ReleaseLumpNum(lump);
+}
+
+void PSX_LoadLineFlags(void)
+{
+    int i;
+
+    for (i = 0; i < numlines && i < psxnumlines; i++)
+    {
+        if (psxlineflags[i] & ML_PSXTRANSLUCENT)
+        {
+            lines[i].flags |= ML_PSXTRANSLUCENT;
+        }
+    }
+}
+
+int PSX_ThingFlags(int i)
+{
+    return i >= 0 && i < psxnumthings ? psxthingflags[i] : 0;
 }
 
 void PSX_LoadInfo(void)

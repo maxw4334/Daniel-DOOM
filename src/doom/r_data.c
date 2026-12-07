@@ -1188,6 +1188,7 @@ void R_InitColormaps (void)
             psxcolored = true;
         }
         colormaps += PSX_OVERROWS * 256;
+        PSX_LoadBlend();
     }
 #else
 	int c, i, j = 0;

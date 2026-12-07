@@ -45,6 +45,7 @@
 #include "i_video.h"
 #include "m_config.h"
 #include "m_controls.h"
+#include "m_argv.h"
 #include "m_misc.h"
 #include "p_local.h"
 #include "r_gl.h"
@@ -958,6 +959,48 @@ void C_Execute(const char *line)
         return;
     }
     C_Printf("Unknown command %s. Type HELP.", argv[0]);
+}
+
+// Commands given with -command, run once the first level has started.
+void C_StartupCommands(void)
+{
+    static boolean done;
+    char buf[1024];
+    char *cmd, *next;
+    int p;
+
+    if (done)
+    {
+        return;
+    }
+    done = true;
+
+    //!
+    // @arg <commands>
+    // @category game
+    //
+    // Console commands to run when the first level starts, separated by
+    // semicolons, e.g. -command "tp 0 0 90; freeze".
+    //
+    p = M_CheckParmWithArgs("-command", 1);
+    if (p == 0)
+    {
+        return;
+    }
+    M_StringCopy(buf, myargv[p + 1], sizeof(buf));
+    for (cmd = buf; cmd != NULL; cmd = next)
+    {
+        next = strchr(cmd, ';');
+        if (next != NULL)
+        {
+            *next++ = '\0';
+        }
+        while (*cmd == ' ')
+        {
+            cmd++;
+        }
+        C_Execute(cmd);
+    }
 }
 
 //

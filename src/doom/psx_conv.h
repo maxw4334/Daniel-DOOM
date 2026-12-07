@@ -41,6 +41,22 @@ extern boolean psxcolored;
 // BLOCKMAP); call after P_LoadSectors.
 void PSX_LoadSectorColors(int maplump);
 
+// PlayStation line flag: the middle texture is drawn at 50%.  Copied into
+// line_t flags (unused by Doom) after P_LoadLineDefs.
+#define ML_PSXTRANSLUCENT 0x400
+void PSX_LoadLineFlags(void);
+
+// A map thing's full PlayStation flags (0x20-0x80: blend mode).
+int PSX_ThingFlags(int index);
+
+// Semi-transparency, as PSXBLEND tables [background * 256 + foreground]:
+// 0 = 50%, 1 = additive, 2 = subtractive ("nightmare"), 3 = additive 25%.
+#define PSX_BLEND_SUB 2
+extern const byte *psxblend;
+void PSX_LoadBlend(void);
+struct mobj_s;
+int PSX_BlendMode(const struct mobj_s *mo);    // -1: drawn solid
+
 // Builds (or reuses) the converted IWAD.  'src' is the folder, .cue,
 // .bin or .iso; 'doom2' is the path to DOOM2.WAD.  Returns the path of
 // the converted WAD (malloc'd); calls I_Error on failure.

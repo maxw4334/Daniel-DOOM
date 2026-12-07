@@ -33,6 +33,7 @@
 #include "r_sky.h"
 #include "r_bmaps.h" // [crispy] brightmaps
 #include "psx_conv.h" // [Daniel DOOM]
+#include "r_gl.h"
 
 
 // OPTIMIZE: closed two sided lines as single sided
@@ -210,6 +211,15 @@ R_RenderMaskedSegRange
 	
     lightnum = (frontsector->rlightlevel >> LIGHTSEGSHIFT)+(extralight * LIGHTBRIGHT); // [crispy] A11Y
 
+    // [Daniel DOOM] PlayStation see-through middle textures (50%); the
+    // hardware renderer draws these itself
+    if (psxmode && psxblend && (curline->linedef->flags & ML_PSXTRANSLUCENT)
+     && !R_GL_Active())
+    {
+	colfunc = tlcolfunc;
+	dc_tranmap = psxblend;
+    }
+
     // [crispy] smoother fake contrast
     lightnum += curline->fakecontrast;
 /*
@@ -307,7 +317,9 @@ R_RenderMaskedSegRange
 	}
 	spryscale += rw_scalestep;
     }
-	
+
+    colfunc = basecolfunc;
+    dc_tranmap = NULL;
 }
 
 

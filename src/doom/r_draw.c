@@ -630,6 +630,7 @@ void R_DrawFuzzColumnLow (void)
 //  identical sprites, kinda brightened up.
 //
 byte*	dc_translation;
+const byte*	dc_tranmap;
 byte*	translationtables;
 
 #include "r_drawargs_on.h"
@@ -785,7 +786,7 @@ static inline void R_DrawTLColumn_a (drawargs_t *const a)
         const byte source = dc_source[frac>>FRACBITS];
 #ifndef CRISPY_TRUECOLOR
         // actual translucency map lookup taken from boom202s/R_DRAW.C:255
-        *dest = tranmap[(*dest<<8)+dc_colormap[dc_brightmap[source]][source]];
+        *dest = (dc_tranmap ? dc_tranmap : tranmap)[(*dest<<8)+dc_colormap[dc_brightmap[source]][source]];
 #else
         const pixel_t destrgb = dc_colormap[dc_brightmap[source]][source];
         *dest = blendfunc(*dest, destrgb);
@@ -843,8 +844,8 @@ static inline void R_DrawTLColumnLow_a (drawargs_t *const a)
 	// [crispy] brightmaps
 	const byte source = dc_source[frac>>FRACBITS];        
 #ifndef CRISPY_TRUECOLOR
-	*dest = tranmap[(*dest<<8)+dc_colormap[dc_brightmap[source]][source]];
-	*dest2 = tranmap[(*dest2<<8)+dc_colormap[dc_brightmap[source]][source]];
+	*dest = (dc_tranmap ? dc_tranmap : tranmap)[(*dest<<8)+dc_colormap[dc_brightmap[source]][source]];
+	*dest2 = (dc_tranmap ? dc_tranmap : tranmap)[(*dest2<<8)+dc_colormap[dc_brightmap[source]][source]];
 #else
 	const pixel_t destrgb = dc_colormap[dc_brightmap[source]][source];
 	*dest = blendfunc(*dest, destrgb);
@@ -1436,6 +1437,7 @@ static void R_ColumnArgs (drawargs_t *a)
     a->brightmap = dc_brightmap;
     a->source = dc_source;
     a->translation = dc_translation;
+    a->tranmap = dc_tranmap;
     a->c.iscale = dc_iscale;
     a->c.texturemid = dc_texturemid;
     a->c.x = dc_x;

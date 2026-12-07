@@ -4,6 +4,7 @@
 #undef dc_brightmap
 #undef dc_source
 #undef dc_translation
+#undef dc_tranmap
 #undef dc_iscale
 #undef dc_texturemid
 #undef dc_x

@@ -1309,6 +1309,8 @@ void A_VileChase (mobj_t* actor)
 		    corpsehit->flags = info->flags;
 		    corpsehit->health = info->spawnhealth;
 		    corpsehit->target = NULL;
+		    if (psxmode)
+			PSX_ApplyBlend(corpsehit);
 
 		    // [crispy] inherit spawned flag
 		    if (actor->flags & MF_SPAWNED_BY_ICON)

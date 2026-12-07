@@ -108,10 +108,24 @@ typedef struct
     glvert_t v[6];
     float depth;
     boolean shadow;
+    int psxblend;       // PlayStation blend mode 0-3, or -1
 } transsprite_t;
+
+static float view_x, view_y, view_z, view_cos, view_sin;
+static float view_pcos = 1.0f, view_psin = 0.0f;
 
 static transsprite_t *trans;
 static int num_trans, max_trans;
+
+static transsprite_t *NewTrans(void)
+{
+    if (num_trans == max_trans)
+    {
+        max_trans = max_trans ? max_trans * 2 : 64;
+        trans = realloc(trans, max_trans * sizeof(*trans));
+    }
+    return &trans[num_trans++];
+}
 
 // ---------------------------------------------------------------------
 // Floor and ceiling polygons for each subsector, carved from the BSP.
@@ -1070,25 +1084,52 @@ static void SetVert(glvert_t *v, float x, float y, float z, float u,
 
 // A vertical quad from (x1,y1) to (x2,y2), z from zbot to ztop.
 // u1/u2 in texels along the wall, vtop is the world z of texture row 0.
-static void AddWallQuad(gltex_t *t, float x1, float y1, float x2, float y2,
-                        float zbot, float ztop, float u1, float u2,
-                        float vtop, float light)
+static void WallQuadVerts(glvert_t *v, const gltex_t *t, float x1,
+                          float y1, float x2, float y2, float zbot,
+                          float ztop, float u1, float u2, float vtop,
+                          float light)
 {
-    glvert_t *v;
     const float iw = 1.0f / t->w, ih = 1.0f / t->h;
     const float vt = (vtop - ztop) * ih, vb = (vtop - zbot) * ih;
 
-    if (ztop <= zbot)
-    {
-        return;
-    }
-    v = AddVerts(t, 6);
     SetVert(&v[0], x1, y1, ztop, u1 * iw, vt, light, MODE_SCALE);
     SetVert(&v[1], x1, y1, zbot, u1 * iw, vb, light, MODE_SCALE);
     SetVert(&v[2], x2, y2, zbot, u2 * iw, vb, light, MODE_SCALE);
     v[3] = v[0];
     v[4] = v[2];
     SetVert(&v[5], x2, y2, ztop, u2 * iw, vt, light, MODE_SCALE);
+}
+
+static void AddWallQuad(gltex_t *t, float x1, float y1, float x2, float y2,
+                        float zbot, float ztop, float u1, float u2,
+                        float vtop, float light)
+{
+    if (ztop > zbot)
+    {
+        WallQuadVerts(AddVerts(t, 6), t, x1, y1, x2, y2, zbot, ztop, u1, u2,
+                      vtop, light);
+    }
+}
+
+// [Daniel DOOM] A PlayStation see-through middle texture: sorted and
+// drawn with the translucent sprites, at 50%.
+static void AddTransWallQuad(gltex_t *t, float x1, float y1, float x2,
+                             float y2, float zbot, float ztop, float u1,
+                             float u2, float vtop, float light)
+{
+    transsprite_t *ts;
+
+    if (ztop <= zbot)
+    {
+        return;
+    }
+    ts = NewTrans();
+    ts->t = t;
+    WallQuadVerts(ts->v, t, x1, y1, x2, y2, zbot, ztop, u1, u2, vtop, light);
+    ts->depth = ((x1 + x2) * 0.5f - view_x) * view_cos
+              + ((y1 + y2) * 0.5f - view_y) * view_sin;
+    ts->psxblend = 0;
+    ts->shadow = false;
 }
 
 // A wall section with no texture (a mapping error the original renderer
@@ -1706,8 +1747,6 @@ void R_GL_LevelLoaded(void)
 // ---------------------------------------------------------------------
 // Per frame geometry
 
-static float view_x, view_y, view_z, view_cos, view_sin;
-static float view_pcos = 1.0f, view_psin = 0.0f;
 
 static boolean IsSky(int pic)
 {
@@ -1844,8 +1883,16 @@ static void AddSeg(const seg_t *seg)
             top += side->rowoffset / 65536.0f;
             bottom = top - t->h;
             // Clip to the opening; keep row 0 at the texture's top.
-            AddWallQuad(t, x1, y1, x2, y2, MAX(bottom, lo), MIN(top, hi),
-                        u1, u2, top, light);
+            if (psxmode && (line->flags & ML_PSXTRANSLUCENT))
+            {
+                AddTransWallQuad(t, x1, y1, x2, y2, MAX(bottom, lo),
+                                 MIN(top, hi), u1, u2, top, light);
+            }
+            else
+            {
+                AddWallQuad(t, x1, y1, x2, y2, MAX(bottom, lo), MIN(top, hi),
+                            u1, u2, top, light);
+            }
         }
     }
 }
@@ -2115,21 +2162,17 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
         SetVert(&quad[5], hx, hy, top, u1, 0, light, mode);
     }
 
-    if ((thing->flags & MF_SHADOW)
-     || (crispy->translucency && (thing->flags & MF_TRANSLUCENT)))
+    if (psxmode ? PSX_BlendMode(thing) >= 0
+                : ((thing->flags & MF_SHADOW)
+                   || (crispy->translucency && (thing->flags & MF_TRANSLUCENT))))
     {
-        transsprite_t *ts;
+        transsprite_t *ts = NewTrans();
 
-        if (num_trans == max_trans)
-        {
-            max_trans = max_trans ? max_trans * 2 : 64;
-            trans = realloc(trans, max_trans * sizeof(*trans));
-        }
-        ts = &trans[num_trans++];
         ts->t = t;
         memcpy(ts->v, quad, sizeof(quad));
         ts->depth = depth;
-        ts->shadow = (thing->flags & MF_SHADOW) != 0;
+        ts->psxblend = psxmode ? PSX_BlendMode(thing) : -1;
+        ts->shadow = !psxmode && (thing->flags & MF_SHADOW) != 0;
         return;
     }
 
@@ -2750,6 +2793,24 @@ void R_GL_RenderView(player_t *player)
         qglDepthMask(GL_FALSE);
         for (i = 0; i < num_trans; ++i)
         {
+            const int pb = trans[i].psxblend;
+
+            if (pb >= 0)
+            {
+                // the PlayStation's modes: 50%, add, subtract, add 25%
+                qglBlendEquation(pb == 2 ? GL_FUNC_REVERSE_SUBTRACT
+                                         : GL_FUNC_ADD);
+                qglBlendFunc(GL_SRC_ALPHA, pb == 0 ? GL_ONE_MINUS_SRC_ALPHA
+                                                   : GL_ONE);
+                qglUniform1f(wuni->alpha, pb == 0 ? 0.5f : pb == 3 ? 0.25f
+                                                              : 1.0f);
+                qglUniform1i(wuni->shadow, 0);
+                qglBindTexture(GL_TEXTURE_2D, trans[i].t->tex);
+                qglDrawArrays(GL_TRIANGLES, first + i * 6, 6);
+                qglBlendEquation(GL_FUNC_ADD);
+                qglBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+                continue;
+            }
             qglUniform1i(wuni->shadow, trans[i].shadow);
             qglUniform1f(wuni->alpha, trans[i].shadow ? 0.45f : 0.66f);
             qglBindTexture(GL_TEXTURE_2D, trans[i].t->tex);
