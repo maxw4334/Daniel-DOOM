@@ -300,7 +300,7 @@ static const char world_fs[] =
     // PlayStation: the light colour's COLORMAP set, 4 across
     "    int set = 0;\n"
     "    if (u_psx.x > 0.0 && u_fixedrow < 0) {\n"
-    "        float col = floor(light.x / 256.0);\n"
+    "        float col = floor(light.x / 256.0 + 0.25);\n"
     "        float lx = light.x - col * 256.0;\n"
     "        set = int(col);\n"
     "        row = light.y > 1.5 ? int(lx + 0.5) - 19\n"
@@ -395,7 +395,7 @@ static const char world_rgb_fs[] =
     "    row = clamp(row, 0.0, 31.0);\n"
     "    vec3 tint = vec3(1.0);\n"
     "    if (u_psx.x > 0.0 && u_fixedrow < 0) {\n"
-    "        float col = floor(light.x / 256.0);\n"
+    "        float col = floor(light.x / 256.0 + 0.25);\n"
     "        float lx = light.x - col * 256.0;\n"
     "        tint = texelFetch(u_psxlight, ivec2(int(col), 0), 0).rgb;\n"
     "        row = light.y > 1.5 ? floor(lx + 0.5) - 19.0\n"
@@ -1232,12 +1232,11 @@ static float SectorStart(const sector_t *sec, int contrast)
 {
     const float start = SectorStartRow(sec, contrast);
 
-    // With smooth lighting (32 levels, LIGHTBRIGHT 2) the brightest
-    // sectors, and bright ones lit further by a muzzle flash, give a row
-    // just below 0.  Packed with the colour, that read back as the colour
-    // before with a row near 256: the sector drew black.  Row 0 is full
-    // bright already.
-    return psxcolored ? MAX(start, 0.0f) + 256.0f * sec->psxcolor : start;
+    // The row can fall a little below 0 (smooth lighting's brightest
+    // sectors, more so under a muzzle flash) and is interpolated across
+    // each triangle, so the shaders unpack it with a quarter-set margin:
+    // rows from -64 to 192 come back with the right colour.
+    return psxcolored ? start + 256.0f * sec->psxcolor : start;
 }
 
 // With smooth light, between the rows, from the exact light level.

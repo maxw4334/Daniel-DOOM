@@ -3596,6 +3596,32 @@ void G_DoPlayDemo (void)
 	return;
     }
 
+    // [Daniel DOOM] a PlayStation demo (a 32-bit skill and map, then the
+    // pad bindings and 32-bit pad states per tic): it needs the
+    // PlayStation game's own timing and movement to stay in sync, which
+    // this engine does not have yet.  Back to the title, without quitting.
+    if (lumplength >= 48 && demobuffer[1] == 0 && demobuffer[2] == 0
+     && demobuffer[3] == 0 && demobuffer[0] <= 4
+     && demobuffer[5] == 0 && demobuffer[6] == 0 && demobuffer[7] == 0
+     && demobuffer[4] >= 1 && demobuffer[4] <= 59)
+    {
+        static char msg[96];
+
+        M_snprintf(msg, sizeof(msg), "%s IS A PLAYSTATION DEMO: "
+                   "NOT SUPPORTED YET", defdemoname);
+        fprintf(stderr, "G_DoPlayDemo: %s is a PlayStation demo; "
+                "PlayStation demo playback is not supported yet.\n",
+                defdemoname);
+        players[consoleplayer].message = msg;
+        singledemo = false;
+        demoplayback = false;
+        Z_ChangeTag(demobuffer, PU_CACHE);
+        // to the title pages now: no level was loaded to fall back on
+        D_StartTitle();
+        D_DoAdvanceDemo();
+        return;
+    }
+
     demoversion = *demo_p++;
 
     if (demoversion >= 0 && demoversion <= 4)
