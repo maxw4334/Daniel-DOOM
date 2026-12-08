@@ -1208,6 +1208,45 @@ int S_ChangeMusicDevice(int device)
     return result;
 }
 
+// [Daniel DOOM] Reopen the audio device with the current output settings
+// (sample rate, device, buffer, audio API) and carry on with the same song.
+
+void S_RestartAudio(void)
+{
+    musicinfo_t *music = mus_playing;
+    const boolean paused = mus_paused;
+    int i;
+
+    for (i = 0; i < snd_channels; i++)
+    {
+        if (channels[i].sfxinfo)
+        {
+            S_StopChannel(i);
+        }
+    }
+    S_StopMusic();
+
+    I_RestartSound(doom);
+
+    I_PrecacheSounds(S_sfx, NUMSFX_ORIG);
+    S_SetSfxVolume(sfxVolume * 8);
+    S_SetMusicVolume(musicVolume * 8);
+
+    if (music != NULL)
+    {
+        music->data = W_CacheLumpNum(music->lumpnum, PU_STATIC);
+        music->handle = I_RegisterSong(music->data,
+                                       W_LumpLength(music->lumpnum));
+        I_PlaySong(music->handle, mus_looping);
+        mus_playing = music;
+
+        if (paused)
+        {
+            I_PauseSong();
+        }
+    }
+}
+
 // [crispy] variable number of sound channels
 void S_UpdateSndChannels (int choice)
 {

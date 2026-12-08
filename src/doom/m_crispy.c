@@ -1090,3 +1090,218 @@ void M_CrispyToggleMapFixes(int choice)
     choice = 0;
     crispy->mapfixes = !crispy->mapfixes;
 }
+
+// [Daniel DOOM] Audio output page.  Every change reopens the audio device
+// at once (S_RestartAudio) and carries on with the same song.
+
+static const int audio_rates[] = {44100, 48000, 88200, 96000};
+static const int audio_buffers_ms[] = {10, 20, 28, 45, 90};
+
+static int NearestIndex(const int *list, int n, int value)
+{
+    int i, best = 0;
+
+    for (i = 1; i < n; i++)
+    {
+        if (abs(list[i] - value) < abs(list[best] - value))
+        {
+            best = i;
+        }
+    }
+    return best;
+}
+
+void M_CrispyToggleSampleRate(int choice)
+{
+    int index = NearestIndex(audio_rates, arrlen(audio_rates), snd_samplerate);
+
+    ChangeSettingEnum(&index, choice, arrlen(audio_rates));
+    snd_samplerate = audio_rates[index];
+    S_RestartAudio();
+}
+
+const char *M_SampleRateName(void)
+{
+    static char name[24];
+
+    M_snprintf(name, sizeof(name), "%d.%d kHz", snd_samplerate / 1000,
+               (snd_samplerate % 1000) / 100);
+    return name;
+}
+
+void M_CrispyToggleAudioBuffer(int choice)
+{
+    int index = NearestIndex(audio_buffers_ms, arrlen(audio_buffers_ms),
+                             snd_maxslicetime_ms);
+
+    ChangeSettingEnum(&index, choice, arrlen(audio_buffers_ms));
+    snd_maxslicetime_ms = audio_buffers_ms[index];
+    S_RestartAudio();
+}
+
+// The mixer's buffer is the largest power of two that fits in
+// snd_maxslicetime_ms (as GetSliceSize in i_sdlsound.c works it out).
+
+const char *M_AudioBufferName(void)
+{
+    static char name[32];
+    const int limit = snd_samplerate * snd_maxslicetime_ms / 1000;
+    int slice = 256;
+
+    while (slice * 2 <= limit && slice < 8192)
+    {
+        slice *= 2;
+    }
+    M_snprintf(name, sizeof(name), "%d ms (%d samples)",
+               (slice * 1000 + snd_samplerate / 2) / snd_samplerate, slice);
+    return name;
+}
+
+// 0 is the system default, then SDL's playback devices in its order.
+
+static int OutputDeviceIndex(int n)
+{
+    int i;
+
+    if (snd_outputdevice == NULL || !*snd_outputdevice)
+    {
+        return 0;
+    }
+    for (i = 0; i < n; i++)
+    {
+        const char *name = SDL_GetAudioDeviceName(i, 0);
+
+        if (name != NULL && !strcmp(name, snd_outputdevice))
+        {
+            return i + 1;
+        }
+    }
+    return 0;
+}
+
+void M_CrispyToggleOutputDevice(int choice)
+{
+    const int n = SDL_WasInit(SDL_INIT_AUDIO) ? SDL_GetNumAudioDevices(0) : 0;
+    int index;
+
+    if (n <= 0)
+    {
+        return;
+    }
+    index = OutputDeviceIndex(n);
+    ChangeSettingEnum(&index, choice, n + 1);
+    snd_outputdevice = index == 0 ? ""
+                     : M_StringDuplicate(SDL_GetAudioDeviceName(index - 1, 0));
+    S_RestartAudio();
+}
+
+const char *M_OutputDeviceName(void)
+{
+    static char name[24];
+
+    if (snd_outputdevice == NULL || !*snd_outputdevice)
+    {
+        return "System default";
+    }
+    M_StringCopy(name, snd_outputdevice, sizeof(name));
+    return name;
+}
+
+// 0 is SDL's own choice, then the drivers SDL was built with (on Windows:
+// wasapi, directsound, winmm), leaving out the silent ones.
+
+static int UsableAudioDrivers(const char **list, int max)
+{
+    const int n = SDL_GetNumAudioDrivers();
+    int i, count = 0;
+
+    for (i = 0; i < n && count < max; i++)
+    {
+        const char *driver = SDL_GetAudioDriver(i);
+
+        if (strcmp(driver, "dummy") && strcmp(driver, "disk"))
+        {
+            list[count++] = driver;
+        }
+    }
+    return count;
+}
+
+void M_CrispyToggleAudioDriver(int choice)
+{
+    const char *drivers[16];
+    const int n = UsableAudioDrivers(drivers, arrlen(drivers));
+    int i, index = 0;
+
+    for (i = 0; i < n; i++)
+    {
+        if (snd_audiodriver != NULL && !strcasecmp(drivers[i], snd_audiodriver))
+        {
+            index = i + 1;
+        }
+    }
+    ChangeSettingEnum(&index, choice, n + 1);
+    snd_audiodriver = index == 0 ? "" : M_StringDuplicate(drivers[index - 1]);
+    S_RestartAudio();
+}
+
+const char *M_AudioDriverName(void)
+{
+    static char name[40];
+    const char *current = SDL_GetCurrentAudioDriver();
+
+    if (snd_audiodriver != NULL && *snd_audiodriver)
+    {
+        if (current != NULL && strcasecmp(current, snd_audiodriver))
+        {
+            // The chosen one would not open; say which one did.
+            M_snprintf(name, sizeof(name), "%s (using %s)",
+                       snd_audiodriver, current);
+            return name;
+        }
+        return snd_audiodriver;
+    }
+    M_snprintf(name, sizeof(name), "Automatic (%s)",
+               current != NULL ? current : "none");
+    return name;
+}
+
+// What the sound card itself runs at, as Windows has it set: the game's
+// mix is converted to this on the way out.
+
+const char *M_AudioDeviceFormat(void)
+{
+    static char name[40];
+    SDL_AudioSpec spec;
+    int ok = -1;
+
+    if (!SDL_WasInit(SDL_INIT_AUDIO))
+    {
+        return "Sound is off";
+    }
+    if (snd_outputdevice != NULL && *snd_outputdevice)
+    {
+        const int n = SDL_GetNumAudioDevices(0);
+        const int index = OutputDeviceIndex(n);
+
+        if (index > 0)
+        {
+            ok = SDL_GetAudioDeviceSpec(index - 1, 0, &spec);
+        }
+    }
+    else
+    {
+        char *devname = NULL;
+
+        ok = SDL_GetDefaultAudioInfo(&devname, &spec, 0);
+        SDL_free(devname);
+    }
+    if (ok != 0 || spec.freq <= 0)
+    {
+        return "Unknown";
+    }
+    M_snprintf(name, sizeof(name), "%d.%d kHz, %d ch%s", spec.freq / 1000,
+               (spec.freq % 1000) / 100, spec.channels,
+               spec.freq == snd_samplerate ? "" : ", converted");
+    return name;
+}

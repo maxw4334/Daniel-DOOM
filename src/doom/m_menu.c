@@ -862,6 +862,57 @@ static menu_t  Crispness6Def =
     1
 };
 
+// [Daniel DOOM] Audio output page: rate, device, buffer and audio API,
+// each applied at once.
+enum
+{
+    crispness_sep_audioout,
+    crispness_samplerate,
+    crispness_outputdevice,
+    crispness_audiobuffer,
+    crispness_audiodriver,
+    crispness_sep_audioout_,
+
+    crispness_sep_audiocard,
+    crispness_audioformat,
+    crispness_audionote1,
+    crispness_audionote2,
+    crispness_sep_audiocard_,
+
+    crispness7_next,
+    crispness7_prev,
+    crispness7_end
+} crispness7_e;
+
+static menuitem_t Crispness7Menu[]=
+{
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleSampleRate,'r'},
+    {3,"",	M_CrispyToggleOutputDevice,'d'},
+    {3,"",	M_CrispyToggleAudioBuffer,'b'},
+    {3,"",	M_CrispyToggleAudioDriver,'a'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {1,"",	M_CrispnessNext,'n'},
+    {1,"",	M_CrispnessPrev,'p'},
+};
+
+static void M_DrawCrispness7(void);
+
+static menu_t  Crispness7Def =
+{
+    crispness7_end,
+    &OptionsDef,
+    Crispness7Menu,
+    M_DrawCrispness7,
+    48,18,
+    1
+};
+
 static menu_t *CrispnessMenus[] =
 {
 	&Crispness1Def,
@@ -870,6 +921,7 @@ static menu_t *CrispnessMenus[] =
 	&Crispness4Def,
 	&Crispness5Def,
 	&Crispness6Def,
+	&Crispness7Def,
 };
 
 static int crispness_cur;
@@ -1949,7 +2001,7 @@ static void M_DrawCrispness5(void)
 
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 5/6");
+    M_DrawCrispnessHeader("Crispness 5/7");
 
     M_DrawCrispnessSeparator(crispness_sep_music, "Music");
     M_DrawCrispnessTextItem(crispness_musicdevice, "Music Device", M_MusicDeviceName(), true);
@@ -1971,7 +2023,7 @@ static void M_DrawCrispness5(void)
     M_DrawCrispnessTextItem(crispness_renderthreads, "Render Threads",
                             M_RenderThreadsName(), I_ThreadsAvailable());
 
-    M_DrawCrispnessGoto(crispness5_next, "First Page >");
+    M_DrawCrispnessGoto(crispness5_next, "Next Page >");
     M_DrawCrispnessGoto(crispness5_prev, "< Prev Page");
 
     dp_translation = NULL;
@@ -1981,7 +2033,7 @@ static void M_DrawCrispness1(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 1/6");
+    M_DrawCrispnessHeader("Crispness 1/7");
 
     M_DrawCrispnessSeparator(crispness_sep_rendering, "Rendering");
     M_DrawCrispnessMultiItem(crispness_hires, "Resolution", multiitem_resolution, M_ResolutionIndex(), true);
@@ -2031,7 +2083,7 @@ static void M_DrawCrispness2(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 2/6");
+    M_DrawCrispnessHeader("Crispness 2/7");
 
     M_DrawCrispnessSeparator(crispness_sep_audible, "Audible");
     M_DrawCrispnessItem(crispness_soundfull, "Play sounds in full length", crispy->soundfull, true);
@@ -2060,7 +2112,7 @@ static void M_DrawCrispness3(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 3/6");
+    M_DrawCrispnessHeader("Crispness 3/7");
 
     M_DrawCrispnessSeparator(crispness_sep_tactical, "Tactical");
 
@@ -2094,7 +2146,7 @@ static void M_DrawCrispness6(void)
 
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 6/6");
+    M_DrawCrispnessHeader("Crispness 6/7");
 
     M_DrawCrispnessSeparator(crispness_sep_renderer, "Renderer");
     M_DrawCrispnessMultiItem(crispness_renderer,
@@ -2125,11 +2177,36 @@ static void M_DrawCrispness6(void)
     dp_translation = NULL;
 }
 
+static void M_DrawCrispness7(void)
+{
+    M_DrawCrispnessBackground();
+
+    M_DrawCrispnessHeader("Crispness 7/7");
+
+    M_DrawCrispnessSeparator(crispness_sep_audioout, "Audio Output");
+    M_DrawCrispnessTextItem(crispness_samplerate, "Sample Rate", M_SampleRateName(), true);
+    M_DrawCrispnessTextItem(crispness_outputdevice, "Device", M_OutputDeviceName(), true);
+    M_DrawCrispnessTextItem(crispness_audiobuffer, "Buffer", M_AudioBufferName(), true);
+    M_DrawCrispnessTextItem(crispness_audiodriver, "Audio API", M_AudioDriverName(), true);
+
+    M_DrawCrispnessSeparator(crispness_sep_audiocard, "Sound Card");
+    M_DrawCrispnessTextItem(crispness_audioformat, "Runs at", M_AudioDeviceFormat(), true);
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_audionote1,
+                "Sound and music are mixed at the");
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_audionote2,
+                "sample rate, then sent to the card.");
+
+    M_DrawCrispnessGoto(crispness7_next, "First Page >");
+    M_DrawCrispnessGoto(crispness7_prev, "< Prev Page");
+
+    dp_translation = NULL;
+}
+
 static void M_DrawCrispness4(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 4/6");
+    M_DrawCrispnessHeader("Crispness 4/7");
 
     M_DrawCrispnessSeparator(crispness_sep_physical, "Physical");
 

@@ -1240,6 +1240,22 @@ static void I_SDL_ShutdownSound(void)
         return;
     }
 
+    // Daniel DOOM: the cached sounds are converted to this mixer's rate;
+    // drop them so a restart at another rate converts them again.
+    Mix_HaltChannel(-1);
+    {
+        int i;
+
+        for (i = 0; i < NUM_CHANNELS; ++i)
+        {
+            channels_playing[i] = NULL;
+        }
+    }
+    while (allocated_sounds_head != NULL)
+    {
+        FreeAllocatedSound(allocated_sounds_head);
+    }
+
     Mix_CloseAudio();
     SDL_QuitSubSystem(SDL_INIT_AUDIO);
 
@@ -1273,6 +1289,36 @@ static int GetSliceSize(void)
     return 1024;
 }
 
+// Daniel DOOM: open SDL_mixer at exactly snd_samplerate on the chosen
+// output device.  No frequency change is allowed: the device runs at
+// whatever rate and sample format Windows has set it to (48 kHz/24-bit,
+// 96 kHz/32-bit float...) and SDL converts to it, so sound effects, the
+// music synths and the mixer always agree on one rate.  A named device
+// that has gone away falls back to the system default.
+
+boolean I_OpenMixer(int chunksize)
+{
+    const char *device = snd_outputdevice != NULL && *snd_outputdevice
+                       ? snd_outputdevice : NULL;
+
+    if (Mix_OpenAudioDevice(snd_samplerate, AUDIO_S16SYS, 2, chunksize,
+                            device, 0) == 0)
+    {
+        return true;
+    }
+    if (device != NULL)
+    {
+        fprintf(stderr, "I_OpenMixer: output device \"%s\": %s; "
+                "using the system default\n", device, Mix_GetError());
+        if (Mix_OpenAudioDevice(snd_samplerate, AUDIO_S16SYS, 2, chunksize,
+                                NULL, 0) == 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Daniel DOOM: open the mixer on SDL's preferred audio driver, and if that
 // fails try each other driver SDL was built with (on Windows: WASAPI, then
 // DirectSound, then waveOut), logging what happened.
@@ -1286,8 +1332,7 @@ static boolean OpenMixerOnDriver(const char *driver)
         return false;
     }
 
-    if (Mix_OpenAudioDevice(snd_samplerate, AUDIO_S16SYS, 2, GetSliceSize(),
-                            NULL, SDL_AUDIO_ALLOW_FREQUENCY_CHANGE) < 0)
+    if (!I_OpenMixer(GetSliceSize()))
     {
         fprintf(stderr, "I_SDL_InitSound: SDL_mixer on %s: %s\n",
                 SDL_GetCurrentAudioDriver() != NULL
@@ -1316,6 +1361,16 @@ static boolean OpenMixer(void)
         SDL_SetHintWithPriority(SDL_HINT_AUDIODRIVER, myargv[p + 1],
                                 SDL_HINT_OVERRIDE);
         printf("I_SDL_InitSound: -audiodriver %s\n", myargv[p + 1]);
+    }
+
+    else if (snd_audiodriver != NULL && *snd_audiodriver)
+    {
+        SDL_SetHintWithPriority(SDL_HINT_AUDIODRIVER, snd_audiodriver,
+                                SDL_HINT_OVERRIDE);
+    }
+    else
+    {
+        SDL_ResetHint(SDL_HINT_AUDIODRIVER);
     }
 
     if (OpenMixerOnDriver(NULL))
@@ -1378,6 +1433,10 @@ static boolean I_SDL_InitSound(GameMission_t mission)
                mixer_format, v.major, v.minor, v.patch);
     }
     DiagLogDevices();
+    printf("I_SDL_InitSound: output %s, buffer %d samples\n",
+           snd_outputdevice != NULL && *snd_outputdevice ? snd_outputdevice
+                                                         : "system default",
+           GetSliceSize());
     diag_start_ticks = SDL_GetTicks();
     Mix_SetPostMix(DiagPostMix, NULL);
 

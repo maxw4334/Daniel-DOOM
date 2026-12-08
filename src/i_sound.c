@@ -27,6 +27,8 @@
 #include "m_argv.h"
 #include "m_config.h"
 
+#include "SDL.h"
+
 #ifndef DISABLE_SDL2MIXER
 
 #include "SDL_mixer.h"
@@ -36,7 +38,13 @@
 
 // Sound sample rate to use for digital output (Hz)
 
-int snd_samplerate = 44100;
+int snd_samplerate = 48000;
+
+// [Daniel DOOM] audio output: device name ("" = system default), SDL
+// audio driver ("" = SDL's choice), and a settings version for upgrades.
+char *snd_outputdevice = "";
+char *snd_audiodriver = "";
+int snd_settings_version = 0;
 
 // [Daniel DOOM] Windows: unmute this program in the volume mixer if needed
 int snd_winfix = 1;
@@ -235,6 +243,22 @@ void I_InitSound(GameMission_t mission)
 
     nosound = M_CheckParm("-nosound") > 0;
 
+    // [Daniel DOOM] settings version 1: 48 kHz instead of CD's 44.1 kHz,
+    // the rate Windows runs most cards at; a rate outside what the menu
+    // offers is put back to 48 kHz.
+    if (snd_settings_version < 1)
+    {
+        if (snd_samplerate == 44100)
+        {
+            snd_samplerate = 48000;
+        }
+        snd_settings_version = 1;
+    }
+    if (snd_samplerate < 22050 || snd_samplerate > 192000)
+    {
+        snd_samplerate = 48000;
+    }
+
     //!
     // @vanilla
     //
@@ -356,6 +380,37 @@ void I_ShutdownSound(void)
     {
         music_module->Shutdown();
     }
+}
+
+// [Daniel DOOM] Close every sound and music module and the SDL audio
+// device, then open them again with the current settings (sample rate,
+// output device, buffer, audio API).  The caller stops all sounds and the
+// music first and restarts them afterwards.
+
+void I_RestartSound(GameMission_t mission)
+{
+    I_ShutdownSound();
+
+    // Whatever reference a module kept on the mixer or on SDL audio goes
+    // too, so the device really is opened afresh.
+#ifndef DISABLE_SDL2MIXER
+    while (Mix_QuerySpec(NULL, NULL, NULL))
+    {
+        Mix_CloseAudio();
+    }
+#endif
+    while (SDL_WasInit(SDL_INIT_AUDIO))
+    {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    }
+
+    sound_module = NULL;
+    music_module = NULL;
+    active_music_module = NULL;
+    music_packs_active = false;
+    sfx_init_failed = false;
+
+    I_InitSound(mission);
 }
 
 int I_GetSfxLumpNum(sfxinfo_t *sfxinfo)
@@ -645,6 +700,9 @@ void I_BindSoundVariables(void)
     M_BindStringVariable("snd_musiccmd",         &snd_musiccmd);
     M_BindStringVariable("snd_dmxoption",        &snd_dmxoption);
     M_BindIntVariable("snd_samplerate",          &snd_samplerate);
+    M_BindStringVariable("snd_outputdevice",     &snd_outputdevice);
+    M_BindStringVariable("snd_audiodriver",      &snd_audiodriver);
+    M_BindIntVariable("snd_settings_version",    &snd_settings_version);
     M_BindIntVariable("snd_winfix",              &snd_winfix);
     M_BindIntVariable("snd_cachesize",           &snd_cachesize);
     M_BindIntVariable("opl_io_port",             &opl_io_port);

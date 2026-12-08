@@ -73,6 +73,7 @@ boolean S_MusicPlaying(void);
 // Stops the music fer sure.
 void S_StopMusic(void);
 int S_ChangeMusicDevice(int device);
+void S_RestartAudio(void);
 
 // Stop and resume music, during game PAUSE.
 void S_PauseSound(void);
