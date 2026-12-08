@@ -272,6 +272,35 @@ static int WadFind(const wad_t *w, const char *name)
     return -1;
 }
 
+// A WAD Daniel DOOM converted from the PlayStation Doom disc: it ends
+// with a PSXCONV stamp lump.  The game plays it as PlayStation Doom,
+// whether it is picked as the game or ticked as a mod over Doom II.
+static BOOL IsPsxConverted(const wchar_t *path)
+{
+    wad_t w;
+    BOOL yes;
+
+    if (!WadOpen(path, &w))
+    {
+        return FALSE;
+    }
+    yes = WadFind(&w, "PSXCONV") >= 0;
+    WadClose(&w);
+    return yes;
+}
+
+static BOOL IsPsxConvertedMod(const mod_t *m)
+{
+    wchar_t path[MAX_PATH];
+
+    if (!EndsWithI(m->file, L".wad"))
+    {
+        return FALSE;
+    }
+    ModPath(m, path);
+    return IsPsxConverted(path);
+}
+
 static char *WadRead(const wad_t *w, int lump, int *size)
 {
     char *buf;
@@ -719,7 +748,16 @@ static void ScanLevels(void)
         have_picture = FALSE;
         return;
     }
-    if (games[g].mission == M_PSX)
+    // PlayStation Doom: its own 59 levels, also when its converted WAD is
+    // ticked as a mod (the game then plays it in place of Doom II)
+    for (i = 0; games[g].mission != M_PSX && i < nummods; i++)
+    {
+        if (mods[i].on && IsPsxConvertedMod(&mods[i]))
+        {
+            break;
+        }
+    }
+    if (games[g].mission == M_PSX || i < nummods)
     {
         const levelname_t *t;
 
@@ -1113,6 +1151,45 @@ static void FindGames(void)
     }
     free(text);
 
+    // PlayStation Doom WADs converted from the disc, beside the game or in
+    // its mods folder
+    {
+        static const wchar_t *const dirs[] = { L"", L"\\mods" };
+        int d;
+
+        for (d = 0; d < 2 && numgames < 31; d++)
+        {
+            wchar_t pattern[MAX_PATH], path[MAX_PATH];
+            WIN32_FIND_DATAW fd;
+            HANDLE h;
+
+            _snwprintf(pattern, MAX_PATH, L"%s%s\\*.wad", exedir, dirs[d]);
+            h = FindFirstFileW(pattern, &fd);
+            while (h != INVALID_HANDLE_VALUE && numgames < 31)
+            {
+                _snwprintf(path, MAX_PATH, L"%s%s\\%s", exedir, dirs[d],
+                           fd.cFileName);
+                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                 && IsPsxConverted(path))
+                {
+                    wcscpy(games[numgames].path, path);
+                    wcscpy(games[numgames].name,
+                           L"PlayStation Doom (converted WAD)");
+                    games[numgames].mission = M_PSX;
+                    numgames++;
+                }
+                if (!FindNextFileW(h, &fd))
+                {
+                    break;
+                }
+            }
+            if (h != INVALID_HANDLE_VALUE)
+            {
+                FindClose(h);
+            }
+        }
+    }
+
     // A PlayStation Doom disc picked with the ... button
     {
         wchar_t disc[MAX_PATH];
@@ -1122,7 +1199,8 @@ static void FindGames(void)
         IniGet(L"psxdisc", disc, MAX_PATH, L"");
         for (k = 0; k < numgames; k++)
         {
-            have |= games[k].mission == M_PSX;
+            have |= games[k].mission == M_PSX
+                  && !EndsWithI(games[k].path, L".wad");
         }
         if (!have && disc[0] && GetFileAttributesW(disc) != INVALID_FILE_ATTRIBUTES)
         {
@@ -1393,7 +1471,8 @@ static const wchar_t *BuildCommand(void)
         _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, GAME_EXE);
     }
     _snwprintf(command, 8192, L"\"%s\"", exe);
-    Append(games[g].mission == M_PSX ? L"-psx" : L"-iwad", FALSE);
+    Append(games[g].mission == M_PSX && !EndsWithI(games[g].path, L".wad")
+           ? L"-psx" : L"-iwad", FALSE);
     Append(games[g].path, TRUE);
     ver = (int) SendMessageW(w_version, CB_GETCURSEL, 0, 0);
     if (CurrentEngine() == 0 && ver > 0 && v[ver].label != NULL
@@ -1409,6 +1488,12 @@ static const wchar_t *BuildCommand(void)
         for (i = 0; i < nummods; i++)
         {
             if (!mods[i].on || IsDeh(mods[i].file) != (pass == 1))
+            {
+                continue;
+            }
+            // PlayStation Doom is the game here: a converted WAD ticked
+            // as well would only load twice
+            if (games[g].mission == M_PSX && IsPsxConvertedMod(&mods[i]))
             {
                 continue;
             }
