@@ -34,6 +34,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "crispy.h"
 #include "doomtype.h"
 #include "i_system.h"
 #include "m_argv.h"
@@ -44,7 +45,7 @@
 
 boolean snesmode = false;
 
-#define VERSION 1
+#define VERSION 3
 #define NUM_LEVELS 27       // E1M1..E3M9; five have no data on the SNES
 #define ROM_SIZE 0x200000
 #define VERTEX_BASE 0x3bb6  // vertex references are RAM addresses
@@ -63,6 +64,45 @@ static const char *const snes_walls[63] = {
     "SW2BRN2", "SW2BRNGN", "SW2EXIT", "SW2GARG", "SW2GRAY", "SW2GSTON",
     "SW2HOT", "SW2PIPE", "SW2SLAD", "SW2WOOD", "TEKWALL5", "WOOD3",
     "WOOD4", "WOOD5", "WOODSKUL",
+};
+
+// The 232 pictures of things, in the cartridge's order, by the PC sprite
+// lump each was drawn from (the SNES keeps one view of most monsters).
+static const char *const snes_images[232] = {
+    "PLAYA1", "PLAYA3A7", "PLAYA5", "PLAYB1", "PLAYB3B7", "PLAYB5", "PLAYC1",
+    "PLAYC3C7", "PLAYC5", "PLAYD1", "PLAYD3D7", "PLAYD5", "PLAYE1", "PLAYE3E7",
+    "PLAYE5", "PLAYF1", "PLAYF3F7", "PLAYF5", "PLAYG1", "PLAYG3G7", "PLAYG5",
+    "PLAYH0", "PLAYI0", "PLAYJ0", "PLAYK0", "PLAYN0", "POSSA1", "POSSB1",
+    "POSSC1", "POSSD1", "POSSE1", "POSSF1", "POSSG1", "POSSH0", "POSSI0",
+    "POSSJ0", "POSSK0", "POSSL0", "POSSU0", "SPOSA1", "SPOSB1", "SPOSC1",
+    "SPOSD1", "SPOSE1", "SPOSF1", "SPOSG1", "SPOSH0", "SPOSI0", "SPOSJ0",
+    "SPOSK0", "SPOSL0", "TROOA1", "TROOB1", "TROOC1", "TROOD1", "TROOE1",
+    "TROOF1", "TROOG1", "TROOH1", "TROOI0", "TROOJ0", "TROOK0", "TROOL0",
+    "TROOM0", "TROOU0", "SARGA1", "SARGB1", "SARGC1", "SARGD1", "SARGE1",
+    "SARGF1", "SARGG1", "SARGH1", "SARGI0", "SARGK0", "SARGL0", "SARGN0",
+    "HEADA1", "HEADB1", "HEADC1", "HEADD1", "HEADE1", "HEADF1", "HEADH0",
+    "HEADJ0", "HEADK0", "HEADL0", "SKULA1", "SKULB1", "SKULC1", "SKULD1",
+    "SKULE1", "SKULF0", "SKULH0", "SKULI0", "BOSSA1", "BOSSB1", "BOSSC1",
+    "BOSSD1", "BOSSE1", "BOSSF1", "BOSSG1", "BOSSH1", "BOSSI0", "BOSSJ0",
+    "BOSSK0", "BOSSL0", "BOSSM0", "CYBRA1", "CYBRB1", "CYBRC1", "CYBRD1",
+    "CYBRE1", "CYBRF1", "CYBRG1", "CYBRI0", "CYBRJ0", "CYBRK0", "CYBRO0",
+    "CYBRP0", "SPIDA1", "SPIDB1", "SPIDC1", "SPIDG1", "SPIDH1", "SPIDI1",
+    "SPIDK0", "SPIDM0", "SPIDO0", "SPIDS0", "SHOTA0", "CSAWA0", "MGUNA0",
+    "LAUNA0", "PLASA0", "BFUGA0", "RKEYA0", "BKEYA0", "YKEYA0", "RSKUA0",
+    "BSKUA0", "YSKUA0", "BPAKA0", "CLIPA0", "AMMOA0", "SHELA0", "SBOXA0",
+    "ROCKA0", "BROKA0", "CELLA0", "CELPA0", "STIMA0", "MEDIA0", "BON1B0",
+    "BON1C0", "BON1D0", "BON1C0", "BON2A0", "BON2B0", "BON2D0", "BON2B0",
+    "ARM1A0", "ARM2A0", "SOULA0", "SOULC0", "SOULD0", "SOULC0", "PINVA0",
+    "PINVC0", "PINVD0", "PINVC0", "PSTRA0", "PINSA0", "PINSC0", "PINSD0",
+    "PINSC0", "SUITA0", "PMAPA0", "PMAPB0", "PMAPC0", "PMAPB0", "PVISA0",
+    "PVISB0", "BAR1A0", "BAR1B0", "BEXPC0", "BEXPD0", "BEXPE0", "COLUA0",
+    "CBRAA0", "ELECA0", "FSKUA0", "FSKUB0", "FSKUC0", "FSKUB0", "TRE1A0",
+    "CANDA0", "TREDA0", "TREDB0", "TREDC0", "TREDD0", "COL2A0", "SMITA0",
+    "POL4A0", "SMBTA0", "SMBTB0", "SMBTC0", "SMBTD0", "BAL1A0", "BAL1B0",
+    "BAL1C0", "BAL1D0", "BAL1E0", "BAL2A0", "BAL2B0", "BAL2C0", "BAL2D0",
+    "BAL2E0", "BAL7A1A5", "BAL7B1B5", "BAL7C0", "BAL7D0", "BAL7E0", "MISLA5",
+    "MISLB0", "MISLC0", "MISLD0", "PLSEA0", "PLSEB0", "PLSEC0", "PLSED0",
+    "PLSEE0",
 };
 
 // SNES object type -> Doom thing type, and whether an angle is stored
@@ -321,6 +361,388 @@ static int Nearest(int c)
         }
     }
     return best;
+}
+
+// The wall table: 63 offsets into the wall records that follow it.  A
+// record holds the height, the width less one and, per column, a 24-bit
+// pointer to the column's pixels (LoROM: bank, then $8000-$FFFF), stored
+// bottom up and run-length coded (n < $80: n literal bytes; otherwise
+// 256-n copies of the next byte); the two skies are stored raw.
+static int FindWalls(void)
+{
+    const int n = arrlen(snes_walls);
+    int at, i;
+
+    for (at = 0; at + 2 * n < ROM_SIZE; at += 2)
+    {
+        boolean ok = U16(at) == 0;
+
+        for (i = 0; ok && i < n - 1; i++)
+        {
+            const int e = at + 2 * n + U16(at + 2 * i);
+
+            ok = U16(at + 2 * i + 2) > U16(at + 2 * i) && e + 2 < ROM_SIZE
+              && U16(at + 2 * i + 2) - U16(at + 2 * i) == 2 + 3 * (U8(e + 1) + 1);
+        }
+        if (ok)
+        {
+            return at;
+        }
+    }
+    return -1;
+}
+
+static void WallColumn(int ptr, int h, boolean raw, byte *out)
+{
+    int at = (ptr >> 16) * 0x8000 + (ptr & 0x7fff), y = 0;
+
+    while (y < h && at < ROM_SIZE)
+    {
+        const int n = U8(at++);
+
+        if (raw)
+        {
+            out[h - 1 - y++] = U8(at - 1);
+        }
+        else if (n < 0x80)
+        {
+            int k;
+
+            for (k = 0; k < n && y < h; k++)
+            {
+                out[h - 1 - y++] = U8(at++);
+            }
+        }
+        else
+        {
+            const int c = U8(at++);
+            int k;
+
+            for (k = 0; k < 256 - n && y < h; k++)
+            {
+                out[h - 1 - y++] = c;
+            }
+        }
+    }
+}
+
+// The SNES walls as patches SNW00-SNW62 and one-patch textures under the
+// PC names; this TEXTURE1 loads last, so its textures win.  The skies are
+// widened to 256 columns: the SNES spreads 128 over a quarter turn.
+static void AddWalls(int table)
+{
+    const int n = arrlen(snes_walls);
+    byte map[256];
+    buf_t *pnames, *texture;
+    int i, numtex = n + 1, pos;
+
+    for (i = 0; i < 256; i++)
+    {
+        map[i] = Nearest(i);
+    }
+
+    pnames = NewLump("PNAMES");
+    {
+        byte c[4] = { n, 0, 0, 0 };
+
+        B_Add(pnames, c, 4);
+    }
+    for (i = 0; i < n; i++)
+    {
+        char name[9];
+
+        M_snprintf(name, sizeof(name), "SNW%02d", i);
+        B_Name(pnames, name);
+    }
+
+    // texture directory, then one maptexture_t of one patch each
+    texture = NewLump("TEXTURE1");
+    {
+        byte c[4] = { numtex, 0, 0, 0 };
+
+        B_Add(texture, c, 4);
+    }
+    pos = 4 + 4 * numtex;
+    for (i = 0; i < numtex; i++)
+    {
+        byte c[4] = { pos & 0xff, pos >> 8, 0, 0 };
+
+        B_Add(texture, c, 4);
+        pos += 22 + 10;
+    }
+    for (i = 0; i < numtex; i++)
+    {
+        const int w = i < n ? i : 1;    // SKY3 is the SKY2 picture
+        const int e = table + 2 * n + U16(table + 2 * w);
+        const int width = (U8(e + 1) + 1) * (w < 2 ? 2 : 1);
+
+        B_Name(texture, i < n ? snes_walls[i] : "SKY3");
+        B_Short(texture, 0);
+        B_Short(texture, 0);
+        B_Short(texture, width);
+        B_Short(texture, U8(e));
+        B_Short(texture, 0);
+        B_Short(texture, 0);
+        B_Short(texture, 1);
+        B_Short(texture, 0);    // the patch at 0,0
+        B_Short(texture, 0);
+        B_Short(texture, w);
+        B_Short(texture, 1);
+        B_Short(texture, 0);
+    }
+
+    NewLump("PP_START");
+    for (i = 0; i < n; i++)
+    {
+        const int e = table + 2 * n + U16(table + 2 * i);
+        const int h = MIN(U8(e), 254), cols = U8(e + 1) + 1;
+        const int width = cols * (i < 2 ? 2 : 1);
+        char name[9];
+        buf_t *b;
+        byte col[256];
+        int x, ofs = 8 + 4 * width;
+
+        M_snprintf(name, sizeof(name), "SNW%02d", i);
+        b = NewLump(name);
+        B_Short(b, width);
+        B_Short(b, h);
+        B_Short(b, 0);
+        B_Short(b, 0);
+        for (x = 0; x < width; x++)
+        {
+            byte c[4] = { ofs & 0xff, (ofs >> 8) & 0xff, ofs >> 16, 0 };
+
+            B_Add(b, c, 4);
+            ofs += 4 + h + ((h + 127) / 128 - 1) * 4 + 1;
+        }
+        for (x = 0; x < width; x++)
+        {
+            const int src = i < 2 ? x / 2 : x;
+            int y, k;
+
+            WallColumn(U24(e + 2 + 3 * src), h, i < 2, col);
+            for (y = 0; y < h; y += 128)
+            {
+                const int len = MIN(128, h - y);
+                byte post[3] = { y, len, 0 };
+
+                B_Add(b, post, 3);
+                for (k = 0; k < len; k++)
+                {
+                    post[0] = map[col[y + k]];
+                    B_Add(b, post, 1);
+                }
+                post[0] = 0;
+                B_Add(b, post, 1);
+            }
+            {
+                const byte end = 0xff;
+
+                B_Add(b, &end, 1);
+            }
+        }
+    }
+    NewLump("PP_END");
+}
+
+// The table of pictures: offsets into records of height, width and one
+// 24-bit column pointer per column.  A column runs bottom up: a non-zero
+// byte is a pixel; 0 then n < $80 skips n pixels (0 ends the column); 0
+// then n >= $80 then c repeats c 256-n times.
+static int FindImages(void)
+{
+    const int n = arrlen(snes_images);
+    int at, i;
+
+    for (at = 0; at + 2 * n < ROM_SIZE; at += 2)
+    {
+        boolean ok = U16(at) == 0;
+
+        for (i = 0; ok && i < n - 1; i++)
+        {
+            const int e = at + 2 * n + U16(at + 2 * i);
+
+            ok = U16(at + 2 * i + 2) > U16(at + 2 * i) && e + 2 < ROM_SIZE
+              && U16(at + 2 * i + 2) - U16(at + 2 * i) == 2 + 3 * U8(e + 1);
+        }
+        if (ok)
+        {
+            return at;
+        }
+    }
+    return -1;
+}
+
+static void ImageColumn(int ptr, int h, byte *out)
+{
+    int at = (ptr >> 16) * 0x8000 + (ptr & 0x7fff), y = 0;
+
+    memset(out, 0, h);
+    while (y < h && at + 2 < ROM_SIZE)
+    {
+        const int c = U8(at++);
+        int n;
+
+        if (c != 0)
+        {
+            out[h - 1 - y++] = c;
+            continue;
+        }
+        n = U8(at++);
+        if (n == 0)
+        {
+            break;
+        }
+        if (n < 0x80)
+        {
+            y += n;
+        }
+        else
+        {
+            const int v = U8(at++);
+
+            for (; n < 256 && y < h; n++)
+            {
+                out[h - 1 - y++] = v;
+            }
+        }
+    }
+}
+
+// DOOM.WAD, read whole: its sprites give the names and offsets.
+static byte *pcwad;
+static int pcwadsize;
+
+static int PcInt(int at)
+{
+    return pcwad[at] | (pcwad[at + 1] << 8) | (pcwad[at + 2] << 16) | (pcwad[at + 3] << 24);
+}
+
+// Picture i under the name of a PC sprite lump; the offsets follow the PC
+// sprite's, scaled where the SNES picture is smaller.
+static void AddImage(int table, int i, const char *name, const byte *pc,
+                     const byte *map)
+{
+    const int n = arrlen(snes_images);
+    const int e = table + 2 * n + U16(table + 2 * i);
+    const int h = U8(e), w = U8(e + 1);
+    const int pw = (short) (pc[0] | (pc[1] << 8)), ph = (short) (pc[2] | (pc[3] << 8));
+    const int pl = (short) (pc[4] | (pc[5] << 8)), pt = (short) (pc[6] | (pc[7] << 8));
+    buf_t *b = NewLump(name);
+    byte col[256];
+    int x, y, start;
+
+    B_Short(b, w);
+    B_Short(b, h);
+    B_Short(b, pw > 0 ? (pl * w + pw / 2) / pw : w / 2);
+    B_Short(b, ph > 0 ? (pt * h + ph / 2) / ph : h);
+    start = b->size;
+    for (x = 0; x < w; x++)
+    {
+        B_Add(b, "\0\0\0\0", 4);    // filled in below
+    }
+    for (x = 0; x < w; x++)
+    {
+        const int ofs = b->size;
+
+        b->data[start + 4 * x] = ofs & 0xff;
+        b->data[start + 4 * x + 1] = (ofs >> 8) & 0xff;
+        b->data[start + 4 * x + 2] = (ofs >> 16) & 0xff;
+        ImageColumn(U24(e + 2 + 3 * x), h, col);
+        for (y = 0; y < h; )
+        {
+            int len = 0, k;
+            byte post[3];
+
+            if (col[y] == 0)
+            {
+                y++;
+                continue;
+            }
+            while (y + len < h && col[y + len] != 0 && len < 128)
+            {
+                len++;
+            }
+            post[0] = y; post[1] = len; post[2] = 0;
+            B_Add(b, post, 3);
+            for (k = 0; k < len; k++)
+            {
+                post[0] = map[col[y + k]];
+                B_Add(b, post, 1);
+            }
+            post[0] = 0;
+            B_Add(b, post, 1);
+            y += len;
+        }
+        {
+            const byte end = 0xff;
+
+            B_Add(b, &end, 1);
+        }
+    }
+}
+
+// Each PC sprite lump of a frame the SNES has gets the SNES picture of the
+// nearest view (most monsters: the front, from every side).
+static void AddSprites(int table)
+{
+    const int n = arrlen(snes_images);
+    const int count = PcInt(4), dir = PcInt(8);
+    byte map[256];
+    boolean inside = false;
+    int i, k;
+
+    for (i = 0; i < 256; i++)
+    {
+        map[i] = Nearest(i);
+    }
+    NewLump("SS_START");
+    for (i = 0; i < count && dir + 16 * i + 16 <= pcwadsize; i++)
+    {
+        const byte *e = pcwad + dir + 16 * i;
+        const int pos = PcInt(dir + 16 * i);
+        char name[9];
+        int best = -1, bestd = 99;
+
+        memcpy(name, e + 8, 8);
+        name[8] = 0;
+        if (!strcasecmp(name, "S_START") || !strcasecmp(name, "SS_START"))
+        {
+            inside = true;
+            continue;
+        }
+        if (!strcasecmp(name, "S_END") || !strcasecmp(name, "SS_END"))
+        {
+            inside = false;
+            continue;
+        }
+        if (!inside || strlen(name) < 6 || pos + 8 > pcwadsize)
+        {
+            continue;
+        }
+        for (k = 0; k < n; k++)
+        {
+            const char *s = snes_images[k];
+            int d;
+
+            if (strncasecmp(s, name, 5))
+            {
+                continue;
+            }
+            d = s[5] == '0' || name[5] == '0' ? 0 : abs(s[5] - name[5]);
+            d = MIN(d, 8 - d);
+            if (d < bestd)
+            {
+                bestd = d;
+                best = k;
+            }
+        }
+        if (best >= 0)
+        {
+            AddImage(table, best, name, pcwad + pos, map);
+        }
+    }
+    NewLump("SS_END");
 }
 
 static const char *FlatName(int c)
@@ -646,31 +1068,31 @@ static void WriteWad(const char *path)
     numlumps = alloclumps = 0;
 }
 
-// PLAYPAL from a WAD file, without the WAD system.
+// DOOM.WAD read whole, and its PLAYPAL, without the WAD system.
 static byte *ReadPlaypal(const char *wad)
 {
-    byte *data = NULL, *pal = NULL;
-    int size = M_ReadFile(wad, &data), n, dir, i;
+    byte *pal = NULL;
+    int n, dir, i;
 
-    if (size < 12)
+    pcwadsize = M_ReadFile(wad, &pcwad);
+    if (pcwadsize < 12)
     {
         return NULL;
     }
-    n = data[4] | (data[5] << 8) | (data[6] << 16) | (data[7] << 24);
-    dir = data[8] | (data[9] << 8) | (data[10] << 16) | (data[11] << 24);
-    for (i = 0; i < n && dir + 16 * i + 16 <= size; i++)
+    n = PcInt(4);
+    dir = PcInt(8);
+    for (i = 0; i < n && dir + 16 * i + 16 <= pcwadsize; i++)
     {
-        const byte *e = data + dir + 16 * i;
-        const int pos = e[0] | (e[1] << 8) | (e[2] << 16) | (e[3] << 24);
+        const byte *e = pcwad + dir + 16 * i;
+        const int pos = PcInt(dir + 16 * i);
 
-        if (!strncasecmp((const char *) e + 8, "PLAYPAL", 8) && pos + 768 <= size)
+        if (!strncasecmp((const char *) e + 8, "PLAYPAL", 8) && pos + 768 <= pcwadsize)
         {
             pal = malloc(768);
-            memcpy(pal, data + pos, 768);
+            memcpy(pal, pcwad + pos, 768);
             break;
         }
     }
-    Z_Free(data);
     return pal;
 }
 
@@ -771,6 +1193,22 @@ char *SNES_PrepareWad(const char *rompath, const char *doomwad)
             count++;
         }
     }
+    {
+        const int walls = FindWalls();
+
+        if (walls >= 0)
+        {
+            AddWalls(walls);
+        }
+    }
+    {
+        const int images = FindImages();
+
+        if (images >= 0)
+        {
+            AddSprites(images);
+        }
+    }
     NewLump("FF_START");
     for (i = 0; i < 256; i++)
     {
@@ -792,6 +1230,8 @@ char *SNES_PrepareWad(const char *rompath, const char *doomwad)
     NewLump("FF_END");
     WriteWad(out);
     free(pal);
+    Z_Free(pcwad);
+    pcwad = NULL;
     Z_Free(data);
     printf("SNES Doom: wrote %s (%d levels)\n", out, count);
     return out;
