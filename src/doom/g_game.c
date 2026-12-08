@@ -87,6 +87,7 @@
 #include "d_pwad.h" // [crispy] kex secret level
 #include "psx_conv.h"
 #include "snes_conv.h"
+#include "jag_conv.h"
 #include "psx_spec.h" // [Daniel DOOM]
 
 #define SAVEGAMESIZE	0x2c000
@@ -1115,6 +1116,12 @@ void G_DoLoadLevel (void)
          && R_CheckTextureNumForName(psxmaps[gamemap].sky) != -1)
         {
             skytexturename = psxmaps[gamemap].sky;
+        }
+
+        // [Daniel DOOM] Jaguar, 32X and GBA Doom: by part of the game
+        if (jagmode && R_CheckTextureNumForName(JAG_Sky(gamemap)) != -1)
+        {
+            skytexturename = JAG_Sky(gamemap);
         }
 
         skytexture = R_TextureNumForName(skytexturename);
@@ -2220,7 +2227,7 @@ void G_ExitLevel (void)
 void G_SecretExitLevel (void) 
 { 
     // IF NO WOLF3D LEVELS, NO SECRET EXIT!
-    if ( (gamemode == commercial) && !psxmode
+    if ( (gamemode == commercial) && !psxmode && !jagmode
       && (W_CheckNumForName("map31")<0))
 	secretexit = false;
     else
@@ -2418,6 +2425,12 @@ void G_DoCompleted (void)
 	wminfo.next = PSX_NextMap(gamemap, secretexit) - 1;
     }
     else
+    // [Daniel DOOM] Jaguar, 32X and GBA Doom
+    if (jagmode)
+    {
+	wminfo.next = JAG_NextMap(gamemap, secretexit) - 1;
+    }
+    else
     if ( gamemission == pack_nerve && gamemap <= 9 )
     {
 	if (secretexit)
@@ -2530,7 +2543,7 @@ void G_DoCompleted (void)
 
     // Set par time. Exceptions are added for purposes of
     // statcheck regression testing.
-    if (psxmode)
+    if (psxmode || jagmode)
     {
         wminfo.partime = 0;
     }
@@ -2642,6 +2655,12 @@ void G_WorldDone (void)
     if (psxmode)
     {
 	if (PSX_FinaleAfter(gamemap, wminfo.next + 1))
+	    F_StartFinale ();
+    }
+    else
+    if (jagmode)
+    {
+	if (JAG_FinaleAfter(gamemap))
 	    F_StartFinale ();
     }
     else

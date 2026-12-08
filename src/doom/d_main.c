@@ -88,6 +88,7 @@
 #include "psx_conv.h" // [Daniel DOOM] PlayStation Doom
 #include "psx_gz.h"
 #include "snes_conv.h"
+#include "jag_conv.h"
 
 #include "doom_icon.c"
 
@@ -2149,6 +2150,75 @@ void D_DoomMain (void)
         myargv = args;
         myargc = n;
         snesmode = true;
+    }
+
+    //!
+    // @arg <rom>
+    // @category game
+    //
+    // Play Atari Jaguar, Sega 32X or Game Boy Advance Doom from its
+    // cartridge ROM (.j64, .32x or .gba; -32x and -gba do the same):
+    // its levels and art over DOOM2.WAD.
+    //
+    p = M_CheckParmWithArgs("-jaguar", 1);
+    if (p <= 0)
+    {
+        p = M_CheckParmWithArgs("-32x", 1);
+    }
+    if (p <= 0)
+    {
+        p = M_CheckParmWithArgs("-gba", 1);
+    }
+    if (p > 0)
+    {
+        int ip = M_CheckParmWithArgs("-iwad", 1);
+        int fp = M_CheckParm("-file");
+        char *doom2 = NULL, *conv;
+        char **args = malloc((myargc + 4) * sizeof(char *));
+        int n = 0, i;
+
+        if (ip > 0 && !strcasecmp(M_BaseName(myargv[ip + 1]), "doom2.wad"))
+        {
+            doom2 = D_TryFindWADByName(myargv[ip + 1]);
+        }
+        if (doom2 == NULL)
+        {
+            doom2 = D_FindWADByName("doom2.wad");
+        }
+        if (doom2 == NULL)
+        {
+            I_Error("Jaguar, 32X and GBA Doom need DOOM2.WAD for menus, music "
+                    "and sounds.\nPut DOOM2.WAD next to Daniel DOOM or name "
+                    "it with -iwad.");
+        }
+        conv = JAG_PrepareWad(myargv[p + 1], doom2);
+
+        // -iwad DOOM2.WAD, and the converted WAD first in the -file list
+        for (i = 0; i < myargc; i++)
+        {
+            args[n++] = myargv[i];
+            if (i == ip + 1 && ip > 0)
+            {
+                args[n - 1] = doom2;
+            }
+            if (i == fp && fp > 0)
+            {
+                args[n++] = conv;
+            }
+        }
+        if (ip <= 0)
+        {
+            args[n++] = "-iwad";
+            args[n++] = doom2;
+        }
+        if (fp <= 0)
+        {
+            args[n++] = "-file";
+            args[n++] = conv;
+        }
+        myargv = args;
+        myargc = n;
+        JAG_SetLevelNames();
     }
 
     //!

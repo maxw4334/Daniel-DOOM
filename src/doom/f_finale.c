@@ -42,6 +42,7 @@
 #include "m_random.h" // [crispy] Crispy_Random()
 #include "d_pwad.h" // [crispy] kex secret level
 #include "psx_conv.h" // [Daniel DOOM]
+#include "jag_conv.h"
 
 typedef enum
 {
@@ -195,6 +196,13 @@ void F_StartFinale (void)
         }
     }
 
+    // [Daniel DOOM] Jaguar, 32X and GBA Doom end with id's salute
+    if (jagmode)
+    {
+        finaletext = JAG_FinaleText();
+        finaleflat = "ROCKS";
+    }
+
     // Hack for kex masterlevels finale text
     if (logical_gamemission == pack_master && D_CheckMasterlevelKex() && players[consoleplayer].didsecret)
     {
@@ -247,6 +255,10 @@ void F_Ticker (void)
 				
       if (i < MAXPLAYERS)
       {	
+	// [Daniel DOOM] the Jaguar's ending stays on its text
+	if (jagmode)
+	  return;
+	else
 	if (psxmode)
 	{
 	  if (PSX_Cluster(gamemap) == 2)

@@ -297,3 +297,91 @@ static const levelname_t names_snes[] = {
     {"E3M9", "Warrens"},
     {NULL, NULL}
 };
+
+// Jaguar Doom (src/doom/jag_conv.c): 24 levels, Military Base the secret one
+static const levelname_t names_jag[] = {
+    {"MAP01", "Hangar"},
+    {"MAP02", "Plant"},
+    {"MAP03", "Toxin Refinery"},
+    {"MAP04", "Command Control"},
+    {"MAP05", "Phobos Lab"},
+    {"MAP06", "Central Processing"},
+    {"MAP07", "Computer Station"},
+    {"MAP08", "Phobos Anomaly"},
+    {"MAP09", "Deimos Anomaly"},
+    {"MAP10", "Containment Area"},
+    {"MAP11", "Refinery"},
+    {"MAP12", "Deimos Lab"},
+    {"MAP13", "Command Center"},
+    {"MAP14", "Halls of the Damned"},
+    {"MAP15", "Spawning Vats"},
+    {"MAP16", "Tower of Babel"},
+    {"MAP17", "Hell Keep"},
+    {"MAP18", "Pandemonium"},
+    {"MAP19", "House of Pain"},
+    {"MAP20", "Unholy Cathedral"},
+    {"MAP21", "Mt. Erebus"},
+    {"MAP22", "Limbo"},
+    {"MAP23", "Dis"},
+    {"MAP24", "Military Base"},
+    {NULL, NULL}
+};
+
+// 32X Doom: the Jaguar's first 15 levels, Dis and Military Base
+static const levelname_t names_32x[] = {
+    {"MAP01", "Hangar"},
+    {"MAP02", "Plant"},
+    {"MAP03", "Toxin Refinery"},
+    {"MAP04", "Command Control"},
+    {"MAP05", "Phobos Lab"},
+    {"MAP06", "Central Processing"},
+    {"MAP07", "Computer Station"},
+    {"MAP08", "Phobos Anomaly"},
+    {"MAP09", "Deimos Anomaly"},
+    {"MAP10", "Containment Area"},
+    {"MAP11", "Refinery"},
+    {"MAP12", "Deimos Lab"},
+    {"MAP13", "Command Center"},
+    {"MAP14", "Halls of the Damned"},
+    {"MAP15", "Spawning Vats"},
+    {"MAP23", "Dis"},
+    {"MAP24", "Military Base"},
+    {NULL, NULL}
+};
+
+// GBA Doom: the Jaguar's 24 and its 8 deathmatch levels
+static const levelname_t names_gba[] = {
+    {"MAP01", "Hangar"},
+    {"MAP02", "Plant"},
+    {"MAP03", "Toxin Refinery"},
+    {"MAP04", "Command Control"},
+    {"MAP05", "Phobos Lab"},
+    {"MAP06", "Central Processing"},
+    {"MAP07", "Computer Station"},
+    {"MAP08", "Phobos Anomaly"},
+    {"MAP09", "Deimos Anomaly"},
+    {"MAP10", "Containment Area"},
+    {"MAP11", "Refinery"},
+    {"MAP12", "Deimos Lab"},
+    {"MAP13", "Command Center"},
+    {"MAP14", "Halls of the Damned"},
+    {"MAP15", "Spawning Vats"},
+    {"MAP16", "Tower of Babel"},
+    {"MAP17", "Hell Keep"},
+    {"MAP18", "Pandemonium"},
+    {"MAP19", "House of Pain"},
+    {"MAP20", "Unholy Cathedral"},
+    {"MAP21", "Mt. Erebus"},
+    {"MAP22", "Limbo"},
+    {"MAP23", "Dis"},
+    {"MAP24", "Military Base"},
+    {"MAP25", "Deathmatch E1M4"},
+    {"MAP26", "Deathmatch E1M1"},
+    {"MAP27", "Deathmatch E3M7"},
+    {"MAP28", "Deathmatch E1M2"},
+    {"MAP29", "Deathmatch E3M5"},
+    {"MAP30", "Deathmatch E3M4"},
+    {"MAP31", "Deathmatch E1M3"},
+    {"MAP32", "Deathmatch E1M5"},
+    {NULL, NULL}
+};

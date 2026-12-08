@@ -6,6 +6,7 @@ add_library(doom STATIC
             psx_spec.c      psx_spec.h
             psx_gz.c        psx_gz.h
             snes_conv.c     snes_conv.h
+            jag_conv.c      jag_conv.h
             deh_ammo.c
             deh_binary.c
             deh_bexincl.c

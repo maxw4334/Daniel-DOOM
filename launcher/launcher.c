@@ -47,7 +47,12 @@ enum { M_DOOM, M_DOOM2, M_TNT, M_PLUT, M_CHEX, M_HACX, M_DOOM2F = 9,
        M_NERVE = 10, M_MASTER = 11, M_ALPHAS = 1000,
        M_IPK3 = 1001,
        M_PSX = 2000,      // PlayStation Doom: a disc image or its files
-       M_SNES = 2001 };   // SNES Doom: the cartridge ROM (.sfc/.smc)
+       M_SNES = 2001,     // SNES Doom: the cartridge ROM (.sfc/.smc)
+       M_JAG = 2002,      // Jaguar Doom (.j64/.jag)
+       M_32X = 2003,      // 32X Doom (.32x)
+       M_GBA = 2004 };    // GBA Doom (.gba)
+
+#define IS_CART(m) ((m) == M_JAG || (m) == M_32X || (m) == M_GBA)
 
 enum
 {
@@ -381,6 +386,45 @@ static BOOL IsPsxConverted(const wchar_t *path)
     return yes;
 }
 
+// A Jaguar, 32X or GBA Doom cartridge: all three hold a WAD with a
+// big-endian directory ("IWAD", then a plausible lump count) and a
+// T_START marker among its lump names.
+static BOOL IsCartDoomRom(const wchar_t *path, DWORD size)
+{
+    HANDLE f;
+    BYTE *data;
+    DWORD got = 0, i;
+    BOOL wad = FALSE, tex = FALSE;
+
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                    0, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+    {
+        return FALSE;
+    }
+    data = malloc(size);
+    if (data != NULL && ReadFile(f, data, size, &got, NULL) && got == size)
+    {
+        for (i = 0; i + 12 <= size && !wad; i += 4)
+        {
+            if (!memcmp(data + i, "IWAD", 4))
+            {
+                const DWORD n = ((DWORD) data[i + 4] << 24) | (data[i + 5] << 16)
+                              | (data[i + 6] << 8) | data[i + 7];
+
+                wad = n >= 100 && n <= 10000;
+            }
+        }
+        for (i = 0; i + 8 <= size && wad && !tex; i++)
+        {
+            tex = data[i] == 'T' && !memcmp(data + i, "T_START", 7);
+        }
+    }
+    free(data);
+    CloseHandle(f);
+    return wad && tex;
+}
+
 // A SNES Doom cartridge ROM: "DOOM" and spaces in the header at 0x7FC0,
 // after a 512-byte copier header if the file has one.
 static BOOL IsSnesRom(const wchar_t *path)
@@ -516,6 +560,9 @@ static const levelname_t *NameTable(int mission)
         case M_DOOM2F: return names_doom2;
         case M_PSX:    return names_psx;
         case M_SNES:   return names_snes;
+        case M_JAG:    return names_jag;
+        case M_32X:    return names_32x;
+        case M_GBA:    return names_gba;
         default:       return NULL;
     }
 }
@@ -881,11 +928,15 @@ static void ScanLevels(void)
             break;
         }
     }
-    if (games[g].mission == M_PSX || games[g].mission == M_SNES || i < nummods)
+    if (games[g].mission == M_PSX || games[g].mission == M_SNES
+     || IS_CART(games[g].mission) || i < nummods)
     {
         const levelname_t *t;
+        const levelname_t *table = games[g].mission == M_SNES ? names_snes
+                                 : IS_CART(games[g].mission) ? NameTable(games[g].mission)
+                                 : names_psx;
 
-        for (t = games[g].mission == M_SNES ? names_snes : names_psx; t->map != NULL; t++)
+        for (t = table; t->map != NULL; t++)
         {
             AddLevel(t->map, FALSE);
             Utf8ToWide(t->name, levels[numlevels - 1].title, 96);
@@ -1314,6 +1365,63 @@ static void FindGames(void)
         }
     }
 
+    // Jaguar, 32X and GBA Doom cartridge ROMs, by their file types
+    {
+        static const struct { const wchar_t *ext; int mission; const wchar_t *name; } carts[] = {
+            { L"*.j64", M_JAG, L"Jaguar Doom (cartridge)" },
+            { L"*.jag", M_JAG, L"Jaguar Doom (cartridge)" },
+            { L"*.32x", M_32X, L"32X Doom (cartridge)" },
+            { L"*.gba", M_GBA, L"GBA Doom (cartridge)" },
+        };
+        static const wchar_t *const dirs[] = { L"", L"\\mods" };
+        int d, x, k;
+
+        for (x = 0; x < 4; x++)
+        {
+            BOOL have = FALSE;
+
+            for (k = 0; k < numgames; k++)
+            {
+                have |= games[k].mission == carts[x].mission;
+            }
+            for (d = 0; d < 2 && !have && numgames < 31; d++)
+            {
+                wchar_t pattern[MAX_PATH], path[MAX_PATH];
+                WIN32_FIND_DATAW fd;
+                HANDLE h;
+
+                _snwprintf(pattern, MAX_PATH, L"%s%s\\%s", exedir, dirs[d],
+                           carts[x].ext);
+                h = FindFirstFileW(pattern, &fd);
+                while (h != INVALID_HANDLE_VALUE && !have)
+                {
+                    _snwprintf(path, MAX_PATH, L"%s%s\\%s", exedir, dirs[d],
+                               fd.cFileName);
+                    // 1 to 16 MB (the carts are 2 to 8 MB)
+                    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                     && fd.nFileSizeHigh == 0 && fd.nFileSizeLow >= 0x100000
+                     && fd.nFileSizeLow <= 0x1000000
+                     && IsCartDoomRom(path, fd.nFileSizeLow))
+                    {
+                        wcscpy(games[numgames].path, path);
+                        wcscpy(games[numgames].name, carts[x].name);
+                        games[numgames].mission = carts[x].mission;
+                        numgames++;
+                        have = TRUE;
+                    }
+                    else if (!FindNextFileW(h, &fd))
+                    {
+                        break;
+                    }
+                }
+                if (h != INVALID_HANDLE_VALUE)
+                {
+                    FindClose(h);
+                }
+            }
+        }
+    }
+
     // SNES Doom cartridge ROMs, beside the game or in its mods folder
     {
         static const wchar_t *const dirs[] = { L"", L"\\mods" };
@@ -1712,6 +1820,15 @@ static const wchar_t *BuildCommand(void)
         PsxCompanionPath(buf);
         Append(buf, TRUE);
     }
+    else if (IS_CART(games[g].mission))
+    {
+        // The cartridge's levels and art; menus, music and sounds from DOOM2.WAD
+        Append(L"-iwad", FALSE);
+        Append(games[Doom2Game()].path, TRUE);
+        Append(games[g].mission == M_32X ? L"-32x"
+               : games[g].mission == M_GBA ? L"-gba" : L"-jaguar", FALSE);
+        Append(games[g].path, TRUE);
+    }
     else if (games[g].mission == M_SNES)
     {
         // The cartridge's levels; the art and sounds still come from DOOM.WAD
@@ -1887,6 +2004,15 @@ static const wchar_t *Blocked(void)
         return L"SNES Doom needs DOOM.WAD (the Ultimate or registered one) "
                L"beside the launcher.";
     }
+    if (IS_CART(games[g].mission) && Doom2Game() < 0)
+    {
+        return L"Jaguar, 32X and GBA Doom need DOOM2.WAD beside the launcher.";
+    }
+    if (ext && IS_CART(games[g].mission))
+    {
+        return L"Jaguar, 32X and GBA Doom only run in Daniel DOOM: set Engine "
+               L"to Daniel DOOM.";
+    }
     if (ext && games[g].mission == M_SNES)
     {
         return L"SNES Doom only runs in Daniel DOOM: set Engine to Daniel DOOM.";
@@ -1924,7 +2050,8 @@ static void UpdateState(void)
     CurrentLevel(map);
     EnableWindow(w_version, doom && !ext && games[g].mission != M_IPK3
                             && games[g].mission != M_PSX
-                            && games[g].mission != M_SNES);
+                            && games[g].mission != M_SNES
+                            && !IS_CART(games[g].mission));
     EnableWindow(w_level, doom);
     EnableWindow(w_skill, doom && map[0] != 0);
     EnableWindow(w_soft, doom && !ext);
@@ -2222,7 +2349,8 @@ static void MatchEngine(void)
         return;
     }
     if ((games[g].mission == M_ALPHAS || games[g].mission == M_PSX
-      || games[g].mission == M_SNES) && CurrentEngine() > 0)
+      || games[g].mission == M_SNES || IS_CART(games[g].mission))
+     && CurrentEngine() > 0)
     {
         e = 0;
     }
