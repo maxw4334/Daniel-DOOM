@@ -236,7 +236,7 @@ static boolean DecodePNG(const byte *d, int size, picture_t *pic)
     pbuf_t idat = { 0 };
     byte plte[768], trns[256];
     int pos = 8, w = 0, h = 0, depth = 0, ctype = 0, interlace = 0;
-    int i, x, y, channels, bpp, stride, ntrns = 0;
+    int x, y, channels, bpp, stride, ntrns = 0;
     boolean have_trns_rgb = false;
     int trns_r = -1, trns_g = -1, trns_b = -1;
     byte *raw, *prev, *cur;

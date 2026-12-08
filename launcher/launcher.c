@@ -70,6 +70,7 @@ typedef struct
 {
     wchar_t file[MAX_PATH];
     BOOL on;
+    int zscript;    // a .pk3 with DECORATE or ZScript: 1, none: 0, unread: -1
 } mod_t;
 
 typedef struct
@@ -148,17 +149,107 @@ static BOOL FileExists(const wchar_t *path)
     return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
 }
 
-// Archives only a GZDoom-family engine loads (for now).
+// Zip archives (Daniel DOOM converts these to a WAD when they load).
 static BOOL IsPk(const wchar_t *name)
 {
     return EndsWithI(name, L".pk3") || EndsWithI(name, L".pk7")
         || EndsWithI(name, L".pke") || EndsWithI(name, L".zip");
 }
 
+// 7-zip archives, which only a GZDoom-family engine loads.
+static BOOL IsPk7(const wchar_t *name)
+{
+    return EndsWithI(name, L".pk7");
+}
+
 static void ModPath(const mod_t *m, wchar_t *out)
 {
     _snwprintf(out, MAX_PATH, L"%s\\mods\\%s", exedir, m->file);
     out[MAX_PATH - 1] = 0;
+}
+
+// Whether a zip archive holds DECORATE or ZScript (which Daniel DOOM
+// skips).  Only its tail is read: the central directory, with the names.
+static BOOL ZipHasActors(const wchar_t *path)
+{
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL,
+                           OPEN_EXISTING, 0, NULL);
+    DWORD size, tail, got = 0;
+    unsigned char *z = NULL;
+    unsigned long cd, cdsize, n, k, at;
+    long i, eocd = -1;
+    BOOL found = FALSE;
+
+    if (f == INVALID_HANDLE_VALUE)
+    {
+        return FALSE;
+    }
+    size = GetFileSize(f, NULL);
+    tail = size < 65557 ? size : 65557;
+    z = malloc(tail);
+    SetFilePointer(f, (LONG) (size - tail), NULL, FILE_BEGIN);
+    if (z == NULL || !ReadFile(f, z, tail, &got, NULL) || got != tail)
+    {
+        goto done;
+    }
+    for (i = (long) tail - 22; i >= 0; i--)
+    {
+        if (z[i] == 'P' && z[i + 1] == 'K' && z[i + 2] == 5 && z[i + 3] == 6)
+        {
+            eocd = i;
+            break;
+        }
+    }
+    if (eocd < 0)
+    {
+        goto done;
+    }
+    n = z[eocd + 10] | (z[eocd + 11] << 8);
+    cdsize = z[eocd + 12] | (z[eocd + 13] << 8) | (z[eocd + 14] << 16)
+           | ((unsigned long) z[eocd + 15] << 24);
+    cd = z[eocd + 16] | (z[eocd + 17] << 8) | (z[eocd + 18] << 16)
+       | ((unsigned long) z[eocd + 19] << 24);
+    free(z);
+    z = NULL;
+    if (cdsize > 64 * 1024 * 1024 || (unsigned long) cd + cdsize > size)
+    {
+        goto done;
+    }
+    z = malloc(cdsize + 1);
+    SetFilePointer(f, (LONG) cd, NULL, FILE_BEGIN);
+    if (z == NULL || !ReadFile(f, z, cdsize, &got, NULL) || got != cdsize)
+    {
+        goto done;
+    }
+    for (k = 0, at = 0; k < n && at + 46 <= cdsize && !found; k++)
+    {
+        const unsigned char *e = z + at;
+        const unsigned nl = e[28] | (e[29] << 8);
+        const unsigned xl = e[30] | (e[31] << 8);
+        const unsigned cl = e[32] | (e[33] << 8);
+        char name[64];
+        const char *base;
+        unsigned j;
+
+        if (e[0] != 'P' || e[1] != 'K' || at + 46 + nl > cdsize)
+        {
+            break;
+        }
+        for (j = 0; j < nl && j < 63; j++)
+        {
+            name[j] = (char) tolower(e[46 + j]);
+        }
+        name[j] = 0;
+        base = strrchr(name, '/');
+        base = base != NULL ? base + 1 : name;
+        found = !strncmp(base, "decorate", 8) || !strncmp(base, "zscript", 7)
+             || !strncmp(name, "zscript/", 8);
+        at += 46 + nl + xl + cl;
+    }
+done:
+    free(z);
+    CloseHandle(f);
+    return found;
 }
 
 static void *ReadAll(const wchar_t *path, DWORD *size)
@@ -1270,6 +1361,7 @@ static void FindMods(void)
             wcsncpy(found[numfound].file, fd.cFileName, MAX_PATH - 1);
             found[numfound].file[MAX_PATH - 1] = 0;
             found[numfound].on = FALSE;
+            found[numfound].zscript = -1;
             numfound++;
         }
         if (!FindNextFileW(h, &fd))
@@ -1441,6 +1533,54 @@ static void CurrentLevel(char *map)
     }
 }
 
+// PlayStation Doom in a GZDoom-family engine: Doom II's IWAD, the
+// converted WAD and the companion (UDMF maps, MAPINFO, fire sky) that
+// Daniel DOOM writes from it before the engine starts.
+static int Doom2Game(void)
+{
+    int i;
+
+    for (i = 0; i < numgames; i++)
+    {
+        if (games[i].mission == M_DOOM2)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void PsxConvertedPath(int g, wchar_t *out)
+{
+    if (EndsWithI(games[g].path, L".wad"))
+    {
+        wcscpy(out, games[g].path);
+    }
+    else
+    {
+        _snwprintf(out, MAX_PATH, L"%s\\psxdoom-converted.wad", exedir);
+        out[MAX_PATH - 1] = 0;
+    }
+}
+
+static void PsxCompanionPath(wchar_t *out)
+{
+    _snwprintf(out, MAX_PATH, L"%s\\psxdoom-uzdoom.wad", exedir);
+    out[MAX_PATH - 1] = 0;
+}
+
+static BOOL FileTime(const wchar_t *path, FILETIME *t)
+{
+    WIN32_FILE_ATTRIBUTE_DATA a;
+
+    if (!GetFileAttributesExW(path, GetFileExInfoStandard, &a))
+    {
+        return FALSE;
+    }
+    *t = a.ftLastWriteTime;
+    return TRUE;
+}
+
 // Build the arguments; returns the game program to run.
 static const wchar_t *BuildCommand(void)
 {
@@ -1471,9 +1611,22 @@ static const wchar_t *BuildCommand(void)
         _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, GAME_EXE);
     }
     _snwprintf(command, 8192, L"\"%s\"", exe);
-    Append(games[g].mission == M_PSX && !EndsWithI(games[g].path, L".wad")
-           ? L"-psx" : L"-iwad", FALSE);
-    Append(games[g].path, TRUE);
+    if (CurrentEngine() > 0 && games[g].mission == M_PSX && Doom2Game() >= 0)
+    {
+        Append(L"-iwad", FALSE);
+        Append(games[Doom2Game()].path, TRUE);
+        Append(L"-file", FALSE);
+        PsxConvertedPath(g, buf);
+        Append(buf, TRUE);
+        PsxCompanionPath(buf);
+        Append(buf, TRUE);
+    }
+    else
+    {
+        Append(games[g].mission == M_PSX && !EndsWithI(games[g].path, L".wad")
+               ? L"-psx" : L"-iwad", FALSE);
+        Append(games[g].path, TRUE);
+    }
     ver = (int) SendMessageW(w_version, CB_GETCURSEL, 0, 0);
     if (CurrentEngine() == 0 && ver > 0 && v[ver].label != NULL
      && v[ver].name[0])
@@ -1551,6 +1704,69 @@ static const wchar_t *BuildCommand(void)
     return exe;
 }
 
+// A ticked .pk3 mod with DECORATE or ZScript, which Daniel DOOM loads
+// without its actors, or NULL.
+static const mod_t *ActorMod(void)
+{
+    int i;
+
+    for (i = 0; i < nummods; i++)
+    {
+        if (mods[i].on && IsPk(mods[i].file) && !IsPk7(mods[i].file))
+        {
+            if (mods[i].zscript < 0)
+            {
+                wchar_t path[MAX_PATH];
+
+                ModPath(&mods[i], path);
+                mods[i].zscript = ZipHasActors(path);
+            }
+            if (mods[i].zscript)
+            {
+                return &mods[i];
+            }
+        }
+    }
+    return NULL;
+}
+
+// Write the companion unless it is newer than the converted WAD and the
+// game program.  FALSE if that failed.
+static BOOL MakePsxCompanion(int g)
+{
+    wchar_t conv[MAX_PATH], comp[MAX_PATH], exe[MAX_PATH];
+    wchar_t cmd[MAX_PATH * 4];
+    FILETIME tc, tw, te;
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    HCURSOR old;
+
+    PsxConvertedPath(g, conv);
+    PsxCompanionPath(comp);
+    _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, GAME_EXE);
+    if (FileTime(comp, &tc) && FileTime(conv, &tw) && FileTime(exe, &te)
+     && CompareFileTime(&tc, &tw) > 0 && CompareFileTime(&tc, &te) > 0)
+    {
+        return TRUE;
+    }
+    _snwprintf(cmd, MAX_PATH * 4,
+               L"\"%s\" -nolauncher -nogui %s \"%s\" -makeuzdoom \"%s\"",
+               exe, EndsWithI(games[g].path, L".wad") ? L"-iwad" : L"-psx",
+               games[g].path, comp);
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    old = SetCursor(LoadCursor(NULL, IDC_WAIT));
+    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL,
+                       exedir, &si, &pi))
+    {
+        WaitForSingleObject(pi.hProcess, 300000);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    SetCursor(old);
+    return FileTime(comp, &tc) && FileTime(conv, &tw);
+}
+
 // Why the chosen game, mods and engine can not go together, or NULL.
 static const wchar_t *Blocked(void)
 {
@@ -1562,10 +1778,10 @@ static const wchar_t *Blocked(void)
     {
         return NULL;
     }
-    if (ext && games[g].mission == M_PSX)
+    if (ext && games[g].mission == M_PSX && Doom2Game() < 0)
     {
-        return L"PlayStation Doom runs in Daniel DOOM: set Engine to "
-               L"Daniel DOOM.";
+        return L"PlayStation Doom in GZDoom or UZDoom needs DOOM2.WAD "
+               L"beside the launcher: add it, or set Engine to Daniel DOOM.";
     }
     if (ext && games[g].mission == M_ALPHAS)
     {
@@ -1579,10 +1795,10 @@ static const wchar_t *Blocked(void)
     }
     for (i = 0; !ext && i < nummods; i++)
     {
-        if (mods[i].on && IsPk(mods[i].file))
+        if (mods[i].on && IsPk7(mods[i].file))
         {
-            return L"Ticked .pk3 mods need GZDoom or UZDoom for now: pick "
-                   L"one under Engine.";
+            return L"Ticked .pk7 mods need GZDoom or UZDoom: pick one under "
+                   L"Engine.";
         }
     }
     return NULL;
@@ -1621,6 +1837,17 @@ static void UpdateState(void)
     else if (blocked != NULL)
     {
         _snwprintf(text, MAX_PATH * 2 + 16, L"%s", blocked);
+    }
+    else if (!ext && ActorMod() != NULL)
+    {
+        _snwprintf(text, MAX_PATH * 2 + 16, L"%s: maps, art and sounds only "
+                   L"(its ZScript/DECORATE needs UZDoom)",
+                   ActorMod()->file);
+    }
+    else if (ext && games[g].mission == M_PSX)
+    {
+        _snwprintf(text, MAX_PATH * 2 + 16, L"PlayStation Doom in %s, with psxdoom-uzdoom.wad",
+                   engines[CurrentEngine()].name);
     }
     else if (ext)
     {
@@ -1704,6 +1931,14 @@ static void Play(void)
     }
     if (Blocked() != NULL)
     {
+        return;
+    }
+    if (CurrentEngine() > 0 && games[CurrentGame()].mission == M_PSX
+     && !MakePsxCompanion(CurrentGame()))
+    {
+        MessageBoxW(wnd, L"Daniel DOOM could not write psxdoom-uzdoom.wad "
+                    L"from PlayStation Doom: see daniel-doom.log.",
+                    L"Daniel DOOM Launcher", MB_ICONERROR);
         return;
     }
     SaveSettings();
