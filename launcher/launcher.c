@@ -46,7 +46,8 @@
 enum { M_DOOM, M_DOOM2, M_TNT, M_PLUT, M_CHEX, M_HACX, M_DOOM2F = 9,
        M_NERVE = 10, M_MASTER = 11, M_ALPHAS = 1000,
        M_IPK3 = 1001,
-       M_PSX = 2000 };    // PlayStation Doom: a disc image or its files   // a GZDoom-family game (.ipk3), e.g. PSX DOOM CE
+       M_PSX = 2000,      // PlayStation Doom: a disc image or its files
+       M_SNES = 2001 };   // SNES Doom: the cartridge ROM (.sfc/.smc)
 
 enum
 {
@@ -380,6 +381,37 @@ static BOOL IsPsxConverted(const wchar_t *path)
     return yes;
 }
 
+// A SNES Doom cartridge ROM: "DOOM" and spaces in the header at 0x7FC0,
+// after a 512-byte copier header if the file has one.
+static BOOL IsSnesRom(const wchar_t *path)
+{
+    HANDLE f;
+    LARGE_INTEGER size;
+    char head[21];
+    DWORD got = 0;
+    BOOL yes = FALSE;
+
+    f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
+                    0, NULL);
+    if (f == INVALID_HANDLE_VALUE)
+    {
+        return FALSE;
+    }
+    if (GetFileSizeEx(f, &size) && size.QuadPart >= 0x100000
+     && size.QuadPart <= 0x400000)
+    {
+        LONG at = 0x7fc0 + (LONG) (size.QuadPart & 0x3ff);
+
+        if (SetFilePointer(f, at, NULL, FILE_BEGIN) == (DWORD) at
+         && ReadFile(f, head, 21, &got, NULL) && got == 21)
+        {
+            yes = !memcmp(head, "DOOM                 ", 21);
+        }
+    }
+    CloseHandle(f);
+    return yes;
+}
+
 static BOOL IsPsxConvertedMod(const mod_t *m)
 {
     wchar_t path[MAX_PATH];
@@ -483,6 +515,7 @@ static const levelname_t *NameTable(int mission)
         case M_DOOM2:
         case M_DOOM2F: return names_doom2;
         case M_PSX:    return names_psx;
+        case M_SNES:   return names_snes;
         default:       return NULL;
     }
 }
@@ -848,11 +881,11 @@ static void ScanLevels(void)
             break;
         }
     }
-    if (games[g].mission == M_PSX || i < nummods)
+    if (games[g].mission == M_PSX || games[g].mission == M_SNES || i < nummods)
     {
         const levelname_t *t;
 
-        for (t = names_psx; t->map != NULL; t++)
+        for (t = games[g].mission == M_SNES ? names_snes : names_psx; t->map != NULL; t++)
         {
             AddLevel(t->map, FALSE);
             Utf8ToWide(t->name, levels[numlevels - 1].title, 96);
@@ -1281,6 +1314,50 @@ static void FindGames(void)
         }
     }
 
+    // SNES Doom cartridge ROMs, beside the game or in its mods folder
+    {
+        static const wchar_t *const dirs[] = { L"", L"\\mods" };
+        static const wchar_t *const exts[] = { L"*.sfc", L"*.smc" };
+        int d, x;
+        BOOL have = FALSE;
+
+        for (d = 0; d < 2 && !have; d++)
+        {
+            for (x = 0; x < 2 && !have && numgames < 31; x++)
+            {
+                wchar_t pattern[MAX_PATH], path[MAX_PATH];
+                WIN32_FIND_DATAW fd;
+                HANDLE h;
+
+                _snwprintf(pattern, MAX_PATH, L"%s%s\\%s", exedir, dirs[d],
+                           exts[x]);
+                h = FindFirstFileW(pattern, &fd);
+                while (h != INVALID_HANDLE_VALUE && !have)
+                {
+                    _snwprintf(path, MAX_PATH, L"%s%s\\%s", exedir, dirs[d],
+                               fd.cFileName);
+                    if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                     && IsSnesRom(path))
+                    {
+                        wcscpy(games[numgames].path, path);
+                        wcscpy(games[numgames].name, L"SNES Doom (cartridge)");
+                        games[numgames].mission = M_SNES;
+                        numgames++;
+                        have = TRUE;
+                    }
+                    else if (!FindNextFileW(h, &fd))
+                    {
+                        break;
+                    }
+                }
+                if (h != INVALID_HANDLE_VALUE)
+                {
+                    FindClose(h);
+                }
+            }
+        }
+    }
+
     // A PlayStation Doom disc picked with the ... button
     {
         wchar_t disc[MAX_PATH];
@@ -1550,6 +1627,20 @@ static int Doom2Game(void)
     return -1;
 }
 
+static int DoomGame(void)
+{
+    int i;
+
+    for (i = 0; i < numgames; i++)
+    {
+        if (games[i].mission == M_DOOM)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
 static void PsxConvertedPath(int g, wchar_t *out)
 {
     if (EndsWithI(games[g].path, L".wad"))
@@ -1620,6 +1711,14 @@ static const wchar_t *BuildCommand(void)
         Append(buf, TRUE);
         PsxCompanionPath(buf);
         Append(buf, TRUE);
+    }
+    else if (games[g].mission == M_SNES)
+    {
+        // The cartridge's levels; the art and sounds still come from DOOM.WAD
+        Append(L"-iwad", FALSE);
+        Append(games[DoomGame()].path, TRUE);
+        Append(L"-snes", FALSE);
+        Append(games[g].path, TRUE);
     }
     else
     {
@@ -1783,6 +1882,15 @@ static const wchar_t *Blocked(void)
         return L"PlayStation Doom in GZDoom or UZDoom needs DOOM2.WAD "
                L"beside the launcher: add it, or set Engine to Daniel DOOM.";
     }
+    if (games[g].mission == M_SNES && DoomGame() < 0)
+    {
+        return L"SNES Doom needs DOOM.WAD (the Ultimate or registered one) "
+               L"beside the launcher.";
+    }
+    if (ext && games[g].mission == M_SNES)
+    {
+        return L"SNES Doom only runs in Daniel DOOM: set Engine to Daniel DOOM.";
+    }
     if (ext && games[g].mission == M_ALPHAS)
     {
         return L"The alphas and the press beta only run in Daniel DOOM: "
@@ -1815,7 +1923,8 @@ static void UpdateState(void)
 
     CurrentLevel(map);
     EnableWindow(w_version, doom && !ext && games[g].mission != M_IPK3
-                            && games[g].mission != M_PSX);
+                            && games[g].mission != M_PSX
+                            && games[g].mission != M_SNES);
     EnableWindow(w_level, doom);
     EnableWindow(w_skill, doom && map[0] != 0);
     EnableWindow(w_soft, doom && !ext);
@@ -2112,8 +2221,8 @@ static void MatchEngine(void)
     {
         return;
     }
-    if ((games[g].mission == M_ALPHAS || games[g].mission == M_PSX)
-     && CurrentEngine() > 0)
+    if ((games[g].mission == M_ALPHAS || games[g].mission == M_PSX
+      || games[g].mission == M_SNES) && CurrentEngine() > 0)
     {
         e = 0;
     }

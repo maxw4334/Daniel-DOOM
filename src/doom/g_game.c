@@ -86,6 +86,7 @@
 
 #include "d_pwad.h" // [crispy] kex secret level
 #include "psx_conv.h"
+#include "snes_conv.h"
 #include "psx_spec.h" // [Daniel DOOM]
 
 #define SAVEGAMESIZE	0x2c000
@@ -2510,6 +2511,16 @@ void G_DoCompleted (void)
     {
         // The next episode's only map.
         wminfo.next = P_BetaEpisodeMap(gameepisode + 1) - 1;
+    }
+
+    // [Daniel DOOM] SNES Doom has no E1M6, E2M2, E2M5, E2M7 or E3M5: go
+    // on to the next level that is there.
+    if (snesmode && gamemode != commercial)
+    {
+        while (wminfo.next < 8 && !SNES_HasMap(gameepisode, wminfo.next + 1))
+        {
+            wminfo.next++;
+        }
     }
 		 
     wminfo.maxkills = totalkills; 

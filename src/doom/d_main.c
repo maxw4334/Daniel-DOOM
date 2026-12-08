@@ -87,6 +87,7 @@
 #include "p_haptic.h" // [Daniel DOOM] adaptive triggers
 #include "psx_conv.h" // [Daniel DOOM] PlayStation Doom
 #include "psx_gz.h"
+#include "snes_conv.h"
 
 #include "doom_icon.c"
 
@@ -2089,6 +2090,66 @@ void D_DoomMain (void)
 
     // Find main IWAD file and load it.
     D_ApplyLauncherChoice(); // [Daniel DOOM] Change Game
+
+    //!
+    // @arg <rom>
+    // @category game
+    //
+    // Play SNES Doom from its cartridge ROM (.sfc or .smc): its levels,
+    // read from the ROM, over DOOM.WAD.
+    //
+    p = M_CheckParmWithArgs("-snes", 1);
+    if (p > 0)
+    {
+        int ip = M_CheckParmWithArgs("-iwad", 1);
+        int fp = M_CheckParm("-file");
+        char *doom = NULL, *conv;
+        char **args = malloc((myargc + 4) * sizeof(char *));
+        int n = 0, i;
+
+        if (ip > 0 && !strcasecmp(M_BaseName(myargv[ip + 1]), "doom.wad"))
+        {
+            doom = D_TryFindWADByName(myargv[ip + 1]);
+        }
+        if (doom == NULL)
+        {
+            doom = D_FindWADByName("doom.wad");
+        }
+        if (doom == NULL)
+        {
+            I_Error("SNES Doom needs DOOM.WAD (The Ultimate Doom or the "
+                    "registered version) for its art and sounds.\n"
+                    "Put DOOM.WAD next to Daniel DOOM or name it with -iwad.");
+        }
+        conv = SNES_PrepareWad(myargv[p + 1], doom);
+
+        // -iwad DOOM.WAD, and the levels first in the -file list
+        for (i = 0; i < myargc; i++)
+        {
+            args[n++] = myargv[i];
+            if (i == ip + 1 && ip > 0)
+            {
+                args[n - 1] = doom;
+            }
+            if (i == fp && fp > 0)
+            {
+                args[n++] = conv;
+            }
+        }
+        if (ip <= 0)
+        {
+            args[n++] = "-iwad";
+            args[n++] = doom;
+        }
+        if (fp <= 0)
+        {
+            args[n++] = "-file";
+            args[n++] = conv;
+        }
+        myargv = args;
+        myargc = n;
+        snesmode = true;
+    }
 
     //!
     // @arg <path>

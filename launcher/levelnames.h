@@ -270,3 +270,30 @@ static const levelname_t names_psx[] = {
     {"MAP59", "Club Doom"},
     {NULL, NULL}
 };
+
+// SNES Doom (src/doom/snes_conv.c): the 22 levels on the cartridge
+static const levelname_t names_snes[] = {
+    {"E1M1", "Hangar"},
+    {"E1M2", "Nuclear Plant"},
+    {"E1M3", "Toxin Refinery"},
+    {"E1M4", "Command Control"},
+    {"E1M5", "Phobos Lab"},
+    {"E1M7", "Computer Station"},
+    {"E1M8", "Phobos Anomaly"},
+    {"E1M9", "Military Base"},
+    {"E2M1", "Deimos Anomaly"},
+    {"E2M3", "Refinery"},
+    {"E2M4", "Deimos Lab"},
+    {"E2M6", "Halls of the Damned"},
+    {"E2M8", "Tower of Babel"},
+    {"E2M9", "Fortress of Mystery"},
+    {"E3M1", "Hell Keep"},
+    {"E3M2", "Slough of Despair"},
+    {"E3M3", "Pandemonium"},
+    {"E3M4", "House of Pain"},
+    {"E3M6", "Mt. Erebus"},
+    {"E3M7", "Limbo"},
+    {"E3M8", "Dis"},
+    {"E3M9", "Warrens"},
+    {NULL, NULL}
+};
