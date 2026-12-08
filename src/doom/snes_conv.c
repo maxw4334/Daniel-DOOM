@@ -45,7 +45,7 @@
 
 boolean snesmode = false;
 
-#define VERSION 3
+#define VERSION 5
 #define NUM_LEVELS 27       // E1M1..E3M9; five have no data on the SNES
 #define ROM_SIZE 0x200000
 #define VERTEX_BASE 0x3bb6  // vertex references are RAM addresses
@@ -682,6 +682,8 @@ static void AddImage(int table, int i, const char *name, const byte *pc,
     }
 }
 
+static void AddWeapons(const byte *map);
+
 // Each PC sprite lump of a frame the SNES has gets the SNES picture of the
 // nearest view (most monsters: the front, from every side).
 static void AddSprites(int table)
@@ -742,7 +744,255 @@ static void AddSprites(int table)
             AddImage(table, best, name, pcwad + pos, map);
         }
     }
+    AddWeapons(map);
     NewLump("SS_END");
+}
+
+// The weapons are SNES hardware sprites: per weapon a table of frames
+// (character-stream offset, OAM-list offset), the OAM lists (count, then
+// flags %vhppccc1, x, y per 8x8 tile), a stream of tile numbers with
+// runs and back references, and the 4bpp tiles, coloured by the object
+// half of the palette.  Addresses as on the USA cartridge; each is
+// checked before use.
+static const struct
+{
+    int tiles, cut, frames;
+    const char *names[6];
+} snes_weapons[] = {
+    { 0x1df63f, 0x1ffbe1, 4, { "PUNGA0", "PUNGB0", "PUNGC0", "PUNGD0" } },
+    { 0x1f711d, 0x15feac, 4, { "PISGA0", "PISGB0", "PISGC0", "PISFA0" } },
+    { 0x1ecaed, 0x14fd54, 6, { "SHTGA0", "SHTGB0", "SHTGC0", "SHTGD0", "SHTFA0", "SHTFB0" } },
+    { 0x1f238e, 0x18fe8e, 4, { "SAWGC0", "SAWGD0", "SAWGA0", "SAWGB0" } },
+    { 0x1fbe88, 0x1ffce8, 4, { "CHGGA0", "CHGGB0", "CHGFA0", "CHGFB0" } },
+    { 0x1f4b66, 0x1ff7d7, 6, { "MISGA0", "MISGB0", "MISFA0", "MISFB0", "MISFC0", "MISFD0" } },
+    { 0x1f649d, 0x11fe29, 4, { "PLSGA0", "PLSGB0", "PLSFA0", "PLSFB0" } },
+    { 0x1fb468, 0x17febf, 3, { "BFGGA0", "BFGFA0", "BFGFB0" } },
+};
+
+#define MAX_OAMS 64
+#define PIX(x, y) pix[((y) * 6 / 7) * 256 + (x) * 2 / 3]
+
+// The tile numbers of n OAMs, from the stream at cd + at.
+static boolean WeaponTiles(int cd, int at, int n, int *out)
+{
+    int mode = 0, reps = 0, dups = -1, last = 0, got = 0, sp = 0, guard = 0;
+    int stack[32][2];
+
+    while (got < n)
+    {
+        int code, a;
+
+        if (++guard > 4096 || cd + at + 2 >= ROM_SIZE)
+        {
+            return false;
+        }
+        if (mode != 0)
+        {
+            if (reps == 0)
+            {
+                mode = 0;
+                continue;
+            }
+            reps--;
+            out[got++] = mode == 1 ? ++last : mode == 2 ? last : 0;
+            continue;
+        }
+        if (dups == 0)
+        {
+            if (sp == 0)
+            {
+                return false;
+            }
+            sp--;
+            at = stack[sp][0];
+            dups = stack[sp][1];
+            continue;
+        }
+        code = U8(cd + at);
+        if (code < 0xc0)                        // one tile
+        {
+            last = (code << 8) | U8(cd + at + 1);
+            if (dups >= 0)
+            {
+                dups--;
+            }
+            at += 2;
+            out[got++] = last;
+            continue;
+        }
+        if (code < 0xe0 || code >= 0xfc)        // repeat earlier tiles
+        {
+            if (code < 0xe0)
+            {
+                a = (code & 0x1f) + 2;
+                at += 1;
+            }
+            else
+            {
+                a = (((code & 3) << 8) | U8(cd + at + 1)) + 34;
+                at += 2;
+            }
+            if (dups >= 0)
+            {
+                a = MIN(a, dups);
+                dups -= a;
+            }
+            if (sp == 32)
+            {
+                return false;
+            }
+            stack[sp][0] = at + 2;
+            stack[sp][1] = dups;
+            sp++;
+            dups = a;
+            at = U16(cd + at);
+            continue;
+        }
+        // a run: the next tiles in order, the last tile again, or blanks
+        mode = code < 0xf0 ? 1 : code < 0xf8 ? 2 : 3;
+        a = (code & (mode == 1 ? 0xf : mode == 2 ? 7 : 3)) + 1;
+        if (dups >= 0)
+        {
+            a = MIN(a, dups);
+            dups -= a;
+        }
+        reps = a;
+        at++;
+    }
+    return true;
+}
+
+static void AddWeapons(const byte *map)
+{
+    int w, f;
+
+    for (w = 0; w < (int) arrlen(snes_weapons); w++)
+    {
+        const int cut = snes_weapons[w].cut, tiles = snes_weapons[w].tiles;
+        const int n = snes_weapons[w].frames, misc = cut + 4 * n;
+        int lastmisc = 0, cd;
+
+        if (U16(cut) != 0 || U16(cut + 2) != 0)
+        {
+            continue;   // not this cartridge's layout
+        }
+        for (f = 0; f < n; f++)
+        {
+            lastmisc = MAX(lastmisc, U16(cut + 4 * f + 2));
+        }
+        cd = misc + lastmisc + 1 + 3 * U8(misc + lastmisc);
+
+        for (f = 0; f < n; f++)
+        {
+            const int m = misc + U16(cut + 4 * f + 2);
+            const int count = MIN(U8(m), MAX_OAMS);
+            int num[MAX_OAMS], k, x0 = 999, y0 = 999, x1 = -999, y1 = -999;
+            int width, height, sw, sh, x, y, start;
+            static byte pix[256 * 256];
+            buf_t *b;
+
+            if (count == 0 || !WeaponTiles(cd, U16(cut + 4 * f), count, num))
+            {
+                break;
+            }
+            for (k = 0; k < count; k++)
+            {
+                const int ox = (signed char) U8(m + 2 + 3 * k);
+                const int oy = (signed char) U8(m + 3 + 3 * k);
+
+                x0 = MIN(x0, ox); y0 = MIN(y0, oy);
+                x1 = MAX(x1, ox + 8); y1 = MAX(y1, oy + 8);
+            }
+            width = x1 - x0;
+            height = y1 - y0;
+            memset(pix, 0, sizeof(pix));
+            for (k = 0; k < count; k++)
+            {
+                const int fl = U8(m + 1 + 3 * k);
+                const int ox = (signed char) U8(m + 2 + 3 * k) - x0;
+                const int oy = (signed char) U8(m + 3 + 3 * k) - y0;
+                const int t = tiles + 32 * num[k], pl = (fl >> 1) & 7;
+
+                if (t + 32 > ROM_SIZE)
+                {
+                    continue;
+                }
+                for (y = 0; y < 8; y++)
+                {
+                    for (x = 0; x < 8; x++)
+                    {
+                        const int s = 7 - x;
+                        const int v = ((U8(t + 2 * y) >> s) & 1)
+                                    | (((U8(t + 2 * y + 1) >> s) & 1) << 1)
+                                    | (((U8(t + 16 + 2 * y) >> s) & 1) << 2)
+                                    | (((U8(t + 16 + 2 * y + 1) >> s) & 1) << 3);
+                        const int dx = fl & 0x40 ? 7 - x : x;
+                        const int dy = fl & 0x80 ? 7 - y : y;
+
+                        if (v != 0)
+                        {
+                            pix[(oy + dy) * 256 + ox + dx] = 128 + 16 * pl + v;
+                        }
+                    }
+                }
+            }
+
+            // the SNES puts the OAM origin at the centre of its 216x144
+            // view; scaled 3/2 across and 7/6 down, the weapon fills the
+            // same share of Doom's 320x168 view (a psprite's top-left is
+            // at 1 - left, 32 - top)
+            sw = (width * 3 + 1) / 2;
+            sh = (height * 7 + 5) / 6;
+            b = NewLump(snes_weapons[w].names[f]);
+            B_Short(b, sw);
+            B_Short(b, sh);
+            B_Short(b, 1 - (160 + (x0 * 3) / 2));
+            B_Short(b, 32 - (84 + (y0 * 7) / 6));
+            start = b->size;
+            for (x = 0; x < sw; x++)
+            {
+                B_Add(b, "\0\0\0\0", 4);
+            }
+            for (x = 0; x < sw; x++)
+            {
+                const int ofs = b->size;
+
+                b->data[start + 4 * x] = ofs & 0xff;
+                b->data[start + 4 * x + 1] = (ofs >> 8) & 0xff;
+                b->data[start + 4 * x + 2] = (ofs >> 16) & 0xff;
+                for (y = 0; y < sh; )
+                {
+                    int len = 0;
+                    byte post[3];
+
+                    if (PIX(x, y) == 0)
+                    {
+                        y++;
+                        continue;
+                    }
+                    while (y + len < sh && PIX(x, y + len) != 0 && len < 128)
+                    {
+                        len++;
+                    }
+                    post[0] = y; post[1] = len; post[2] = 0;
+                    B_Add(b, post, 3);
+                    for (k = 0; k < len; k++)
+                    {
+                        post[0] = map[PIX(x, y + k)];
+                        B_Add(b, post, 1);
+                    }
+                    post[0] = 0;
+                    B_Add(b, post, 1);
+                    y += len;
+                }
+                {
+                    const byte end = 0xff;
+
+                    B_Add(b, &end, 1);
+                }
+            }
+        }
+    }
 }
 
 static const char *FlatName(int c)
