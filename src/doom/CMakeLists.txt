@@ -4,6 +4,7 @@ add_library(doom STATIC
             d_launch.c      d_launch.h
             psx_conv.c      psx_conv.h
             psx_spec.c      psx_spec.h
+            psx_gz.c        psx_gz.h
             deh_ammo.c
             deh_binary.c
             deh_bexincl.c

@@ -137,6 +137,8 @@ set(GAME_SOURCE_FILES
     w_checksum.c        w_checksum.h
     w_main.c            w_main.h
     w_wad.c             w_wad.h
+    w_pk3.c             w_pk3.h
+    launcher/inflate.c  launcher/inflate.h
     w_file.c            w_file.h
     w_file_stdc.c
     w_file_posix.c

@@ -86,6 +86,7 @@
 #include "d_launch.h" // [Daniel DOOM] Change Game
 #include "p_haptic.h" // [Daniel DOOM] adaptive triggers
 #include "psx_conv.h" // [Daniel DOOM] PlayStation Doom
+#include "psx_gz.h"
 
 #include "doom_icon.c"
 
@@ -2233,6 +2234,21 @@ void D_DoomMain (void)
     if (psxmode)
     {
         PSX_LoadInfo();
+
+        //!
+        // @arg <file>
+        // @category game
+        //
+        // PlayStation Doom: write a companion WAD for GZDoom-family
+        // engines (UDMF maps with the PlayStation light colours, and a
+        // MAPINFO), to load after the converted WAD there; then quit.
+        //
+        p = M_CheckParmWithArgs("-makeuzdoom", 1);
+        if (p > 0)
+        {
+            PSX_WriteUZDoomCompanion(myargv[p + 1]);
+            exit(0);
+        }
     }
 
     // The press release beta loads developer lump overrides from disk next

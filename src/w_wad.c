@@ -34,6 +34,7 @@
 #include "z_zone.h"
 
 #include "w_wad.h"
+#include "w_pk3.h"
 
 //
 // GLOBALS
@@ -129,6 +130,12 @@ wad_file_t *W_AddFile (const char *filename)
         reloadname = strdup(filename);
         reloadlump = numlumps;
         ++filename;
+    }
+
+    // [Daniel DOOM] a .pk3 mod: loaded as the PWAD it converts to
+    if (W_IsPk3(filename))
+    {
+        filename = W_Pk3ToWad(filename);
     }
 
     // Open the file and add to directory
