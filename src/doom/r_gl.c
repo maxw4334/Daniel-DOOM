@@ -1232,7 +1232,12 @@ static float SectorStart(const sector_t *sec, int contrast)
 {
     const float start = SectorStartRow(sec, contrast);
 
-    return psxcolored ? start + 256.0f * sec->psxcolor : start;
+    // With smooth lighting (32 levels, LIGHTBRIGHT 2) the brightest
+    // sectors, and bright ones lit further by a muzzle flash, give a row
+    // just below 0.  Packed with the colour, that read back as the colour
+    // before with a row near 256: the sector drew black.  Row 0 is full
+    // bright already.
+    return psxcolored ? MAX(start, 0.0f) + 256.0f * sec->psxcolor : start;
 }
 
 // With smooth light, between the rows, from the exact light level.
