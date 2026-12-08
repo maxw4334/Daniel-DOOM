@@ -2748,7 +2748,9 @@ void D_DoomMain (void)
     savegamedir = M_GetSaveGameDir(psxmode ? "psxdoom.wad" : D_SaveGameIWADName(gamemission, gamevariant));
 
     // Check for -file in shareware
-    if (modifiedgame && (gamevariant != freedoom))
+    // Daniel DOOM: the press release beta is a three-level preview, so it
+    // never has the registered lumps this looks for; mods are fine with it.
+    if (modifiedgame && (gamevariant != freedoom) && !gamebeta)
     {
 	// These are the lumps that will be checked in IWAD,
 	// if any one is not present, execution will be aborted.

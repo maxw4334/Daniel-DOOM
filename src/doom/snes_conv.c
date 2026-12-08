@@ -45,7 +45,7 @@
 
 boolean snesmode = false;
 
-#define VERSION 5
+#define VERSION 6
 #define NUM_LEVELS 27       // E1M1..E3M9; five have no data on the SNES
 #define ROM_SIZE 0x200000
 #define VERTEX_BASE 0x3bb6  // vertex references are RAM addresses
@@ -434,7 +434,7 @@ static void AddWalls(int table)
     const int n = arrlen(snes_walls);
     byte map[256];
     buf_t *pnames, *texture;
-    int i, numtex = n + 1, pos;
+    int i, numtex = n + 2, pos;
 
     for (i = 0; i < 256; i++)
     {
@@ -470,13 +470,17 @@ static void AddWalls(int table)
         B_Add(texture, c, 4);
         pos += 22 + 10;
     }
+    // Texture 0 means "no texture" to the engine (the software sky
+    // happens not to mind, the hardware renderer and walls do), so a
+    // dummy goes first and SKY1 is texture 1.
     for (i = 0; i < numtex; i++)
     {
-        const int w = i < n ? i : 1;    // SKY3 is the SKY2 picture
+        const int t = i - 1;
+        const int w = i == 0 ? 2 : t < n ? t : 1;  // SKY3 is SKY2's picture
         const int e = table + 2 * n + U16(table + 2 * w);
         const int width = (U8(e + 1) + 1) * (w < 2 ? 2 : 1);
 
-        B_Name(texture, i < n ? snes_walls[i] : "SKY3");
+        B_Name(texture, i == 0 ? "SNDUMMY" : t < n ? snes_walls[t] : "SKY3");
         B_Short(texture, 0);
         B_Short(texture, 0);
         B_Short(texture, width);
