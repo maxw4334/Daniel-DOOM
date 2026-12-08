@@ -241,6 +241,19 @@ extern int snd_samplerate;
 extern char *snd_outputdevice;
 extern char *snd_audiodriver;
 extern int snd_settings_version;
+
+// [Daniel DOOM] HRTF positional audio.  Azimuth in degrees, positive to
+// the right of where the player faces; elevation in degrees, up.
+typedef struct
+{
+    volatile float azimuth, elevation;
+    volatile boolean directional;
+} snd_direction_t;
+
+extern int snd_hrtf;
+extern snd_direction_t snd_direction[64];
+void I_SetSoundDirection(int channel, boolean directional, float azimuth,
+                         float elevation);
 boolean I_OpenMixer(int chunksize);
 void I_RestartSound(GameMission_t mission);
 extern int snd_winfix;

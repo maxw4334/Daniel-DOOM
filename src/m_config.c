@@ -956,6 +956,7 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_STRING(snd_outputdevice),
     CONFIG_VARIABLE_STRING(snd_audiodriver),
     CONFIG_VARIABLE_INT(snd_settings_version),
+    CONFIG_VARIABLE_INT(snd_hrtf),
     CONFIG_VARIABLE_INT(snd_winfix),
 
     //!

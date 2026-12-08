@@ -16,6 +16,7 @@
 //
 
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 
 #include "i_sound.h"
@@ -628,6 +629,15 @@ static int S_GetChannel(mobj_t *origin, sfxinfo_t *sfxinfo)
 // Otherwise, modifies parameters and returns 1.
 //
 
+// [Daniel DOOM] The direction S_AdjustSoundParams last worked out, for
+// HRTF: degrees to the right of where the listener faces, and up.
+static float last_azimuth, last_elevation;
+
+static void S_SetDirection(int cnum, boolean directional)
+{
+    I_SetSoundDirection(cnum, directional, last_azimuth, last_elevation);
+}
+
 static int S_AdjustSoundParams(mobj_t *listener, mobj_t *source,
                                int *vol, int *sep)
 {
@@ -665,6 +675,23 @@ static int S_AdjustSoundParams(mobj_t *listener, mobj_t *source,
     else
     {
         angle = angle + (0xffffffff - listener->angle);
+    }
+
+    // HRTF: Doom's angles turn anticlockwise, so left is positive here
+    {
+        const double dist = (double) approx_dist / FRACUNIT;
+        const double dz = ((double) source->z + source->height / 2
+                         - ((double) listener->z + (listener->player != NULL
+                                                    ? listener->player->viewheight
+                                                    : 41 * FRACUNIT)))
+                        / FRACUNIT;
+
+        last_azimuth = (float) (-(double) angle * 360.0 / 4294967296.0);
+        if (last_azimuth < -180.0f)
+        {
+            last_azimuth += 360.0f;
+        }
+        last_elevation = (float) (atan2(dz, dist > 1.0 ? dist : 1.0) * 180.0 / 3.14159265);
     }
 
     angle >>= ANGLETOFINESHIFT;
@@ -772,6 +799,7 @@ void S_StartSound(void *origin_p, int sfx_id)
          && origin->y == players[displayplayer].mo->y)
         {
             sep = NORM_SEP;
+            rc = -rc;
         }
 
         if (!rc)
@@ -782,6 +810,7 @@ void S_StartSound(void *origin_p, int sfx_id)
     else
     {
         sep = NORM_SEP;
+        rc = -1;
     }
 
     // hacks to vary the sfx pitches
@@ -821,6 +850,7 @@ void S_StartSound(void *origin_p, int sfx_id)
     }
 
     channels[cnum].pitch = pitch;
+    S_SetDirection(cnum, rc > 0);
     channels[cnum].handle = I_StartSound(sfx, cnum, volume, sep, channels[cnum].pitch);
 }
 
@@ -933,6 +963,8 @@ void S_UpdateSounds(mobj_t *listener)
                     }
                     else
                     {
+                        S_SetDirection(cnum, c->origin->x != listener->x
+                                          || c->origin->y != listener->y);
                         I_UpdateSoundParams(c->handle, volume, sep);
                     }
                 }

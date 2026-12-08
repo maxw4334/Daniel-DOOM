@@ -1245,6 +1245,13 @@ void M_CrispyToggleAudioDriver(int choice)
     S_RestartAudio();
 }
 
+// HRTF positional sound for headphones: takes effect with the next
+// update of each sound, nothing to restart.
+void M_CrispyToggleHRTF(int choice)
+{
+    ChangeSettingEnum(&snd_hrtf, choice, 2);
+}
+
 const char *M_AudioDriverName(void)
 {
     static char name[40];

@@ -46,6 +46,22 @@ char *snd_outputdevice = "";
 char *snd_audiodriver = "";
 int snd_settings_version = 0;
 
+// [Daniel DOOM] HRTF: sound effects placed around the head (for
+// headphones), from each channel's direction (I_SetSoundDirection).
+int snd_hrtf = 0;
+snd_direction_t snd_direction[64];
+
+void I_SetSoundDirection(int channel, boolean directional, float azimuth,
+                         float elevation)
+{
+    if (channel >= 0 && channel < 64)
+    {
+        snd_direction[channel].azimuth = azimuth;
+        snd_direction[channel].elevation = elevation;
+        snd_direction[channel].directional = directional;
+    }
+}
+
 // [Daniel DOOM] Windows: unmute this program in the volume mixer if needed
 int snd_winfix = 1;
 
@@ -703,6 +719,7 @@ void I_BindSoundVariables(void)
     M_BindStringVariable("snd_outputdevice",     &snd_outputdevice);
     M_BindStringVariable("snd_audiodriver",      &snd_audiodriver);
     M_BindIntVariable("snd_settings_version",    &snd_settings_version);
+    M_BindIntVariable("snd_hrtf",                &snd_hrtf);
     M_BindIntVariable("snd_winfix",              &snd_winfix);
     M_BindIntVariable("snd_cachesize",           &snd_cachesize);
     M_BindIntVariable("opl_io_port",             &opl_io_port);

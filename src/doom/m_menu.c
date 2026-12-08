@@ -871,6 +871,7 @@ enum
     crispness_outputdevice,
     crispness_audiobuffer,
     crispness_audiodriver,
+    crispness_hrtf,
     crispness_sep_audioout_,
 
     crispness_sep_audiocard,
@@ -891,6 +892,7 @@ static menuitem_t Crispness7Menu[]=
     {3,"",	M_CrispyToggleOutputDevice,'d'},
     {3,"",	M_CrispyToggleAudioBuffer,'b'},
     {3,"",	M_CrispyToggleAudioDriver,'a'},
+    {3,"",	M_CrispyToggleHRTF,'h'},
     {-1,"",0,'\0'},
     {-1,"",0,'\0'},
     {-1,"",0,'\0'},
@@ -2188,6 +2190,8 @@ static void M_DrawCrispness7(void)
     M_DrawCrispnessTextItem(crispness_outputdevice, "Device", M_OutputDeviceName(), true);
     M_DrawCrispnessTextItem(crispness_audiobuffer, "Buffer", M_AudioBufferName(), true);
     M_DrawCrispnessTextItem(crispness_audiodriver, "Audio API", M_AudioDriverName(), true);
+    M_DrawCrispnessTextItem(crispness_hrtf, "3D Sound (HRTF)",
+                            snd_hrtf ? "Headphones" : "Off", snd_hrtf);
 
     M_DrawCrispnessSeparator(crispness_sep_audiocard, "Sound Card");
     M_DrawCrispnessTextItem(crispness_audioformat, "Runs at", M_AudioDeviceFormat(), true);

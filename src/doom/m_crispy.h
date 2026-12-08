@@ -120,6 +120,7 @@ extern const char *M_AudioBufferName(void);
 extern void M_CrispyToggleOutputDevice(int choice);
 extern const char *M_OutputDeviceName(void);
 extern void M_CrispyToggleAudioDriver(int choice);
+extern void M_CrispyToggleHRTF(int choice);
 extern const char *M_AudioDriverName(void);
 extern const char *M_AudioDeviceFormat(void);
 extern void M_CrispyToggleMapFixes(int choice);

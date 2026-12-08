@@ -20,6 +20,7 @@
 #include "config.h"
 
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <assert.h>
@@ -1076,6 +1077,145 @@ static int I_SDL_GetSfxLumpNum(sfxinfo_t *sfx)
     return W_CheckNumForNameWithData(namebuf);
 }
 
+// [Daniel DOOM] HRTF: a spherical-head model (C. P. Brown and R. O.
+// Duda, "A structural model for binaural sound synthesis", IEEE Trans.
+// Speech and Audio Processing 6(5), 1998) run on each sound effect's
+// channel: per ear, the delay round the head, the head's shadow (a
+// one-pole/one-zero filter) and the pinna's echoes, which tell front from
+// back and up from down.  No measured HRIR set, so nothing to license.
+
+#define HRTF_BUF 1024
+#define HRTF_ECHOES 5
+
+typedef struct
+{
+    float buf[HRTF_BUF];
+    int pos;
+    boolean fresh;
+    float delay[2], echo[2][HRTF_ECHOES];   // in samples, as last used
+    float x1[2], y1[2];                     // head-shadow filter state
+} hrtf_t;
+
+static hrtf_t hrtf_state[NUM_CHANNELS];
+
+static const float pinna_rho[HRTF_ECHOES] = { 0.5f, -1.0f, 0.5f, -0.25f, 0.25f };
+static const float pinna_a[HRTF_ECHOES] = { 1, 5, 5, 5, 5 };
+static const float pinna_b[HRTF_ECHOES] = { 2, 4, 7, 11, 13 };
+static const float pinna_d[HRTF_ECHOES] = { 1, 0.5f, 0.5f, 0.5f, 0.5f };
+
+#define HEAD_RADIUS 0.0875f
+#define SPEED_OF_SOUND 343.0f
+#define PI_F 3.14159265f
+
+// For ear E (0 left, 1 right): its delay and echo delays in samples, and
+// its head-shadow filter coefficients.
+static void HrtfEar(int ear, float az, float el, float *delay,
+                    float *echo, float *b0, float *b1, float *a1)
+{
+    const float rad = PI_F / 180.0f;
+    const float fs = (float) mixer_freq;
+    // direction: x to the right, y ahead, z up
+    const float x = sinf(az * rad) * cosf(el * rad);
+    // angle between the source and this ear's axis
+    const float theta = acosf(ear ? x : -x);
+    const float alpha = 1.05f + 0.95f * cosf(theta * (180.0f / 150.0f));
+    const float beta = 2.0f * SPEED_OF_SOUND / HEAD_RADIUS;
+    const float k = 2.0f * fs;
+    const float a0 = k + beta;
+    // the ear's azimuth, from straight ahead, mirrored for the left
+    const float earaz = (ear ? az : -az) * rad;
+    const float elc = el < -45.0f ? -45.0f : el;
+    float t;
+    int i;
+
+    t = theta < PI_F / 2 ? -cosf(theta) : theta - PI_F / 2;
+    *delay = (HEAD_RADIUS / SPEED_OF_SOUND) * (1.0f + t) * fs;
+    for (i = 0; i < HRTF_ECHOES; i++)
+    {
+        const float tau = pinna_a[i] * cosf(earaz / 2.0f)
+                        * sinf(pinna_d[i] * (90.0f - elc) * rad)
+                        + pinna_b[i];
+
+        // the paper's delays are samples at 44.1 kHz
+        echo[i] = fabsf(tau) * fs / 44100.0f;
+    }
+    *b0 = (alpha * k + beta) / a0;
+    *b1 = (beta - alpha * k) / a0;
+    *a1 = (beta - k) / a0;
+}
+
+static float HrtfTap(const hrtf_t *h, float back)
+{
+    const float at = (float) h->pos - back;
+    const int i = (int) floorf(at);
+    const float f = at - (float) i;
+    const float s0 = h->buf[i & (HRTF_BUF - 1)];
+    const float s1 = h->buf[(i + 1) & (HRTF_BUF - 1)];
+
+    return s0 + (s1 - s0) * f;
+}
+
+static void HrtfEffect(int chan, void *stream, int len, void *udata)
+{
+    hrtf_t *const h = udata;
+    Sint16 *const q = stream;
+    const int frames = len / (2 * (int) sizeof(Sint16));
+    float delay[2], echo[2][HRTF_ECHOES], b0[2], b1[2], a1[2];
+    int n, ear, i;
+
+    if (!snd_hrtf || !snd_direction[chan].directional || mixer_channels != 2
+     || mixer_format != AUDIO_S16SYS || frames <= 0)
+    {
+        h->fresh = true;
+        return;
+    }
+    for (ear = 0; ear < 2; ear++)
+    {
+        HrtfEar(ear, snd_direction[chan].azimuth, snd_direction[chan].elevation,
+                &delay[ear], echo[ear], &b0[ear], &b1[ear], &a1[ear]);
+    }
+    if (h->fresh)
+    {
+        memset(h->buf, 0, sizeof(h->buf));
+        memset(h->x1, 0, sizeof(h->x1));
+        memset(h->y1, 0, sizeof(h->y1));
+        memcpy(h->delay, delay, sizeof(delay));
+        memcpy(h->echo, echo, sizeof(echo));
+        h->fresh = false;
+    }
+    for (n = 0; n < frames; n++)
+    {
+        // move the delays smoothly over the block (no clicks)
+        const float t = (float) (n + 1) / (float) frames;
+
+        h->buf[h->pos & (HRTF_BUF - 1)] = 0.5f * ((float) q[2 * n] + (float) q[2 * n + 1]);
+        for (ear = 0; ear < 2; ear++)
+        {
+            const float d = h->delay[ear] + (delay[ear] - h->delay[ear]) * t;
+            float s = HrtfTap(h, d), y;
+
+            for (i = 0; i < HRTF_ECHOES; i++)
+            {
+                const float e = h->echo[ear][i] + (echo[ear][i] - h->echo[ear][i]) * t;
+
+                // the echoes at half the paper's strength: the full set
+                // colours the sound a lot through game headphones
+                s += 0.5f * pinna_rho[i] * HrtfTap(h, d + e);
+            }
+            y = b0[ear] * s + b1[ear] * h->x1[ear] - a1[ear] * h->y1[ear];
+            h->x1[ear] = s;
+            h->y1[ear] = y;
+            // about as loud as plain panning (the shadow filter lifts the
+            // highs up to 2x on the near ear)
+            y *= 0.85f;
+            q[2 * n + ear] = (Sint16) (y > 32767.0f ? 32767 : y < -32768.0f ? -32768 : (int) y);
+        }
+        h->pos = (h->pos + 1) & (HRTF_BUF - 1);
+    }
+    memcpy(h->delay, delay, sizeof(delay));
+    memcpy(h->echo, echo, sizeof(echo));
+}
+
 static void I_SDL_UpdateSoundParams(int handle, int vol, int sep)
 {
     int left, right;
@@ -1083,6 +1223,12 @@ static void I_SDL_UpdateSoundParams(int handle, int vol, int sep)
     if (!sound_initialized || handle < 0 || handle >= NUM_CHANNELS)
     {
         return;
+    }
+
+    // HRTF places the sound itself: the panning is only its volume
+    if (snd_hrtf && snd_direction[handle].directional)
+    {
+        sep = 127;
     }
 
     left = ((254 - sep) * vol) / 127;
@@ -1177,6 +1323,10 @@ static int I_SDL_StartSound(sfxinfo_t *sfxinfo, int channel, int vol, int sep, i
     diag_last_sep = sep;
 
     channels_playing[channel] = snd;
+
+    // HRTF (effects end with the sound, so it is registered every time)
+    hrtf_state[channel].fresh = true;
+    Mix_RegisterEffect(channel, HrtfEffect, NULL, &hrtf_state[channel]);
 
     // set separation, etc.
 
