@@ -1,7 +1,7 @@
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
 cmake_minimum_required(VERSION 3.7.2)
-project("Daniel DOOM" VERSION 0.3.3 LANGUAGES C)
+project("Daniel DOOM" VERSION 0.3.3 LANGUAGES C CXX)
 # Based on Crispy Doom 7.2 (https://github.com/fabiangreffrath/crispy-doom),
 # itself based on Chocolate Doom (https://github.com/chocolate-doom/chocolate-doom)
 
@@ -28,7 +28,8 @@ if(MSVC)
     add_definitions("/D_CRT_SECURE_NO_WARNINGS" "/D_CRT_SECURE_NO_DEPRECATE"
                     "/D_CRT_NONSTDC_NO_DEPRECATE")
 else()
-    add_compile_options("-Wall" "-Wdeclaration-after-statement"
+    add_compile_options("-Wall"
+                        "$<$<COMPILE_LANGUAGE:C>:-Wdeclaration-after-statement>"
                         "-Wredundant-decls")
 endif()
 

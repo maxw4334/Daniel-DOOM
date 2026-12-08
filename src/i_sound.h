@@ -287,6 +287,12 @@ extern const music_module_t music_opl_module;
 extern const music_module_t music_pack_module;
 extern const music_module_t music_win_module;
 extern const music_module_t music_fl_module;
+extern const music_module_t music_snes_module;
+
+// [Daniel DOOM] SNES Doom music: the cartridge (kept by the caller) and
+// whether a lump is one of its songs.
+void I_SNES_SetRom(const byte *rom, size_t size);
+boolean I_SNES_IsSong(const byte *data, int len);
 
 // For OPL module:
 

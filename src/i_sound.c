@@ -580,8 +580,14 @@ void I_ShutdownMusic(void)
 
 }
 
+static int snd_musicvolume_snes = 127;
+
 void I_SetMusicVolume(int volume)
 {
+#ifndef DISABLE_SDL2MIXER
+    snd_musicvolume_snes = volume;
+    music_snes_module.SetMusicVolume(volume);
+#endif
     if (music_module != NULL)
     {
         music_module->SetMusicVolume(volume);
@@ -629,6 +635,16 @@ boolean IsMus(byte *mem, int len)
 
 void *I_RegisterSong(void *data, int len)
 {
+#ifndef DISABLE_SDL2MIXER
+    // [Daniel DOOM] A SNES Doom song: the cartridge's driver plays it.
+    if (I_SNES_IsSong(data, len))
+    {
+        active_music_module = &music_snes_module;
+        music_snes_module.SetMusicVolume(snd_musicvolume_snes);
+        return music_snes_module.RegisterSong(data, len);
+    }
+#endif
+
     // If the music pack module is active, check to see if there is a
     // valid substitution for this track. If there is, we set the
     // active_music_module pointer to the music pack module for the

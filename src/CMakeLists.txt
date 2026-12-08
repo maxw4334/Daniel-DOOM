@@ -92,6 +92,7 @@ set(GAME_SOURCE_FILES
     i_oplmusic.c
     i_pcsound.c
     i_sdlmusic.c
+    i_snesmusic.c
     i_sdlsound.c
     i_winaudio.c       i_winaudio.h
     i_glvideo.c        i_glvideo.h
@@ -168,7 +169,17 @@ set(DEHACKED_SOURCE_FILES
 set(SOURCE_FILES ${COMMON_SOURCE_FILES} ${GAME_SOURCE_FILES})
 set(SOURCE_FILES_WITH_DEH ${SOURCE_FILES} ${DEHACKED_SOURCE_FILES})
 
-set(EXTRA_LIBS ${SDL_LINK_LIBS} textscreen pcsound opl)
+# [Daniel] blargg's SPC700/S-DSP emulator (LGPL 2.1+) and our host for the
+# SNES Doom cartridge's sound driver. C++ without exceptions or RTTI, and
+# no use of the C++ runtime.
+add_library(snes_spc STATIC
+    snes_spc/Snes_Spc.cpp snes_spc/Spc_Cpu.cpp snes_spc/Spc_Dsp.cpp
+    snes_spc/Spc_Filter.cpp snes_spc/snes_apu.cpp)
+if(NOT MSVC)
+    target_compile_options(snes_spc PRIVATE -fno-exceptions -fno-rtti)
+endif()
+
+set(EXTRA_LIBS ${SDL_LINK_LIBS} textscreen pcsound opl snes_spc)
 if(SampleRate_FOUND)
     list(APPEND EXTRA_LIBS SampleRate::samplerate)
 endif()
