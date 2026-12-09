@@ -65,6 +65,7 @@
 
 #include "v_trans.h" // [crispy] colored cheat messages
 #include "psx_conv.h" // [Daniel DOOM]
+#include "jag_conv.h" // [Daniel DOOM]
 
 extern int screenblocks; // [crispy] for the Crispy HUD
 extern boolean inhelpscreens; // [crispy] prevent palette changes
@@ -1962,6 +1963,130 @@ void ST_diffDraw(void)
     ST_drawWidgets(false);
 }
 
+// [Daniel DOOM] The Jaguar's status bar: 40 rows (eight more than the
+// PC's, laid over the bottom of the view as on the Jaguar), its own
+// numbers, a face box in the middle, keys beside it, a grid of the
+// weapons held and the level number.
+
+#define JST_HEIGHT 40
+#define JST_Y (ORIGHEIGHT - JST_HEIGHT)
+
+static boolean ST_JagBarReady(void)
+{
+    static int checked = -1;
+
+    if (checked < 0)
+    {
+        checked = W_CheckNumForName("JSTBAR") >= 0
+               && W_CheckNumForName("JFACE41") >= 0;
+    }
+    return checked;
+}
+
+static patch_t *ST_JagPatch(const char *name)
+{
+    return W_CacheLumpName(name, PU_CACHE);
+}
+
+// NUM right-aligned so its last digit ends at X; digits sit in cells
+// 14 wide, each right-aligned in its cell.
+static void ST_JagNumber(int x, int y, int num)
+{
+    char name[9];
+    boolean neg = num < 0;
+
+    if (neg)
+    {
+        num = -num;
+    }
+    do
+    {
+        patch_t *p;
+
+        M_snprintf(name, sizeof(name), "JNUM%d", num % 10);
+        p = ST_JagPatch(name);
+        x -= 14;
+        V_DrawPatch(x + 14 - SHORT(p->width), y, p);
+        num /= 10;
+    } while (num > 0);
+    if (neg)
+    {
+        patch_t *p = ST_JagPatch("JMINUS");
+
+        V_DrawPatch(x - SHORT(p->width), y, p);
+    }
+}
+
+static void ST_JagDrawer(void)
+{
+    static const int boxx[6] = { 248, 260, 272, 248, 260, 272 };
+    static const int boxy[6] = { 15, 15, 15, 25, 25, 25 };
+    const ammotype_t ammo = weaponinfo[plyr->readyweapon].ammo;
+    char name[9];
+    int i;
+
+    // the bezel either side in widescreen
+    if (WIDESCREENDELTA > 0)
+    {
+        const char *flat = DEH_String("GRNROCK");
+
+        const int y = SCREENHEIGHT - HIRES(JST_HEIGHT);
+
+        // (V_FillFlat writes from DEST on, whatever the rows)
+        V_FillFlat(y, SCREENHEIGHT, 0, SCREENWIDTH, (byte *) R_BorderFlat(flat),
+                   I_VideoBuffer + y * SCREENWIDTH);
+    }
+    V_DrawPatch(0, JST_Y, ST_JagPatch("JSTBAR"));
+
+    if (ammo != am_noammo)
+    {
+        ST_JagNumber(47, JST_Y + 15, plyr->ammo[ammo]);
+    }
+    ST_JagNumber(101, JST_Y + 15, MAX(plyr->health, 0));
+    V_DrawPatch(101, JST_Y + 15, ST_JagPatch("JPRCNT"));
+    ST_JagNumber(225, JST_Y + 15, plyr->armorpoints);
+    V_DrawPatch(225, JST_Y + 15, ST_JagPatch("JPRCNT"));
+    ST_JagNumber(314, JST_Y + 15, gamemap);
+
+    // keys: a card or, failing that, a skull of each colour
+    for (i = 0; i < 3; i++)
+    {
+        int k = -1;
+
+        if (plyr->cards[i])
+        {
+            k = i;
+        }
+        else if (plyr->cards[i + 3])
+        {
+            k = i + 3;
+        }
+        if (k >= 0)
+        {
+            patch_t *p;
+
+            M_snprintf(name, sizeof(name), "JKEY%d", k);
+            p = ST_JagPatch(name);
+            V_DrawPatch(131 - SHORT(p->width) / 2, JST_Y + 3 + i * 12, p);
+        }
+    }
+
+    // weapons 2 to 7
+    for (i = 0; i < 6; i++)
+    {
+        if (plyr->weaponowned[wp_pistol + i]
+         || (i == 1 && plyr->weaponowned[wp_supershotgun]))
+        {
+            M_snprintf(name, sizeof(name), "JMICRO%d", i + 2);
+            V_DrawPatch(boxx[i], JST_Y + boxy[i], ST_JagPatch(name));
+        }
+    }
+
+    M_snprintf(name, sizeof(name), "JFACE%02d",
+               st_faceindex >= 0 && st_faceindex < 42 ? st_faceindex : 0);
+    V_DrawPatch(142, JST_Y + 4, ST_JagPatch(name));
+}
+
 void ST_Drawer (boolean fullscreen, boolean refresh)
 {
   
@@ -1983,6 +2108,13 @@ void ST_Drawer (boolean fullscreen, boolean refresh)
 
     if (crispy->screenshot == 2)
         return;
+
+    // [Daniel DOOM] the Jaguar's own bar
+    if (jagmode == JAG_JAGUAR && st_classicstatusbar && ST_JagBarReady())
+    {
+        ST_JagDrawer();
+        return;
+    }
 
     // [crispy] translucent HUD
     if (st_crispyhud && (screenblocks % 3 == 2))

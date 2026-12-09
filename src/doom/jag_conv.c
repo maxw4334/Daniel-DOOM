@@ -43,7 +43,7 @@
 
 jagconsole_t jagmode = JAG_NONE;
 
-#define VERSION 3
+#define VERSION 4
 #define MAXMAPS 32
 
 typedef struct
@@ -671,6 +671,58 @@ static void AddTitle(void)
     free(pix);
 }
 
+// The status bar's art, under names of its own (J...) so the PC's bar,
+// still used by the fullscreen HUD, keeps its own.  Colour 0 is see-
+// through except in the bar itself.
+static void AddPic(const char *from, const char *to, boolean masked)
+{
+    int w, h;
+    byte *pix = Picture(from, &w, &h);
+
+    if (pix != NULL)
+    {
+        MakePatch(NewLump(to), pix, w, h, 0, 0, masked);
+        free(pix);
+    }
+}
+
+static void AddStatusBar(void)
+{
+    static const char *const keys[6] = {
+        "CKEY_B", "CKEY_Y", "CKEY_R", "SKEY_B", "SKEY_Y", "SKEY_R",
+    };
+    char from[9], to[9];
+    int i;
+
+    if (FindLump("STBAR", 0) < 0 || FindLump("FACE00", 0) < 0)
+    {
+        return;
+    }
+    AddPic("STBAR", "JSTBAR", false);
+    AddPic("MINUS", "JMINUS", true);
+    AddPic("PERCENT", "JPRCNT", true);
+    for (i = 0; i < 10; i++)
+    {
+        M_snprintf(from, sizeof(from), "NUM_%d", i);
+        M_snprintf(to, sizeof(to), "JNUM%d", i);
+        AddPic(from, to, true);
+    }
+    for (i = 0; i < 6; i++)
+    {
+        M_snprintf(to, sizeof(to), "JKEY%d", i);
+        AddPic(keys[i], to, true);
+        M_snprintf(from, sizeof(from), "MICRO_%d", i + 2);
+        M_snprintf(to, sizeof(to), "JMICRO%d", i + 2);
+        AddPic(from, to, true);
+    }
+    for (i = 0; i < 42; i++)
+    {
+        M_snprintf(from, sizeof(from), "FACE%02d", i);
+        M_snprintf(to, sizeof(to), "JFACE%02d", i);
+        AddPic(from, to, false);
+    }
+}
+
 // ---------------------------------------------------------------------
 // Music (the Jaguar's only)
 //
@@ -1168,6 +1220,7 @@ char *JAG_PrepareWad(const char *rompath, const char *doom2wad)
     AddSprites();
     AddTitle();
     AddNames(doom2wad);
+    AddStatusBar();
     if (jagmode == JAG_JAGUAR)
     {
         AddMusic();

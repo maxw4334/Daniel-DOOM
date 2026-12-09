@@ -29,6 +29,7 @@
 #include "w_wad.h"
 
 #include "r_local.h"
+#include "jag_conv.h" // [Daniel DOOM]
 
 // Needs access to LFB (guess what).
 #include "v_video.h"
@@ -48,7 +49,8 @@ static void R_SpanArgs (drawargs_t *a);
 //#define MAXHEIGHT			832
 
 // status bar height at bottom of screen
-#define SBARHEIGHT		(HIRES(32))
+// [Daniel DOOM] the Jaguar's bar is 40 rows
+#define SBARHEIGHT		(HIRES(jagmode == JAG_JAGUAR ? 40 : 32))
 
 //
 // All drawing to the view buffer is accomplished in this file.

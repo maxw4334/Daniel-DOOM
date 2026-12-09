@@ -40,6 +40,7 @@
 #include "p_local.h" // [crispy] MLOOKUNIT
 #include "r_mt.h"
 #include "r_local.h"
+#include "jag_conv.h" // [Daniel DOOM]
 #include "r_sky.h"
 #include "st_stuff.h" // [crispy] ST_refreshBackground()
 #include "a11y.h" // [crispy] A11Y
@@ -883,6 +884,11 @@ void R_ExecuteSetViewSize (void)
 	scaledviewwidth_nonwide = NONWIDEWIDTH;
 	scaledviewwidth = SCREENWIDTH;
 	viewheight = SCREENHEIGHT-(HIRES(ST_HEIGHT));
+	// [Daniel DOOM] the Jaguar's bar is eight rows taller
+	if (jagmode == JAG_JAGUAR)
+	{
+	    viewheight -= HIRES(8);
+	}
     }
     else
     {
