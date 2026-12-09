@@ -40,12 +40,14 @@
 #include "m_argv.h"
 #include "m_misc.h"
 #include "snes_conv.h"
+#include "i_sound.h"
+#include "snes_spc/snes_apu.h"
 #include "m_config.h"
 #include "z_zone.h"
 
 boolean snesmode = false;
 
-#define VERSION 6
+#define VERSION 7
 #define NUM_LEVELS 27       // E1M1..E3M9; five have no data on the SNES
 #define ROM_SIZE 0x200000
 #define VERTEX_BASE 0x3bb6  // vertex references are RAM addresses
@@ -1350,6 +1352,119 @@ static byte *ReadPlaypal(const char *wad)
     return pal;
 }
 
+// ---------------------------------------------------------------------
+// Sound: the cartridge's own effects, played on an emulated SPC700 with
+// the cartridge's sound driver and written out as WAV lumps; its songs as
+// lumps naming the song, which the SNES music module plays.
+
+#define SONG_TABLE 0x1f3782    // 27 words: (module << 8) | song, by level
+
+// Doom's sound -> the cartridge's effect (the near version of each).
+// Sounds the cartridge has nothing for keep DOOM.WAD's.
+static const struct { const char *lump; short effect; } snes_sounds[] = {
+    { "DSPISTOL", 25 }, { "DSSHOTGN", 49 },
+    { "DSSAWUP", 23 }, { "DSSAWIDL", 23 }, { "DSSAWFUL", 24 }, { "DSSAWHIT", 24 },
+    { "DSRLAUNC", 39 }, { "DSFIRSHT", 39 }, { "DSPLASMA", 39 }, { "DSBFG", 39 },
+    { "DSFIRXPL", 40 }, { "DSRXPLOD", 47 }, { "DSBAREXP", 28 },
+    { "DSPSTART", 45 }, { "DSPSTOP", 46 }, { "DSSTNMOV", 52 },
+    { "DSDOROPN", 14 }, { "DSBDOPN", 14 }, { "DSDORCLS", 15 }, { "DSBDCLS", 15 },
+    { "DSSWTCHN", 3 }, { "DSSWTCHX", 4 },
+    { "DSPLPAIN", 8 }, { "DSPLDETH", 41 }, { "DSNOWAY", 0 },
+    { "DSITEMUP", 5 }, { "DSWPNUP", 5 }, { "DSGETPOW", 5 },
+    { "DSTELEPT", 53 },
+    { "DSPOSIT1", 44 }, { "DSPOSIT2", 44 }, { "DSPOSIT3", 44 },
+    { "DSBGSIT1", 32 }, { "DSBGSIT2", 32 }, { "DSSGTSIT", 48 },
+    { "DSCACSIT", 34 }, { "DSBRSSIT", 31 }, { "DSCYBSIT", 35 }, { "DSSPISIT", 51 },
+    { "DSSKLATK", 50 }, { "DSPOPAIN", 43 }, { "DSDMPAIN", 38 },
+    { "DSPODTH1", 42 }, { "DSPODTH2", 42 }, { "DSPODTH3", 42 },
+    { "DSBGDTH1", 29 }, { "DSBGDTH2", 29 },
+    { "DSCACDTH", 33 }, { "DSSKLDTH", 11 }, { "DSBRSDTH", 30 },
+    { "DSCLAW", 36 }, { "DSDMACT", 37 }, { "DSPUNCH", 20 },
+};
+
+static void B_Long(buf_t *b, int v)
+{
+    byte x[4] = { v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff };
+
+    B_Add(b, x, 4);
+}
+
+// Stereo frames as a mono 16-bit RIFF WAV at 32 kHz.
+static void AddWav(const char *name, const int16_t *st, long frames)
+{
+    buf_t *b = NewLump(name);
+    long i;
+
+    B_Add(b, "RIFF", 4);
+    B_Long(b, 36 + frames * 2);
+    B_Add(b, "WAVEfmt ", 8);
+    B_Long(b, 16);
+    B_Short(b, 1);          // PCM
+    B_Short(b, 1);          // mono
+    B_Long(b, 32000);
+    B_Long(b, 64000);
+    B_Short(b, 2);
+    B_Short(b, 16);
+    B_Add(b, "data", 4);
+    B_Long(b, frames * 2);
+    for (i = 0; i < frames; i++)
+    {
+        B_Short(b, (st[2 * i] + st[2 * i + 1]) / 2);
+    }
+}
+
+static void AddSounds(void)
+{
+    snes_apu_t *a = SAPU_Open(rom, ROM_SIZE);
+    int i, n = 0;
+
+    if (a == NULL)
+    {
+        printf("SNES Doom: the cartridge's sound driver did not start; "
+               "DOOM.WAD's sounds play.\n");
+        return;
+    }
+    for (i = 0; i < arrlen(snes_sounds); i++)
+    {
+        long frames = 0;
+        int16_t *st = SAPU_RenderEffect(a, snes_sounds[i].effect, 0xfe, &frames);
+
+        if (st != NULL && frames > 0)
+        {
+            AddWav(snes_sounds[i].lump, st, frames);
+            n++;
+        }
+        free(st);
+    }
+    SAPU_Close(a);
+    printf("SNES Doom: %d sounds from the cartridge\n", n);
+}
+
+static void AddSongLump(const char *name, int song)
+{
+    buf_t *b = NewLump(name);
+
+    B_Add(b, "SNESSONG", 8);
+    B_Short(b, song);
+}
+
+static void AddSongs(void)
+{
+    static const char *const doomsongs[27] = {
+        "D_E1M1", "D_E1M2", "D_E1M3", "D_E1M4", "D_E1M5", "D_E1M6", "D_E1M7", "D_E1M8", "D_E1M9",
+        "D_E2M1", "D_E2M2", "D_E2M3", "D_E2M4", "D_E2M5", "D_E2M6", "D_E2M7", "D_E2M8", "D_E2M9",
+        "D_E3M1", "D_E3M2", "D_E3M3", "D_E3M4", "D_E3M5", "D_E3M6", "D_E3M7", "D_E3M8", "D_E3M9",
+    };
+    int i;
+
+    for (i = 0; i < 27; i++)
+    {
+        AddSongLump(doomsongs[i], U16(SONG_TABLE + 2 * i));
+    }
+    AddSongLump("D_INTRO", 0x0301);
+    AddSongLump("D_INTER", 0x0200);
+}
+
 boolean SNES_HasMap(int episode, int map)
 {
     return !((episode == 1 && map == 6) || (episode == 2 && (map == 2 || map == 5 || map == 7))
@@ -1405,6 +1520,14 @@ char *SNES_PrepareWad(const char *rompath, const char *doomwad)
         I_Error("SNES Doom: %s is not a 2 MB SNES Doom ROM.", rompath);
     }
     rom = data + skip;
+
+    // the music module plays from the cartridge (kept for the whole run)
+    {
+        byte *keep = malloc(ROM_SIZE);
+
+        memcpy(keep, rom, ROM_SIZE);
+        I_SNES_SetRom(keep, ROM_SIZE);
+    }
 
     // the same ROM and this version made it already?
     M_snprintf(stamp, sizeof(stamp), "SNESCONV %d %08x", VERSION, size);
@@ -1482,6 +1605,8 @@ char *SNES_PrepareWad(const char *rompath, const char *doomwad)
         }
     }
     NewLump("FF_END");
+    AddSounds();
+    AddSongs();
     WriteWad(out);
     free(pal);
     Z_Free(pcwad);
