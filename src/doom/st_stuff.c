@@ -1963,6 +1963,226 @@ void ST_diffDraw(void)
     ST_drawWidgets(false);
 }
 
+// [Daniel DOOM] The PlayStation's status bar, put together as the
+// PlayStation does from its STATUS sheet (PSTATUS) on a 256x40 strip,
+// then scaled into the PC bar's place (both are a sixth of the screen).
+
+#define PST_W 256
+#define PST_H 40
+
+static byte pst_strip[PST_W * PST_H];
+
+typedef struct
+{
+    const char *name;
+    short u, v, w, h, x, y;
+} pstsprite_t;
+
+// faces: where each sits on the sheet and on the bar
+static const pstsprite_t pst_faces[] = {
+    {"STFST01",0,41,19,29,118,202},  {"STFST02",20,41,19,29,118,202},
+    {"STFST00",234,137,19,29,118,202}, {"STFTL00",40,41,21,31,118,202},
+    {"STFTR00",62,41,21,31,118,202}, {"STFOUCH0",84,41,19,31,118,202},
+    {"STFEVL0",104,41,19,31,118,202}, {"STFKILL0",124,41,19,31,118,202},
+    {"STFST11",144,41,19,31,118,202}, {"STFST10",164,41,19,31,118,202},
+    {"STFST12",184,41,19,31,118,202}, {"STFTL10",204,41,20,31,118,202},
+    {"STFTR10",226,41,21,31,118,202}, {"STFOUCH1",0,73,19,31,118,202},
+    {"STFEVL1",20,73,19,31,118,202}, {"STFKILL1",40,73,19,31,118,202},
+    {"STFST21",60,73,19,31,118,202}, {"STFST20",80,73,19,31,118,202},
+    {"STFST22",100,73,19,31,118,202}, {"STFTL20",120,73,22,31,118,202},
+    {"STFTR20",142,73,22,31,118,202}, {"STFOUCH2",166,73,19,31,118,202},
+    {"STFEVL2",186,73,19,31,118,202}, {"STFKILL2",206,73,19,31,118,202},
+    {"STFST31",226,73,19,31,118,202}, {"STFST30",0,105,19,31,118,202},
+    {"STFST32",20,105,19,31,118,202}, {"STFTL30",40,105,23,31,118,202},
+    {"STFTR30",64,105,23,31,118,202}, {"STFOUCH3",88,105,19,31,118,202},
+    {"STFEVL3",108,105,19,31,118,202}, {"STFKILL3",128,105,19,31,118,202},
+    {"STFST41",148,105,19,31,118,202}, {"STFST40",168,105,19,31,118,202},
+    {"STFST42",188,105,19,31,118,202}, {"STFTL40",208,105,24,31,118,202},
+    {"STFTR40",232,105,23,31,118,202}, {"STFOUCH4",0,137,18,31,118,202},
+    {"STFEVL4",20,137,19,31,118,202}, {"STFKILL4",40,137,19,31,118,202},
+    {"STFGOD0",60,137,19,31,118,202}, {"STFDEAD0",80,137,19,31,118,202},
+};
+
+static boolean ST_PsxBarReady(void)
+{
+    static int checked = -1;
+
+    if (checked < 0)
+    {
+        const int lump = W_CheckNumForName("PSTATUS");
+
+        checked = lump >= 0 && W_LumpLength(lump) >= 256 * 256;
+    }
+    return checked;
+}
+
+// Copies a W x H piece of the sheet at U,V to X,Y on the strip (whose
+// top is the PlayStation's line 200); colour 0 is see-through unless
+// OPAQUE.
+static void ST_PsxBlit(const byte *sheet, int u, int v, int w, int h,
+                       int x, int y, boolean opaque)
+{
+    int i, j;
+
+    y -= 200;
+    for (j = 0; j < h; j++)
+    {
+        if (y + j < 0 || y + j >= PST_H || v + j >= 256)
+        {
+            continue;
+        }
+        for (i = 0; i < w; i++)
+        {
+            const byte c = sheet[(v + j) * 256 + u + i];
+
+            if (x + i >= 0 && x + i < PST_W && u + i < 256 && (c || opaque))
+            {
+                pst_strip[(y + j) * PST_W + x + i] = c;
+            }
+        }
+    }
+}
+
+// The big numbers: digits in 12-pixel cells from the sheet's left edge
+// at line 195, the last one drawn at X, the others 11 apart to its left.
+static void ST_PsxNumber(const byte *sheet, int x, int y, int num)
+{
+    boolean neg = num < 0;
+
+    if (neg)
+    {
+        num = -num;
+    }
+    do
+    {
+        ST_PsxBlit(sheet, 12 * (num % 10), 195, 11, 16, x, y, false);
+        x -= 11;
+        num /= 10;
+    } while (num > 0);
+    if (neg)
+    {
+        ST_PsxBlit(sheet, 232, 199, 9, 8, x + 2, y + 4, false);
+    }
+}
+
+static const char *ST_PcFaceName(int index, char *name)
+{
+    static const char *const kinds[8] = {
+        "STFST%d0", "STFST%d1", "STFST%d2", "STFTR%d0", "STFTL%d0",
+        "STFOUCH%d", "STFEVL%d", "STFKILL%d",
+    };
+
+    if (index == ST_GODFACE)
+    {
+        return "STFGOD0";
+    }
+    if (index == ST_DEADFACE)
+    {
+        return "STFDEAD0";
+    }
+    M_snprintf(name, 9, kinds[index % 8], index / 8);
+    return name;
+}
+
+static void ST_PsxDrawer(void)
+{
+    // the slot of each weapon (1 to 8 on the bar: fist or chainsaw,
+    // pistol, shotgun, super shotgun, chaingun, launcher, plasma, BFG)
+    static const int slotx[8] = { 199, 212, 225, 238, 199, 212, 225, 238 };
+    static const int sloty[8] = { 204, 204, 204, 204, 216, 216, 216, 216 };
+    static const int weaponslot[NUMWEAPONS] = {
+        0, 1, 2, 4, 5, 6, 7, 0, 3,      // ... chainsaw, super shotgun
+    };
+    // PC card order (blue, yellow, red) to the sheet's (red, blue, yellow)
+    static const int cardslot[3] = { 1, 2, 0 };
+    const byte *sheet = W_CacheLumpName("PSTATUS", PU_CACHE);
+    const ammotype_t ammo = weaponinfo[plyr->readyweapon].ammo;
+    char name[9];
+    const char *face;
+    int i, x, y, x0, w, h;
+
+    memset(pst_strip, 0, sizeof(pst_strip));
+    ST_PsxBlit(sheet, 0, 0, 256, 40, 0, 200, true);
+
+    if (ammo != am_noammo)
+    {
+        ST_PsxNumber(sheet, 28, 204, plyr->ammo[ammo]);
+    }
+    ST_PsxNumber(sheet, 71, 204, MAX(plyr->health, 0));
+    ST_PsxNumber(sheet, 168, 204, plyr->armorpoints);
+
+    for (i = 0; i < NUMCARDS; i++)
+    {
+        if (plyr->cards[i])
+        {
+            const int s = cardslot[i % 3] + (i >= 3 ? 3 : 0);
+
+            ST_PsxBlit(sheet, 114 + 11 * s, 184, 11, 8,
+                       100, 204 + 8 * cardslot[i % 3], false);
+        }
+    }
+
+    if (deathmatch)
+    {
+        ST_PsxBlit(sheet, 208, 243, 33, 8, 209, 221, false);
+        ST_PsxNumber(sheet, 225, 204, st_fragscount);
+    }
+    else
+    {
+        ST_PsxBlit(sheet, 180, 184, 51, 23, 200, 205, false);
+        for (i = 0; i < NUMWEAPONS; i++)
+        {
+            const int s = weaponslot[i];
+
+            if (s >= 2 && plyr->weaponowned[i])
+            {
+                ST_PsxBlit(sheet, 232 + 4 * (s - 2), 184, 4, 6,
+                           slotx[s] + 5, sloty[s] + 3, false);
+            }
+        }
+        i = weaponslot[plyr->readyweapon];
+        ST_PsxBlit(sheet, 164, 192, 12, 12, slotx[i], sloty[i], false);
+    }
+
+    face = ST_PcFaceName(st_faceindex, name);
+    for (i = 0; i < (int) arrlen(pst_faces); i++)
+    {
+        if (!strcmp(pst_faces[i].name, face))
+        {
+            const pstsprite_t *f = &pst_faces[i];
+
+            ST_PsxBlit(sheet, f->u, f->v, f->w, f->h, f->x, f->y, false);
+            break;
+        }
+    }
+
+    // into the PC bar's place: the 4:3 middle of the bottom rows
+    h = HIRES(ST_HEIGHT);
+    w = NONWIDEWIDTH;
+    x0 = (SCREENWIDTH - w) / 2;
+    y = SCREENHEIGHT - h;
+    if (WIDESCREENDELTA > 0)
+    {
+        V_FillFlat(y, SCREENHEIGHT, 0, SCREENWIDTH,
+                   (byte *) R_BorderFlat(DEH_String("GRNROCK")),
+                   I_VideoBuffer + y * SCREENWIDTH);
+    }
+    for (i = 0; i < h; i++)
+    {
+        const byte *src = pst_strip + (i * PST_H / h) * PST_W;
+        pixel_t *dst = I_VideoBuffer + (y + i) * SCREENWIDTH + x0;
+
+        for (x = 0; x < w; x++)
+        {
+#ifndef CRISPY_TRUECOLOR
+            dst[x] = src[x * PST_W / w];
+#else
+            dst[x] = pal_color[src[x * PST_W / w]];
+#endif
+        }
+    }
+}
+
 // [Daniel DOOM] The Jaguar's status bar: 40 rows (eight more than the
 // PC's, laid over the bottom of the view as on the Jaguar), its own
 // numbers, a face box in the middle, keys beside it, a grid of the
@@ -2108,6 +2328,13 @@ void ST_Drawer (boolean fullscreen, boolean refresh)
 
     if (crispy->screenshot == 2)
         return;
+
+    // [Daniel DOOM] the PlayStation's own bar
+    if (psxmode && st_classicstatusbar && ST_PsxBarReady())
+    {
+        ST_PsxDrawer();
+        return;
+    }
 
     // [Daniel DOOM] the Jaguar's own bar
     if (JAG_OWNBAR && st_classicstatusbar && ST_JagBarReady())

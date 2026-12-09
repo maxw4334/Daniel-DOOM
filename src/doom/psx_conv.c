@@ -31,7 +31,7 @@
 #include "psx_conv.h"
 
 // Bump when the converted output changes so old caches are rebuilt.
-#define CONV_VERSION "DDPSX 7"
+#define CONV_VERSION "DDPSX 8"
 
 boolean psxmode = false;
 psxmapinfo_t psxmaps[PSX_NUMMAPS + 1];
@@ -1766,6 +1766,20 @@ char *PSX_PrepareIWAD(const char *src, const char *doom2)
             }
             B_Put(&b, pix, w * h);
             OutBuf("FIRESKY", &b);
+        }
+    }
+
+    // PSTATUS: the status bar sheet (256x256, main palette, 0 see-through)
+    // that the PlayStation draws its bar, faces and numbers from
+    {
+        const int idx = PWadIndex(&psx, "STATUS");
+        int w, h, ox, oy;
+        const byte *pix;
+
+        if (idx >= 0 && PsxImage(&psx.lumps[idx], &w, &h, &ox, &oy, &pix)
+         && w == 256 && h == 256)
+        {
+            OutLump("PSTATUS", (byte *) pix, 256 * 256, false);
         }
     }
 
