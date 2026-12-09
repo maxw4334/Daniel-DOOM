@@ -43,7 +43,7 @@
 
 jagconsole_t jagmode = JAG_NONE;
 
-#define VERSION 4
+#define VERSION 7
 #define MAXMAPS 32
 
 typedef struct
@@ -723,6 +723,214 @@ static void AddStatusBar(void)
     }
 }
 
+// The menus: the Jaguar's logo, skull, skill names, slider and "Paused",
+// and the PC menu's other entries written in its menu font.  Capitals
+// are 16 rows, small letters 12 (their tops level with a capital's
+// fifth row); from b on, a small letter's lump is one past its code,
+// and the two after z are the full stop and the exclamation mark.
+
+static const char *GlyphName(int c, char *name)
+{
+    if (c >= 'A' && c <= 'Z')
+    {
+        M_snprintf(name, 9, "CHAR_%03d", c);
+    }
+    else if (c == 'a')
+    {
+        M_snprintf(name, 9, "CHAR_097");
+    }
+    else if (c > 'a' && c <= 'z')
+    {
+        M_snprintf(name, 9, "CHAR_%03d", c + 1);
+    }
+    else if (c == '.')
+    {
+        M_snprintf(name, 9, "CHAR_124");
+    }
+    else if (c == '!')
+    {
+        M_snprintf(name, 9, "CHAR_125");
+    }
+    else
+    {
+        return NULL;
+    }
+    return name;
+}
+
+// MAXW > 0 narrows wider text to fit (the PC menu puts values beside some
+// entries at fixed places).
+static void AddMenuText(const char *lump, const char *text, int maxw)
+{
+    const int h = 18;
+    int width = 0, pass, x;
+    byte *pix = NULL;
+    const char *t;
+
+    // measure, then draw
+    for (pass = 0; pass < 2; pass++)
+    {
+        x = 0;
+        for (t = text; *t; t++)
+        {
+            char name[9];
+            int w, gh, y;
+            byte *g;
+
+            if (*t == ' ' || GlyphName(*t, name) == NULL
+             || (g = Picture(name, &w, &gh)) == NULL)
+            {
+                x += 8;
+                continue;
+            }
+            if (pass)
+            {
+                const int top = *t >= 'A' && *t <= 'Z' ? 0 : 4;
+
+                for (y = 0; y < gh && top + y < h; y++)
+                {
+                    int k;
+
+                    for (k = 0; k < w; k++)
+                    {
+                        if (g[y * w + k])
+                        {
+                            pix[(top + y) * width + x + k] = g[y * w + k];
+                        }
+                    }
+                }
+            }
+            free(g);
+            x += w + 1;
+        }
+        if (!pass)
+        {
+            width = MAX(x, 1);
+            pix = calloc(width * h, 1);
+        }
+    }
+    if (maxw > 0 && width > maxw)
+    {
+        byte *narrow = malloc(maxw * h);
+        int y;
+
+        for (y = 0; y < h; y++)
+        {
+            for (x = 0; x < maxw; x++)
+            {
+                narrow[y * maxw + x] = pix[y * width + x * width / maxw];
+            }
+        }
+        free(pix);
+        pix = narrow;
+        width = maxw;
+    }
+    MakePatch(NewLump(lump), pix, width, h, 0, 0, true);
+    free(pix);
+}
+
+static void AddMenus(void)
+{
+    static const char *const text[][2] = {
+        { "M_NGAME", "New Game" },      { "M_NEWG", "New Game" },
+        { "M_OPTION", "Options" },      { "M_OPTTTL", "Options" },
+        { "M_LOADG", "Load Game" },     { "M_LGTTL", "Load Game" },
+        { "M_SAVEG", "Save Game" },     { "M_SGTTL", "Save Game" },
+        { "M_QUITG", "Quit Game" },     { "M_ENDGAM", "End Game" },
+        { "M_RDTHIS", "Read This!" },   { "M_MESSG", "Messages" },
+        { "M_DETAIL", "Detail" },       { "M_SCRNSZ", "Screen Size" },
+        { "M_MSENS", "Mouse Speed" },   { "M_SVOL", "Sound Volume" },
+        { "M_SFXVOL", "Effects" },      { "M_MUSVOL", "Music" },
+        { "M_MSGON", "On" },            { "M_MSGOFF", "Off" },
+        { "M_GDHIGH", "High" },         { "M_GDLOW", "Low" },
+        { "M_CRISPY", "Crispness" },
+    };
+    static const char *const skills[5] = {
+        "M_JKILL", "M_ROUGH", "M_HURT", "M_ULTRA", "M_NMARE",
+    };
+    char from[9];
+    int i, w, h;
+    byte *pix;
+
+    if (FindLump("CHAR_065", 0) < 0 || FindLump("M_DOOM", 0) < 0)
+    {
+        return;
+    }
+    for (i = 0; i < (int) arrlen(text); i++)
+    {
+        // "Messages" ends before its value at x + 120
+        AddMenuText(text[i][0], text[i][1],
+                    !strcmp(text[i][0], "M_MESSG") ? 112 : 0);
+    }
+    for (i = 0; i < 5; i++)
+    {
+        M_snprintf(from, sizeof(from), "SKILL%d", i);
+        AddPic(from, skills[i], true);
+    }
+    AddPic("M_DIFF", "M_SKILL", true);
+    AddPic("PAUSED", "M_PAUSE", true);
+    AddPic("M_SKULL1", "M_SKULL1", true);
+    AddPic("M_SKULL2", "M_SKULL2", true);
+
+    // the logo, centred where the PC menu puts its own (x 94)
+    if ((pix = Picture("M_DOOM", &w, &h)) != NULL)
+    {
+        MakePatch(NewLump("M_DOOM"), pix, w, h, 94 - (320 - w) / 2, 0, true);
+        free(pix);
+    }
+
+    // the slider: the track's ends and a middle cell, and the knob
+    if ((pix = Picture("O_STRACK", &w, &h)) != NULL && w >= 24)
+    {
+        static const char *const parts[3] = { "M_THERML", "M_THERMM", "M_THERMR" };
+        const int from_x[3] = { 0, w / 2 - 4, w - 8 };
+        byte cell[8 * 16];
+        int k, y;
+
+        for (k = 0; k < 3; k++)
+        {
+            for (y = 0; y < 16; y++)
+            {
+                memcpy(cell + y * 8, pix + MIN(y, h - 1) * w + from_x[k], 8);
+            }
+            MakePatch(NewLump(parts[k]), cell, 8, MIN(h, 16), 0, 0, true);
+        }
+        free(pix);
+    }
+    AddPic("O_SLIDER", "M_THERMO", true);
+
+    // the credits page in DOOM2's demo loop
+    AddPic("CREDITS", "CREDIT", false);
+
+    // the intermission: its own labels and big numbers (each digit
+    // right-aligned in a cell as wide as a 0, as DOOM's counters expect)
+    AddPic("I_KILLS", "WIOSTK", true);
+    AddPic("I_ITEMS", "WIOSTI", true);
+    AddPic("I_SECRET", "WIOSTS", true);
+    AddPic("I_SECRET", "WISCRT2", true);
+    AddPic("I_FINISH", "WIF", true);
+    AddPic("I_FRAGS", "WIFRGS", true);
+    AddPic("PERCENT", "WIPCNT", true);
+    AddPic("MINUS", "WIMINUS", true);
+    AddMenuText("WIENTER", "Entering", 0);
+    AddMenuText("WITIME", "Time", 0);
+    AddMenuText("WIPAR", "Par", 0);
+    AddMenuText("WIMSTT", "Total", 0);
+    AddMenuText("WISUCKS", "Sucks", 0);
+    for (i = 0; i < 10; i++)
+    {
+        char to[9];
+
+        M_snprintf(from, sizeof(from), "NUM_%d", i);
+        M_snprintf(to, sizeof(to), "WINUM%d", i);
+        if ((pix = Picture(from, &w, &h)) != NULL)
+        {
+            MakePatch(NewLump(to), pix, w, h, w - 14, 0, true);
+            free(pix);
+        }
+    }
+}
+
 // ---------------------------------------------------------------------
 // Music (the Jaguar's only)
 //
@@ -1099,7 +1307,19 @@ static void AddNames(const char *doom2wad)
     size = M_ReadFile(doom2wad, &d2);
     for (i = 1; i <= MAXMAPS; i++)
     {
-        if (havemap[i])
+        if (!havemap[i])
+        {
+            continue;
+        }
+        if (FindLump("CHAR_065", 0) >= 0)
+        {
+            // the Jaguar's own menu font
+            char name[9];
+
+            M_snprintf(name, 9, "CWILV%02d", i - 1);
+            AddMenuText(name, mapnames[i - 1], 0);
+        }
+        else
         {
             AddNameGraphic(d2, size, i, mapnames[i - 1]);
         }
@@ -1221,6 +1441,7 @@ char *JAG_PrepareWad(const char *rompath, const char *doom2wad)
     AddTitle();
     AddNames(doom2wad);
     AddStatusBar();
+    AddMenus();
     if (jagmode == JAG_JAGUAR)
     {
         AddMusic();
