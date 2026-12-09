@@ -2726,6 +2726,14 @@ void D_DoomMain (void)
     // Generate the WAD hash table.  Speed things up a bit.
     W_GenerateHashTable();
 
+    // [Daniel DOOM] the Jaguar's instruments for its songs
+    if (jagmode == JAG_JAGUAR && W_CheckNumForName("JAGINSTR") >= 0)
+    {
+        const int lump = W_GetNumForName("JAGINSTR");
+
+        I_JAG_SetBank(W_CacheLumpNum(lump, PU_STATIC), W_LumpLength(lump));
+    }
+
     // [crispy] allow overriding of special-casing
 
     //!

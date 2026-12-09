@@ -43,7 +43,7 @@
 
 jagconsole_t jagmode = JAG_NONE;
 
-#define VERSION 2
+#define VERSION 3
 #define MAXMAPS 32
 
 typedef struct
@@ -672,6 +672,112 @@ static void AddTitle(void)
 }
 
 // ---------------------------------------------------------------------
+// Music (the Jaguar's only)
+//
+// The cartridge has ten songs named after the PC levels they came from,
+// played on its title and intermission screens, and a set of sampled
+// instruments.  Each song goes in as a "JAGSONG" lump under DOOM2's
+// music names, so the levels get music too; levels whose PC song is not
+// on the cartridge borrow one that is.
+
+static const char *const doom2music[MAXMAPS] = {
+    "RUNNIN", "STALKS", "COUNTD", "BETWEE", "DOOM", "THE_DA", "SHAWN",
+    "DDTBLU", "IN_CIT", "DEAD", "STLKS2", "THEDA2", "DOOM2", "DDTBL2",
+    "RUNNI2", "DEAD2", "STLKS3", "ROMERO", "SHAWN2", "MESSAG", "COUNT2",
+    "DDTBL3", "AMPIE", "THEDA3", "ADRIAN", "MESSG2", "ROMER2", "TENSE",
+    "SHAWN3", "OPENIN", "EVIL", "ULTIMA",
+};
+
+// the song for each level, by the PC level it is named after
+static const char *const jagmusic[MAXMAPS] = {
+    "E1M1", "E1M2", "E3M2", "E1M4", "E2M1", "E1M6", "E2M2", "E2M8",
+    "E2M1", "E2M2", "E2M3", "E1M4", "E1M2", "E2M6", "E3M2", "E2M8",
+    "E2M6", "E3M2", "E1M6", "E2M3", "E1M4", "E2M1", "E2M8", "E1M2",
+    "E1M1", "E1M2", "E1M4", "E1M6", "E2M1", "E2M2", "E2M3", "E3M2",
+};
+
+static void AddSong(const char *lump, const char *song)
+{
+    char name[9];
+    byte *d;
+    int i, size;
+    buf_t *b;
+
+    M_snprintf(name, sizeof(name), "M_%s", song);
+    i = FindLump(name, 0);
+    if (i < 0)
+    {
+        return;
+    }
+    d = LumpData(i, &size);
+    if (size > 0x30)
+    {
+        b = NewLump(lump);
+        B_Add(b, "JAGSONG", 8);
+        B_Add(b, d, size);
+    }
+    free(d);
+}
+
+static void AddMusic(void)
+{
+    const int start = FindLump("INSTSTRT", 0), end = FindLump("INSTEND", 0);
+    char name[9];
+    buf_t *b;
+    int i, count = 0, countpos;
+
+    if (start < 0 || end < start || FindLump("M_INTRO", 0) < 0)
+    {
+        return;
+    }
+    b = NewLump("JAGINSTR");
+    B_Add(b, "JAGINSTR", 8);
+    countpos = b->size;
+    B_Add(b, "\0\0", 2);
+    for (i = start + 1; i < end; i++)
+    {
+        // I001..I127 are instruments by General MIDI number, P035.. drums
+        // by key; a song names a drum with the high bit set
+        const char *n = dir[i].name;
+        int id, size;
+        byte *d;
+
+        if ((n[0] != 'I' && n[0] != 'P') || !isdigit(n[1]))
+        {
+            continue;
+        }
+        id = atoi(n + 1) & 0x7f;
+        if (n[0] == 'P')
+        {
+            id |= 0x80;
+        }
+        d = LumpData(i, &size);
+        if (size > 28)
+        {
+            B_Byte(b, id);
+            B_Byte(b, size & 0xff);
+            B_Byte(b, (size >> 8) & 0xff);
+            B_Byte(b, (size >> 16) & 0xff);
+            B_Byte(b, (size >> 24) & 0xff);
+            B_Add(b, d, size);
+            count++;
+        }
+        free(d);
+    }
+    b->data[countpos] = count & 0xff;
+    b->data[countpos + 1] = count >> 8;
+
+    for (i = 0; i < MAXMAPS; i++)
+    {
+        M_snprintf(name, sizeof(name), "D_%s", doom2music[i]);
+        AddSong(name, jagmusic[i]);
+    }
+    AddSong("D_DM2TTL", "INTRO");
+    AddSong("D_DM2INT", "E2M2");
+    AddSong("D_READ_M", "E2M6");
+}
+
+// ---------------------------------------------------------------------
 // Levels
 
 static const char *const mapnames[MAXMAPS] = {
@@ -1062,6 +1168,10 @@ char *JAG_PrepareWad(const char *rompath, const char *doom2wad)
     AddSprites();
     AddTitle();
     AddNames(doom2wad);
+    if (jagmode == JAG_JAGUAR)
+    {
+        AddMusic();
+    }
     WriteWad(out);
     free(dir);
     dir = NULL;

@@ -587,6 +587,7 @@ void I_SetMusicVolume(int volume)
 #ifndef DISABLE_SDL2MIXER
     snd_musicvolume_snes = volume;
     music_snes_module.SetMusicVolume(volume);
+    music_jag_module.SetMusicVolume(volume);
 #endif
     if (music_module != NULL)
     {
@@ -642,6 +643,14 @@ void *I_RegisterSong(void *data, int len)
         active_music_module = &music_snes_module;
         music_snes_module.SetMusicVolume(snd_musicvolume_snes);
         return music_snes_module.RegisterSong(data, len);
+    }
+    // [Daniel DOOM] A Jaguar Doom song, played with the cartridge's
+    // instruments.
+    if (I_JAG_IsSong(data, len))
+    {
+        active_music_module = &music_jag_module;
+        music_jag_module.SetMusicVolume(snd_musicvolume_snes);
+        return music_jag_module.RegisterSong(data, len);
     }
 #endif
 

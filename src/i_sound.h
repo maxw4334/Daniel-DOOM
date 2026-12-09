@@ -294,6 +294,12 @@ extern const music_module_t music_snes_module;
 void I_SNES_SetRom(const byte *rom, size_t size);
 boolean I_SNES_IsSong(const byte *data, int len);
 
+// [Daniel DOOM] Jaguar Doom music: the instrument bank (kept by the
+// caller) and whether a lump is one of its songs.
+extern const music_module_t music_jag_module;
+void I_JAG_SetBank(const byte *data, int len);
+boolean I_JAG_IsSong(const byte *data, int len);
+
 // For OPL module:
 
 extern int opl_io_port;

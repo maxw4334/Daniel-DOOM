@@ -93,6 +93,7 @@ set(GAME_SOURCE_FILES
     i_pcsound.c
     i_sdlmusic.c
     i_snesmusic.c
+    i_jagmusic.c
     i_sdlsound.c
     i_winaudio.c       i_winaudio.h
     i_glvideo.c        i_glvideo.h
