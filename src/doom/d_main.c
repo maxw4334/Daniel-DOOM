@@ -849,7 +849,10 @@ void D_DoAdvanceDemo (void)
       demosequence = (demosequence+1)%6;
 
     // Daniel DOOM: DOOMPRES.WAD has no demos; cycle through the pages only.
-    if (gamebeta && (demosequence & 1))
+    // Nor do the Jaguar, 32X and GBA conversions: their carts' demos are
+    // joypad input for their own game code, and DOOM2's would run on
+    // the wrong levels.
+    if ((gamebeta || jagmode != JAG_NONE) && (demosequence & 1))
     {
         demosequence = (demosequence+1)%6;
     }

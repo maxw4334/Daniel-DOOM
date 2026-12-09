@@ -43,7 +43,7 @@
 
 jagconsole_t jagmode = JAG_NONE;
 
-#define VERSION 7
+#define VERSION 8
 #define MAXMAPS 32
 
 typedef struct
@@ -390,8 +390,29 @@ static void MakePatch(buf_t *b, const byte *pix, int w, int h, int left,
 // A Jaguar sprite: header lump I (width, height, offsets, then a column
 // table of posts: top, length, offset into the next lump's pixels) as a
 // Doom patch.  Posts keep their own runs, so colour 0 stays opaque.
+// The weapon in the player's hands: kept at half width on the carts,
+// whose screens show it with pixels twice as wide.
+static boolean IsWeaponSprite(const char *name)
+{
+    static const char *const weapons[] = {
+        "PUNG", "PISG", "PISF", "SHTG", "SHTF", "SHT2", "CHGG",
+        "CHGF", "MISG", "MISF", "SAWG", "PLSG", "PLSF", "BFGG", "BFGF",
+    };
+    int i;
+
+    for (i = 0; i < (int) arrlen(weapons); i++)
+    {
+        if (!strncmp(name, weapons[i], 4))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 static boolean AddSprite(int i, const char *name)
 {
+    const int sx = IsWeaponSprite(name) ? 2 : 1;
     int hs, ds, w, h, x;
     byte *head, *pix;
     buf_t cols = { 0 }, *b;
@@ -435,14 +456,15 @@ static boolean AddSprite(int i, const char *name)
         }
         B_Byte(&cols, 0xff);
     }
+    // (a doubled column is the same post data listed twice)
     b = NewLump(name);
-    B_Short(b, w);
+    B_Short(b, w * sx);
     B_Short(b, h);
-    B_Short(b, BE16(head + 4));
+    B_Short(b, BE16(head + 4) * sx);
     B_Short(b, BE16(head + 6));
-    for (x = 0; x < w; x++)
+    for (x = 0; x < w * sx; x++)
     {
-        B_Long(b, ofs[x]);
+        B_Long(b, ofs[x / sx] + 4 * w * (sx - 1));
     }
     B_Add(b, cols.data, cols.size);
     free(cols.data);
