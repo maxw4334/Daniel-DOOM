@@ -885,7 +885,7 @@ void R_ExecuteSetViewSize (void)
 	scaledviewwidth = SCREENWIDTH;
 	viewheight = SCREENHEIGHT-(HIRES(ST_HEIGHT));
 	// [Daniel DOOM] the Jaguar's bar is eight rows taller
-	if (jagmode == JAG_JAGUAR)
+	if (JAG_OWNBAR)
 	{
 	    viewheight -= HIRES(8);
 	}

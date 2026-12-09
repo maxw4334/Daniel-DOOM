@@ -27,6 +27,9 @@ typedef enum
 // Which console's Doom is being played (JAG_NONE: none of them).
 extern jagconsole_t jagmode;
 
+// The Jaguar and GBA carts hold the Jaguar's status bar (40 rows).
+#define JAG_OWNBAR (jagmode == JAG_JAGUAR || jagmode == JAG_GBA)
+
 // Which console's Doom ROM PATH is, if any.
 jagconsole_t JAG_RomType(const char *path);
 

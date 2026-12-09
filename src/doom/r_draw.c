@@ -50,7 +50,7 @@ static void R_SpanArgs (drawargs_t *a);
 
 // status bar height at bottom of screen
 // [Daniel DOOM] the Jaguar's bar is 40 rows
-#define SBARHEIGHT		(HIRES(jagmode == JAG_JAGUAR ? 40 : 32))
+#define SBARHEIGHT		(HIRES(JAG_OWNBAR ? 40 : 32))
 
 //
 // All drawing to the view buffer is accomplished in this file.

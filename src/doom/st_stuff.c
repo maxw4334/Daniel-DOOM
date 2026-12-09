@@ -2110,7 +2110,7 @@ void ST_Drawer (boolean fullscreen, boolean refresh)
         return;
 
     // [Daniel DOOM] the Jaguar's own bar
-    if (jagmode == JAG_JAGUAR && st_classicstatusbar && ST_JagBarReady())
+    if (JAG_OWNBAR && st_classicstatusbar && ST_JagBarReady())
     {
         ST_JagDrawer();
         return;
