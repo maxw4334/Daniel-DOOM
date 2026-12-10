@@ -852,7 +852,13 @@ void D_DoAdvanceDemo (void)
     // Nor do the Jaguar, 32X and GBA conversions: their carts' demos are
     // joypad input for their own game code, and DOOM2's would run on
     // the wrong levels.
-    if ((gamebeta || jagmode != JAG_NONE) && (demosequence & 1))
+    // [Daniel DOOM] Skip any demo the loaded WADs lack (the PlayStation
+    // conversion carries none) instead of stopping with an error.
+    if ((gamebeta || jagmode != JAG_NONE
+         || ((demosequence & 1) && demosequence < 6
+             && W_CheckNumForName(demosequence == 1 ? "demo1"
+                                : demosequence == 3 ? "demo2" : "demo3") < 0))
+        && (demosequence & 1))
     {
         demosequence = (demosequence+1)%6;
     }

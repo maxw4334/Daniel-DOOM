@@ -31,7 +31,7 @@
 #include "psx_conv.h"
 
 // Bump when the converted output changes so old caches are rebuilt.
-#define CONV_VERSION "DDPSX 8"
+#define CONV_VERSION "DDPSX 10"
 
 boolean psxmode = false;
 psxmapinfo_t psxmaps[PSX_NUMMAPS + 1];
@@ -1374,6 +1374,276 @@ static void BlitPatch(byte *dst, int dw, int dh, const byte *p, int size,
     }
 }
 
+// ---------------------------------------------------------------------
+// The PlayStation's menus and screens
+//
+// Its big font, skull, slider and numbers live on the STATUS sheet (main
+// palette); TITLE and the DOOM logo use the title palette (17) and are
+// matched to the main one here.  The PlayStation's 256-pixel-wide screen
+// has pixels 1.25 times as wide as the PC's, so text is widened by that
+// much (its height kept, for the PC menu's 16-pixel rows) and whole
+// pictures are scaled to 320x200.
+
+static const struct { char c; short u, v, w, h; } psx_bigfont[] = {
+    {'0',0,195,11,16}, {'1',12,195,11,16}, {'2',24,195,11,16},
+    {'3',36,195,11,16}, {'4',48,195,11,16}, {'5',60,195,11,16},
+    {'6',72,195,11,16}, {'7',84,195,11,16}, {'8',96,195,11,16},
+    {'9',108,195,11,16}, {'-',232,195,11,16}, {'%',120,195,11,15},
+    {'!',0,211,7,16}, {'.',8,211,7,16},
+    {'A',16,211,15,16}, {'B',32,211,13,16}, {'C',46,211,12,16},
+    {'D',60,211,13,16}, {'E',74,211,13,16}, {'F',88,211,13,16},
+    {'G',102,211,13,16}, {'H',116,211,13,16}, {'I',130,211,6,16},
+    {'J',136,211,12,16}, {'K',148,211,14,16}, {'L',162,211,13,16},
+    {'M',176,211,15,16}, {'N',192,211,15,16}, {'O',208,211,13,16},
+    {'P',222,211,13,16}, {'Q',236,211,13,16}, {'R',0,227,13,16},
+    {'S',14,227,13,16}, {'T',28,227,14,16}, {'U',42,227,13,16},
+    {'V',56,227,15,16}, {'W',72,227,15,16}, {'X',88,227,15,16},
+    {'Y',104,227,13,16}, {'Z',118,227,13,16},
+    {'a',132,230,13,13}, {'b',146,230,12,13}, {'c',158,230,11,13},
+    {'d',170,230,11,13}, {'e',182,230,10,13}, {'f',192,230,11,13},
+    {'g',204,230,11,13}, {'h',216,230,12,13}, {'i',228,230,5,13},
+    {'j',234,230,10,13}, {'k',0,243,12,13}, {'l',12,243,9,13},
+    {'m',22,243,13,13}, {'n',36,243,13,13}, {'o',50,243,11,13},
+    {'p',62,243,11,13}, {'q',74,243,11,13}, {'r',86,243,11,13},
+    {'s',98,243,12,13}, {'t',112,243,11,13}, {'u',124,243,11,13},
+    {'v',136,243,13,13}, {'w',150,243,13,13}, {'x',164,243,13,13},
+    {'y',178,243,13,13}, {'z',192,243,13,13},
+};
+
+static const byte *psx_sheet;   // STATUS's 256x256 pixels, or NULL
+
+// NW x NH from W x H, nearest pixel.
+static byte *ScalePix(const byte *src, int w, int h, int nw, int nh)
+{
+    byte *out = malloc(nw * nh);
+    int x, y;
+
+    for (y = 0; y < nh; y++)
+    {
+        for (x = 0; x < nw; x++)
+        {
+            out[y * nw + x] = src[(y * h / nh) * w + x * w / nw];
+        }
+    }
+    return out;
+}
+
+// A copy of PIX in the main palette from PSX palette P of PLAYPAL;
+// colour 0 stays see-through when KEEP0, else becomes its nearest colour.
+static byte *RemapPix(const byte *pix, int n, const plump_t *playpal, int p,
+                      boolean keep0)
+{
+    byte map[256];
+    byte *out = malloc(n);
+    int i;
+
+    for (i = 0; i < 256; i++)
+    {
+        const int at = (p * 256 + i) * 2;
+        const int v = at + 1 < playpal->size ? RdUShort(playpal->data + at) : 0;
+
+        map[i] = NearestColor(((v & 31) * 255 + 15) / 31,
+                              (((v >> 5) & 31) * 255 + 15) / 31,
+                              (((v >> 10) & 31) * 255 + 15) / 31);
+    }
+    for (i = 0; i < n; i++)
+    {
+        out[i] = (keep0 && pix[i] == 0) ? 0 : map[pix[i]];
+    }
+    return out;
+}
+
+// A piece of the sheet, widened by 1.25.
+static void SheetPatch(buf_t *b, int u, int v, int w, int h, int left, int top)
+{
+    byte *piece = malloc(w * h), *wide;
+    const int nw = (w * 5 + 2) / 4;
+    int y;
+
+    for (y = 0; y < h; y++)
+    {
+        memcpy(piece + y * w, psx_sheet + (v + y) * 256 + u, w);
+    }
+    wide = ScalePix(piece, w, h, nw, h);
+    MakePatch(b, wide, nw, h, left, top);
+    free(wide);
+    free(piece);
+}
+
+// TEXT in the big font, widened by 1.25 and, if MAXW > 0, narrowed to fit.
+static void BigText(buf_t *b, const char *text, int maxw)
+{
+    int w = 0, x = 0, i, k, y, nw;
+    byte *pix, *wide;
+
+    for (i = 0; text[i]; i++)
+    {
+        for (k = 0; k < (int) arrlen(psx_bigfont); k++)
+        {
+            if (psx_bigfont[k].c == text[i])
+            {
+                break;
+            }
+        }
+        w += k < (int) arrlen(psx_bigfont) ? psx_bigfont[k].w : 6;
+    }
+    w = MAX(w, 1);
+    pix = calloc(w * 16, 1);
+    for (i = 0; text[i]; i++)
+    {
+        for (k = 0; k < (int) arrlen(psx_bigfont); k++)
+        {
+            if (psx_bigfont[k].c == text[i])
+            {
+                break;
+            }
+        }
+        if (k == (int) arrlen(psx_bigfont))
+        {
+            x += 6;
+            continue;
+        }
+        {
+            const int gy = islower((unsigned char) text[i]) ? 3 : 0;
+
+            for (y = 0; y < psx_bigfont[k].h && gy + y < 16; y++)
+            {
+                memcpy(pix + (gy + y) * w + x,
+                       psx_sheet + (psx_bigfont[k].v + y) * 256 + psx_bigfont[k].u,
+                       psx_bigfont[k].w);
+            }
+        }
+        x += psx_bigfont[k].w;
+    }
+    nw = (w * 5 + 2) / 4;
+    if (maxw > 0 && nw > maxw)
+    {
+        nw = maxw;
+    }
+    wide = ScalePix(pix, w, 16, nw, 16);
+    MakePatch(b, wide, nw, 16, 0, 0);
+    free(wide);
+    free(pix);
+}
+
+static void AddPsxUI(pwad_t *psx)
+{
+    static const char *const text[][2] = {
+        { "M_NGAME", "New Game" },      { "M_NEWG", "New Game" },
+        { "M_OPTION", "Options" },      { "M_OPTTTL", "Options" },
+        { "M_LOADG", "Load Game" },     { "M_LGTTL", "Load Game" },
+        { "M_SAVEG", "Save Game" },     { "M_SGTTL", "Save Game" },
+        { "M_QUITG", "Quit Game" },     { "M_ENDGAM", "Main Menu" },
+        { "M_RDTHIS", "Read This!" },   { "M_MESSG", "Messages" },
+        { "M_DETAIL", "Detail" },       { "M_SCRNSZ", "Screen Size" },
+        { "M_MSENS", "Mouse Speed" },   { "M_SVOL", "Sound Volume" },
+        { "M_SFXVOL", "Sound Volume" }, { "M_MUSVOL", "Music Volume" },
+        { "M_MSGON", "On" },            { "M_MSGOFF", "Off" },
+        { "M_GDHIGH", "High" },         { "M_GDLOW", "Low" },
+        { "M_CRISPY", "Crispness" },    { "M_SKILL", "Difficulty" },
+        { "M_JKILL", "I am a Wimp" },   { "M_ROUGH", "Not Too Rough" },
+        { "M_HURT", "Hurt Me Plenty" }, { "M_ULTRA", "Ultra Violence" },
+        { "M_NMARE", "Nightmare!" },
+        { "WIOSTK", "Kills" },          { "WIOSTI", "Items" },
+        { "WIOSTS", "Secrets" },        { "WISCRT2", "Secrets" },
+        { "WIF", "Finished" },          { "WIENTER", "Entering" },
+        { "WITIME", "Time" },           { "WIPAR", "Par" },
+        { "WIMSTT", "Total" },          { "WISUCKS", "Sucks" },
+        { "WIFRGS", "Frags" },
+    };
+    const plump_t *playpal = PWadFind(psx, "PLAYPAL");
+    const plump_t *l;
+    buf_t b = { 0 };
+    int i, w, h, ox, oy;
+    const byte *pix;
+
+    l = PWadFind(psx, "STATUS");
+    if (l == NULL || playpal == NULL || !PsxImage(l, &w, &h, &ox, &oy, &pix)
+     || w != 256 || h != 256)
+    {
+        return;
+    }
+    psx_sheet = pix;
+
+    for (i = 0; i < (int) arrlen(text); i++)
+    {
+        // "Messages" ends before its value at x + 120
+        BigText(&b, text[i][1], !strcmp(text[i][0], "M_MESSG") ? 106 : 0);
+        OutBuf(text[i][0], &b);
+    }
+    for (i = 0; i < 10; i++)
+    {
+        char nm[9];
+
+        M_snprintf(nm, sizeof(nm), "WINUM%d", i);
+        SheetPatch(&b, 12 * i, 195, 11, 16, 0, 0);
+        OutBuf(nm, &b);
+    }
+    SheetPatch(&b, 120, 195, 11, 15, 0, 0);
+    OutBuf("WIPCNT", &b);
+    SheetPatch(&b, 232, 195, 11, 16, 0, 0);
+    OutBuf("WIMINUS", &b);
+
+    // the skull, a little left of where the PC puts its own
+    SheetPatch(&b, 132, 192, 16, 18, 2, 1);
+    OutBuf("M_SKULL1", &b);
+    SheetPatch(&b, 148, 192, 16, 18, 2, 1);
+    OutBuf("M_SKULL2", &b);
+
+    // the slider: the track's ends and a middle cell, and the knob
+    SheetPatch(&b, 0, 184, 7, 11, 0, 0);
+    OutBuf("M_THERML", &b);
+    SheetPatch(&b, 50, 184, 7, 11, 0, 0);
+    OutBuf("M_THERMM", &b);
+    SheetPatch(&b, 101, 184, 7, 11, 0, 0);
+    OutBuf("M_THERMR", &b);
+    SheetPatch(&b, 108, 184, 6, 11, 0, 0);
+    OutBuf("M_THERMO", &b);
+
+    // pictures
+    if ((l = PWadFind(psx, "PAUSE")) != NULL && PsxImage(l, &w, &h, &ox, &oy, &pix))
+    {
+        byte *wide = ScalePix(pix, w, h, (w * 5 + 2) / 4, h);
+
+        MakePatch(&b, wide, (w * 5 + 2) / 4, h, 0, 0);
+        OutBuf("M_PAUSE", &b);
+        free(wide);
+    }
+    if ((l = PWadFind(psx, "DOOM")) != NULL && PsxImage(l, &w, &h, &ox, &oy, &pix))
+    {
+        byte *mapped = RemapPix(pix, w * h, playpal, 17, true);
+        const int nw = (w * 5 + 2) / 4, nh = h * 5 / 6;
+        byte *big = ScalePix(mapped, w, h, nw, nh);
+
+        // centred where the PC menu draws its logo (x 94)
+        MakePatch(&b, big, nw, nh, 94 - (320 - nw) / 2, 0);
+        OutBuf("M_DOOM", &b);
+        free(big);
+        free(mapped);
+    }
+    if ((l = PWadFind(psx, "TITLE")) != NULL && PsxImage(l, &w, &h, &ox, &oy, &pix))
+    {
+        byte *mapped = RemapPix(pix, w * h, playpal, 17, false);
+        byte *big = ScalePix(mapped, w, h, 320, 200);
+
+        MakePatch(&b, big, 320, 200, 0, 0);
+        OutBuf("TITLEPIC", &b);
+        free(big);
+        free(mapped);
+    }
+    if ((l = PWadFind(psx, "BACK")) != NULL && PsxImage(l, &w, &h, &ox, &oy, &pix))
+    {
+        byte *mapped = RemapPix(pix, w * h, playpal, 0, false);
+        byte *big = ScalePix(mapped, w, h, 320, 200);
+
+        MakePatch(&b, big, 320, 200, 0, 0);
+        OutBuf("PSXBACK", &b);
+        free(big);
+        free(mapped);
+    }
+    free(b.data);
+}
+
 // Intermission title graphics (WIPSXnn) drawn from DOOM2.WAD's small
 // font at twice its size, standing in for Doom II's CWILVnn graphics.
 static void MakeNameGraphic(buf_t *b, const byte *d2file, const char *text)
@@ -1900,15 +2170,27 @@ char *PSX_PrepareIWAD(const char *src, const char *doom2)
     }
     OutBuf("PSXINFO", &info);
 
+    // Menus, title, intermission art
+    AddPsxUI(&psx);
+
     // Intermission level names
     for (map = 1; map <= PSX_NUMMAPS; map++)
     {
         char nm[9];
 
         M_snprintf(nm, sizeof(nm), "WIPSX%02d", map);
-        MakeNameGraphic(&b, d2file, psx_mapnames[map - 1].name);
+        if (psx_sheet != NULL)
+        {
+            BigText(&b, psx_mapnames[map - 1].name, 0);
+        }
+        else
+        {
+            MakeNameGraphic(&b, d2file, psx_mapnames[map - 1].name);
+        }
         OutBuf(nm, &b);
     }
+
+    psx_sheet = NULL;
 
     {
         byte *s = (byte *) M_StringDuplicate(stamp);

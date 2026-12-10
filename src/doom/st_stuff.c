@@ -2061,7 +2061,7 @@ static void ST_PsxNumber(const byte *sheet, int x, int y, int num)
     } while (num > 0);
     if (neg)
     {
-        ST_PsxBlit(sheet, 232, 199, 9, 8, x + 2, y + 4, false);
+        ST_PsxBlit(sheet, 232, 195, 11, 16, x, y, false);
     }
 }
 

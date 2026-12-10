@@ -3979,6 +3979,14 @@ void M_Drawer (void)
     if (!menuactive)
 	return;
 
+    // [Daniel DOOM] PlayStation menus sit on the disc's BACK picture
+    if (psxmode && gamestate != GS_LEVEL)
+    {
+        int back = W_CheckNumForName("PSXBACK");
+        if (back >= 0)
+            V_DrawPatchFullScreen(W_CacheLumpNum(back, PU_CACHE), false);
+    }
+
     if (currentMenu->routine)
 	currentMenu->routine();         // call Draw routine
     
