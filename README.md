@@ -78,6 +78,12 @@ Windows (cross-compiled with mingw-w64 from Linux):
 
     ./build-windows.sh        # -> build-win/src/daniel-doom.exe + SDL2 DLLs
 
+Windows on ARM64 (e.g. Surface Pro X / Snapdragon), with llvm-mingw:
+
+    export LLVM_MINGW=/path/to/llvm-mingw-<version>-ucrt-ubuntu-x86_64
+    win-deps-arm64/setup.sh   # SDL2, SDL2_mixer, FluidSynth for aarch64
+    ./build-windows-arm64.sh  # -> build-winarm/src/daniel-doom.exe
+
 ## Testing
 
 `tests/demo-regress.sh` plays every built-in demo of the IWADs in `$IWAD_DIR`

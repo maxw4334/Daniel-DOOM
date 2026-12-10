@@ -33,6 +33,7 @@ STRIFE*.pcx
 /.vs
 /build*
 !/build-windows.sh
+!/build-windows-arm64.sh
 /CMakeSettings.json
 /out
 
@@ -81,3 +82,9 @@ web/dist/
 win-deps/soundfonts/
 daniel-doom-win64.zip
 *.apk
+build-winarm/
+win-deps-arm64/bin/
+win-deps-arm64/include/
+win-deps-arm64/lib/
+win-deps-arm64/src/
+win-deps-arm64/share/
