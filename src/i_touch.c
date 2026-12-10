@@ -41,7 +41,9 @@
 
 // Set by the game: true while menus, title, intermission or finale are up.
 int (*I_Touch_MenuMode) (void);
-// ... and true on screens a tap moves on from (title, intermission).
+// ... and true on screens a tap moves on from (title, intermission):
+// 2 where the game reads use or fire rather than a key (intermission,
+// finale).
 int (*I_Touch_StartScreen) (void);
 int (*I_Touch_Typing) (void);
 
@@ -70,6 +72,7 @@ typedef struct
     int menu;          // 1: shown in menu mode, 0: in play
     float cx, cy, r;   // pixels, set by Layout()
     int down;          // fingers holding it
+    int key;           // the key it pressed, to let go of the same one
 } button_t;
 
 static button_t buttons[NUM_BUTTONS] = {
@@ -213,7 +216,14 @@ static int ButtonKey(int b)
         case B_DOWN:  return KEY_DOWNARROW;
         case B_LEFT:  return KEY_LEFTARROW;
         case B_RIGHT: return KEY_RIGHTARROW;
-        case B_OK:    return KEY_ENTER;
+        case B_OK:
+            // An intermission or a finale moves on with use or fire,
+            // read from the player's ticcmd, not with Enter.
+            if (I_Touch_StartScreen != NULL && I_Touch_StartScreen() == 2)
+            {
+                return key_use > 0 ? key_use : key_fire;
+            }
+            return KEY_ENTER;
         case B_BACK:  return KEY_ESCAPE;
         case B_YES:   return 'y';
         case B_NO:    return 'n';
@@ -231,7 +241,8 @@ static void PressButton(int b)
     }
     if (buttons[b].down++ == 0)
     {
-        PostKey(ButtonKey(b), 1);
+        buttons[b].key = ButtonKey(b);
+        PostKey(buttons[b].key, 1);
     }
 }
 
@@ -243,7 +254,7 @@ static void ReleaseButton(int b)
     }
     if (--buttons[b].down == 0)
     {
-        PostKey(ButtonKey(b), 0);
+        PostKey(buttons[b].key, 0);
     }
 }
 

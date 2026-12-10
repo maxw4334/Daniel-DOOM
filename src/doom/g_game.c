@@ -441,6 +441,11 @@ static double CalcMouseVert(int mousey)
 // or reads it from the demo buffer. 
 // If recording a demo, write it out 
 // 
+// [Daniel DOOM] On the tally and a finale's text, a key that goes down
+// and up again before a tic is built (a quick tap on a touch screen) is
+// held until one ticcmd has seen it, so the press is not lost.
+static int fresh_key = -1, deferred_keyup = -1;
+
 void G_BuildTiccmd (ticcmd_t* cmd, int maketic) 
 { 
     int		i; 
@@ -1004,6 +1009,13 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
                             cmd->angleturn - desired_angleturn :
                             desired_angleturn - cmd->angleturn;
     }
+
+    if (deferred_keyup >= 0)
+    {
+        gamekeydown[deferred_keyup] = false;
+        deferred_keyup = -1;
+    }
+    fresh_key = -1;
 } 
  
 
@@ -1398,12 +1410,18 @@ boolean G_Responder (event_t* ev)
         else if (ev->data1 <NUMKEYS) 
         {
 	    gamekeydown[ev->data1] = true; 
+            if (gamestate == GS_INTERMISSION || gamestate == GS_FINALE)
+            {
+                fresh_key = ev->data1;
+            }
         }
 
 	return true;    // eat key down events 
  
       case ev_keyup: 
-	if (ev->data1 <NUMKEYS) 
+	if (ev->data1 >= 0 && ev->data1 == fresh_key)
+	    deferred_keyup = ev->data1;
+	else if (ev->data1 <NUMKEYS) 
 	    gamekeydown[ev->data1] = false; 
 	return false;   // always let key up events filter down 
 		 

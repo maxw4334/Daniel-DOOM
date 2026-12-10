@@ -234,7 +234,21 @@ EMSCRIPTEN_KEEPALIVE int daniel_web_typing(void)
 
 EMSCRIPTEN_KEEPALIVE void daniel_web_key(int key, int down)
 {
+    static int enter_as = KEY_ENTER;
     event_t ev = {0};
+
+    // OK on the tally or a finale's text: those move on from use or
+    // fire in the player's ticcmd, never from Enter.
+    if (key == KEY_ENTER)
+    {
+        if (down)
+        {
+            enter_as = (I_Touch_StartScreen != NULL
+                     && I_Touch_StartScreen() == 2 && key_use > 0)
+                     ? key_use : KEY_ENTER;
+        }
+        key = enter_as;
+    }
 
     ev.type = down ? ev_keydown : ev_keyup;
     ev.data1 = key;

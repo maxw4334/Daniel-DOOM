@@ -1858,8 +1858,18 @@ static int TouchMenuMode(void)
 
 static int TouchStartScreen(void)
 {
-    return !menuactive && !consoleactive
-        && (gamestate != GS_LEVEL || demoplayback);
+    if (menuactive || consoleactive)
+    {
+        return 0;
+    }
+    // The tally and the finale's text move on from the player's use or
+    // fire (WI_checkForAccelerate, F_Ticker), not from a key press.
+    if (!demoplayback
+     && (gamestate == GS_INTERMISSION || gamestate == GS_FINALE))
+    {
+        return 2;
+    }
+    return gamestate != GS_LEVEL || demoplayback;
 }
 
 static int TouchTyping(void)

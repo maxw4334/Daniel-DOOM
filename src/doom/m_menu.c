@@ -1538,7 +1538,9 @@ void M_DrawMainMenu(void)
     V_DrawPatchDirect(94, 2,
                       W_CacheLumpName(DEH_String("M_DOOM"), PU_CACHE));
 
-    // [Daniel DOOM] Display, in text, on a short last row
+    // [Daniel DOOM] Display, in text, on a short last row (not on
+    // Android, where the game always fills the screen)
+#ifndef __ANDROID__
     {
         static const char *const names[3] =
             { "Windowed", "Fullscreen", "Exclusive" };
@@ -1549,6 +1551,7 @@ void M_DrawMainMenu(void)
         M_WriteText(MainDef.x, M_ItemY(&MainDef, MainDef.numitems - 1) + 1,
                     text);
     }
+#endif
 }
 
 // [Daniel DOOM] Display: left goes back, right and Enter go forward
@@ -4170,6 +4173,12 @@ void M_Init (void)
         ReadDef1.y = 165;
         ReadMenu1[rdthsempty1].routine = M_FinishReadThis;
     }
+
+#ifdef __ANDROID__
+    // [Daniel DOOM] No Display item on Android: it is always the last row
+    MainDef.numitems--;
+    MainDef.y += 1;
+#endif
 
     // [crispy] Sigil
     if (!crispy->haved1e5 && !crispy->haved1e6)
