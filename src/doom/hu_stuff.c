@@ -1349,6 +1349,15 @@ void HU_Ticker(void)
 	    M_snprintf(str, sizeof(str), "%s%d %sFPS",
 	               crstr[CR_GRAY], crispy->fps, cr_stat2);
 	SetRightLine(&w_fps, str);
+	// below the demo timer, which sits in the same corner
+	{
+	    const int y = ((demoplayback && (crispy->demotimer & DEMOTIMER_PLAYBACK))
+	                || (demorecording && (crispy->demotimer & DEMOTIMER_RECORD)))
+	                ? 8 : 0;
+	    w_fps.y = HU_MSGY + y;
+	    w_fps2.y = HU_MSGY + y + 8;
+	    w_fps3.y = HU_MSGY + y + 16;
+	}
 	M_snprintf(str, sizeof(str), "%s%.1f %sMS  MAX %s%.1f",
 	           crstr[CR_GRAY], i_frame_ms, cr_stat2,
 	           crstr[CR_GRAY], i_frame_ms_max);

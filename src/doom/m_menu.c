@@ -487,6 +487,7 @@ static menu_t  MouseDef =
 enum
 {
     crispness_sep_rendering,
+    crispness_showfps,  // [Daniel DOOM] first, where it is easy to find
     crispness_hires,
     crispness_widescreen,
     crispness_fov,
@@ -494,7 +495,6 @@ enum
     crispness_fpslimit,
     crispness_vsync,
     crispness_smoothscaling,
-    crispness_sep_rendering_,
 
     crispness_sep_visual,
     crispness_coloredhud,
@@ -503,7 +503,7 @@ enum
     crispness_brightmaps,
     crispness_coloredblood,
     crispness_flipcorpses,
-    crispness_sep_visual_,
+    // [Daniel DOOM] no spacer rows on this page: 18 rows fit
 
     crispness1_next,
     crispness1_prev,
@@ -513,6 +513,7 @@ enum
 static menuitem_t Crispness1Menu[]=
 {
     {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleShowFPS,'f'},
     {3,"",	M_CrispyToggleHires,'h'},
     {3,"",	M_CrispyToggleWidescreen,'w'},
     {3,"",	M_CrispyToggleFov,'f'},
@@ -521,14 +522,12 @@ static menuitem_t Crispness1Menu[]=
     {3,"",	M_CrispyToggleVsync,'v'},
     {3,"",	M_CrispyToggleSmoothScaling,'s'},
     {-1,"",0,'\0'},
-    {-1,"",0,'\0'},
     {3,"",	M_CrispyToggleColoredhud,'c'},
     {3,"",	M_CrispyToggleTranslucency,'e'},
     {3,"",	M_CrispyToggleSmoothLighting,'s'},
     {3,"",	M_CrispyToggleBrightmaps,'b'},
     {3,"",	M_CrispyToggleColoredblood,'c'},
     {3,"",	M_CrispyToggleFlipcorpses,'r'},
-    {-1,"",0,'\0'},
     {1,"",	M_CrispnessNext,'n'},
     {1,"",	M_CrispnessPrev,'p'},
 };
@@ -597,7 +596,6 @@ enum
     crispness_leveltime,
     crispness_playercoords,
     crispness_secretmessage,
-    crispness_showfps,
     crispness_sep_navigational_,
 
     crispness2_next,
@@ -622,7 +620,6 @@ static menuitem_t Crispness2Menu[]=
     {3,"",	M_CrispyToggleLeveltime,'l'},
     {3,"",	M_CrispyTogglePlayerCoords,'p'},
     {3,"",	M_CrispyToggleSecretmessage,'s'},
-    {3,"",	M_CrispyToggleShowFPS,'f'},
     {-1,"",0,'\0'},
     {1,"",	M_CrispnessNext,'n'},
     {1,"",	M_CrispnessPrev,'p'},
@@ -2044,6 +2041,7 @@ static void M_DrawCrispness1(void)
     M_DrawCrispnessHeader("Crispness 1/7");
 
     M_DrawCrispnessSeparator(crispness_sep_rendering, "Rendering");
+    M_DrawCrispnessItem(crispness_showfps, "Show FPS Counter", crispy->showfps, true);
     M_DrawCrispnessMultiItem(crispness_hires, "Resolution", multiitem_resolution, M_ResolutionIndex(), true);
     M_DrawCrispnessMultiItem(crispness_widescreen, "Aspect Ratio", multiitem_widescreen, crispy->widescreen, aspect_ratio_correct == 1);
     // [Daniel DOOM] field of view, and what it comes to across this screen
@@ -2108,7 +2106,6 @@ static void M_DrawCrispness2(void)
     M_DrawCrispnessMultiItem(crispness_leveltime, "Show Level Time", multiitem_widgets, crispy->leveltime, true);
     M_DrawCrispnessMultiItem(crispness_playercoords, "Show Player Coords", multiitem_widgets, crispy->playercoords, true);
     M_DrawCrispnessMultiItem(crispness_secretmessage, "Report Revealed Secrets", multiitem_secretmessage, crispy->secretmessage, true);
-    M_DrawCrispnessItem(crispness_showfps, "Show FPS Counter", crispy->showfps, true);
 
     M_DrawCrispnessGoto(crispness2_next, "Next Page >");
     M_DrawCrispnessGoto(crispness2_prev, "< Prev Page");

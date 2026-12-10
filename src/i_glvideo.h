@@ -121,6 +121,13 @@ typedef ptrdiff_t GLsizeiptr;
 #define I_GL_APIENTRY
 #endif
 
+// Fences (GL 3.2): wait for the GPU to reach a point in the stream.
+typedef struct __GLsync *i_gl_sync_t;
+#define GL_SYNC_GPU_COMMANDS_COMPLETE 0x9117
+#define GL_SYNC_FLUSH_COMMANDS_BIT    0x00000001
+#define GL_TIMEOUT_EXPIRED            0x911B
+#define GL_WAIT_FAILED                0x911D
+
 // OpenGL entry points, loaded at run time through SDL so the game does
 // not link against an OpenGL library.
 #define I_GL_FUNCS \
@@ -189,6 +196,10 @@ typedef ptrdiff_t GLsizeiptr;
     X(void, EnableVertexAttribArray, (GLuint index)) \
     X(void, DrawArrays, (GLenum mode, GLint first, GLsizei count)) \
     X(void, Finish, (void)) \
+    X(i_gl_sync_t, FenceSync, (GLenum condition, GLbitfield flags)) \
+    X(GLenum, ClientWaitSync, (i_gl_sync_t sync, GLbitfield flags, \
+                               unsigned long long timeout)) \
+    X(void, DeleteSync, (i_gl_sync_t sync)) \
     X(void, GenFramebuffers, (GLsizei n, GLuint *f)) \
     X(void, DeleteFramebuffers, (GLsizei n, const GLuint *f)) \
     X(void, BindFramebuffer, (GLenum target, GLuint f)) \

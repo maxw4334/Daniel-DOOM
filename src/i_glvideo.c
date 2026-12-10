@@ -468,11 +468,23 @@ void I_GL_Present(const byte *buffer, int w, int h, int display_h,
     SDL_GL_SwapWindow(gl_window);
 
     // With vsync the driver may queue up to three frames ahead of the
-    // screen, each one a refresh of input lag.  Waiting for the swap here
-    // keeps it to the frame being shown.
+    // screen, each one a refresh of input lag.  Waiting for the GPU to
+    // finish the previous frame keeps that to one frame in flight, while
+    // the CPU still makes the next frame as the GPU draws this one.
+    // (A glFinish here, waiting for this very frame, left the CPU and the
+    // GPU taking turns: on OpenGL over Direct3D 12, as on Snapdragon
+    // Windows PCs, that missed every other refresh and more.)
     if (gl_vsync_on)
     {
-        qglFinish();
+        static i_gl_sync_t last_frame;
+
+        if (last_frame != NULL)
+        {
+            qglClientWaitSync(last_frame, GL_SYNC_FLUSH_COMMANDS_BIT,
+                              100000000ull);   // 100 ms at most
+            qglDeleteSync(last_frame);
+        }
+        last_frame = qglFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     }
 
     BindFrame();
