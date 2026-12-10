@@ -94,6 +94,8 @@ set(GAME_SOURCE_FILES
     i_sdlmusic.c
     i_snesmusic.c
     i_jagmusic.c
+    i_psxmusic.c
+    i_psxsnd.c      i_psxsnd.h
     i_sdlsound.c
     i_winaudio.c       i_winaudio.h
     i_glvideo.c        i_glvideo.h

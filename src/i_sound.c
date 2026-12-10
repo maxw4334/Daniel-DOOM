@@ -588,6 +588,7 @@ void I_SetMusicVolume(int volume)
     snd_musicvolume_snes = volume;
     music_snes_module.SetMusicVolume(volume);
     music_jag_module.SetMusicVolume(volume);
+    music_psx_module.SetMusicVolume(volume);
 #endif
     if (music_module != NULL)
     {
@@ -651,6 +652,14 @@ void *I_RegisterSong(void *data, int len)
         active_music_module = &music_jag_module;
         music_jag_module.SetMusicVolume(snd_musicvolume_snes);
         return music_jag_module.RegisterSong(data, len);
+    }
+    // [Daniel DOOM] A PlayStation Doom song, played with the disc's
+    // sequencer data and samples.
+    if (I_PSX_IsSong(data, len))
+    {
+        active_music_module = &music_psx_module;
+        music_psx_module.SetMusicVolume(snd_musicvolume_snes);
+        return music_psx_module.RegisterSong(data, len);
     }
 #endif
 

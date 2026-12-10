@@ -299,6 +299,10 @@ boolean I_SNES_IsSong(const byte *data, int len);
 extern const music_module_t music_jag_module;
 void I_JAG_SetBank(const byte *data, int len);
 boolean I_JAG_IsSong(const byte *data, int len);
+extern const music_module_t music_psx_module;
+void I_PSX_SetModule(const byte *wmd, int len);
+void I_PSX_SetReverb(int mode, int depth);
+boolean I_PSX_IsSong(const byte *data, int len);
 
 // For OPL module:
 

@@ -2759,6 +2759,14 @@ void D_DoomMain (void)
         I_JAG_SetBank(W_CacheLumpNum(lump, PU_STATIC), W_LumpLength(lump));
     }
 
+    // [Daniel DOOM] the PlayStation's sound module for its songs
+    if (psxmode && W_CheckNumForName("PSXWMD") >= 0)
+    {
+        const int lump = W_GetNumForName("PSXWMD");
+
+        I_PSX_SetModule(W_CacheLumpNum(lump, PU_STATIC), W_LumpLength(lump));
+    }
+
     // [crispy] allow overriding of special-casing
 
     //!

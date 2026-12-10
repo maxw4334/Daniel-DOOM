@@ -463,8 +463,19 @@ void S_Start(void)
         else
         // [Daniel DOOM] PlayStation Doom: 59 maps, ~20 tracks
         if (psxmode)
+        {
         mnum = mus_runnin + (gamemap <= PSX_NUMMAPS && psxmaps[gamemap].music > 0
                              ? psxmaps[gamemap].music - 1 : gamemap - 1) % 32;
+            // The level's reverb, for the PlayStation music player.
+            if (W_CheckNumForName("PSXREVRB") >= 0
+             && W_LumpLength(W_GetNumForName("PSXREVRB")) >= gamemap * 4)
+            {
+                const byte *rv = W_CacheLumpName("PSXREVRB", PU_CACHE);
+
+                I_PSX_SetReverb(rv[(gamemap - 1) * 4] | (rv[(gamemap - 1) * 4 + 1] << 8),
+                                rv[(gamemap - 1) * 4 + 2] | (rv[(gamemap - 1) * 4 + 3] << 8));
+            }
+        }
         else
         mnum = mus_runnin + gamemap - 1;
     }

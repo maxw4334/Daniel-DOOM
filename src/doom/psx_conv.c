@@ -29,9 +29,11 @@
 #include "z_zone.h"
 
 #include "psx_conv.h"
+#include "i_psxsnd.h"
+#include "sounds.h"
 
 // Bump when the converted output changes so old caches are rebuilt.
-#define CONV_VERSION "DDPSX 10"
+#define CONV_VERSION "DDPSX 11"
 
 boolean psxmode = false;
 psxmapinfo_t psxmaps[PSX_NUMMAPS + 1];
@@ -1735,6 +1737,163 @@ char *PSX_FindDisc(void)
     return NULL;
 }
 
+//
+// Sound: the disc's sound effects rendered to WAV lumps, and its music
+// kept for the PlayStation music player (i_psxmusic.c).
+//
+
+// The PlayStation's sound effect sequences, in order from sequence 1;
+// NULL where Doom has no sound of that name.
+static const char *psx_sfxnames[] =
+{
+    "sgcock", "punch", "itmbk", NULL /* firsht2 */, "barexp", "firxpl",
+    "pistol", "shotgn", "plasma", "bfg", "sawup", "sawidl", "sawful",
+    "sawhit", "rlaunc", "rxplod", "pstart", "pstop", "doropn", "dorcls",
+    "stnmov", "swtchn", "swtchx", "itemup", "wpnup", "oof", "telept",
+    "noway", "dshtgn", "dbopn", "dbload", "dbcls", "plpain", "pldeth",
+    "slop", "posit1", "posit2", "posit3", "podth1", "podth2", "podth3",
+    "posact", "popain", "dmpain", "dmact", "claw", "bgsit1", "bgsit2",
+    "bgdth1", "bgdth2", "bgact", "sgtsit", "sgtatk", "sgtdth", "brssit",
+    "brsdth", "cacsit", "cacdth", "sklatk", "skldth", "kntsit", "kntdth",
+    "pesit", "pepain", "pedth", "bspsit", "bspdth", "bspact", "bspwlk",
+    "manatk", "mansit", "mnpain", "mandth", "firsht", "skesit", "skedth",
+    "skeact", "skeatk", "skeswg", "skepch", "cybsit", "cybdth", "hoof",
+    "metal", "spisit", "spidth", "bdopn", "bdcls", "getpow", "vilsit",
+    "vipain", "vildth", "vilact", "vilatk", "flamst", "flame", "sssit",
+    "ssdth", "keenpn", "keendt", "bossit", "bospit", "bospn", "bosdth",
+    "boscub",
+};
+
+// Each level's reverb (SPU mode, depth), as the PlayStation sets it.
+static const byte psx_revmode[PSX_NUMMAPS] =
+{
+    6, 6, 3, 5, 2, 5, 4, 3, 5, 4, 3, 6, 4, 5, 5, 5, 6, 5, 5, 6,
+    5, 5, 3, 4, 5, 3, 5, 2, 6, 5, 6, 4, 5, 5, 3, 6, 6, 4, 3, 5,
+    5, 5, 5, 4, 5, 4, 4, 5, 3, 4, 4, 3, 3, 5, 5, 6, 6, 6, 6,
+};
+static const unsigned short psx_revdepth[PSX_NUMMAPS] =
+{
+    0x0fff, 0x0fff, 0x27ff, 0x17ff, 0x23ff, 0x1fff, 0x26ff, 0x2dff, 0x1fff, 0x2fff,
+    0x27ff, 0x0fff, 0x2fff, 0x1fff, 0x1fff, 0x1fff, 0x0fff, 0x1fff, 0x1fff, 0x0fff,
+    0x1fff, 0x1fff, 0x27ff, 0x2fff, 0x1fff, 0x27ff, 0x17ff, 0x23ff, 0x0fff, 0x1fff,
+    0x0fff, 0x2fff, 0x1fff, 0x1fff, 0x2dff, 0x0fff, 0x0fff, 0x2fff, 0x27ff, 0x1fff,
+    0x1fff, 0x1fff, 0x1fff, 0x2fff, 0x1fff, 0x2fff, 0x2fff, 0x1fff, 0x27ff, 0x2fff,
+    0x26ff, 0x2dff, 0x27ff, 0x17ff, 0x1fff, 0x0fff, 0x0fff, 0x0fff, 0x0fff,
+};
+
+#define PSX_MUSIC_TRACKS 20
+
+static void AddPsxSound(void)
+{
+    byte *wmd, *lcd;
+    int wmdlen, len, i, m, peak = 1;
+    psxsnd_t *snd;
+    int16_t *pcm[arrlen(psx_sfxnames)];
+    int pcmlen[arrlen(psx_sfxnames)];
+    buf_t b = { 0 };
+
+    wmd = SrcRead("MUSIC/DOOMSND.WMD", &wmdlen);
+    if (wmd == NULL || (snd = PSXSND_Load(wmd, wmdlen)) == NULL)
+    {
+        free(wmd);
+        return;
+    }
+
+    // Sound effects: the common samples, then each level's monsters.
+    lcd = SrcRead("MUSIC/DOOMSFX.LCD", &len);
+    if (lcd != NULL)
+    {
+        PSXSND_AddLCD(snd, lcd, len);
+        free(lcd);
+    }
+    for (m = 1; m <= 60; m++)
+    {
+        char rel[32];
+
+        M_snprintf(rel, sizeof(rel), "SNDMAPS%d/MAP%02d.LCD", (m - 1) / 20 + 1, m);
+        lcd = SrcRead(rel, &len);
+        if (lcd != NULL)
+        {
+            PSXSND_AddLCD(snd, lcd, len);
+            free(lcd);
+        }
+    }
+    for (i = 0; i < arrlen(psx_sfxnames); i++)
+    {
+        int k;
+
+        pcm[i] = psx_sfxnames[i] ? PSXSND_RenderSfx(snd, i + 1, &pcmlen[i]) : NULL;
+        for (k = 0; pcm[i] && k < pcmlen[i]; k++)
+        {
+            int v = abs(pcm[i][k]);
+
+            peak = v > peak ? v : peak;
+        }
+    }
+    // One gain for all, so they keep the PlayStation's balance.
+    for (i = 0; i < arrlen(psx_sfxnames); i++)
+    {
+        char name[9];
+        int k, size;
+
+        if (pcm[i] == NULL)
+        {
+            continue;
+        }
+        size = pcmlen[i] * 2;
+        B_Put(&b, "RIFF", 4);
+        B_Long(&b, 36 + size);
+        B_Put(&b, "WAVEfmt ", 8);
+        B_Long(&b, 16);
+        B_Short(&b, 1);
+        B_Short(&b, 1);
+        B_Long(&b, 44100);
+        B_Long(&b, 44100 * 2);
+        B_Short(&b, 2);
+        B_Short(&b, 16);
+        B_Put(&b, "data", 4);
+        B_Long(&b, size);
+        for (k = 0; k < pcmlen[i]; k++)
+        {
+            B_Short(&b, (int16_t) ((int) pcm[i][k] * 29000 / peak));
+        }
+        free(pcm[i]);
+        M_snprintf(name, sizeof(name), "DS%s", psx_sfxnames[i]);
+        OutBuf(name, &b);
+    }
+    PSXSND_Free(snd);
+
+    // Music: the module, and for each track its sequence number and
+    // samples, under the Doom II music name the level asks for.
+    OutLump("PSXWMD", wmd, wmdlen, true);
+    for (i = 1; i <= PSX_MUSIC_TRACKS; i++)
+    {
+        char rel[32], name[9];
+
+        M_snprintf(rel, sizeof(rel), "MUSIC/MUSLEV%d.LCD", i);
+        lcd = SrcRead(rel, &len);
+        if (lcd == NULL)
+        {
+            continue;
+        }
+        B_Put(&b, "PSXMUSIC", 8);
+        B_Short(&b, 89 + i);
+        B_Short(&b, i);
+        B_Put(&b, lcd, len);
+        free(lcd);
+        M_snprintf(name, sizeof(name), "D_%s", S_music[mus_runnin + i - 1].name);
+        OutBuf(name, &b);
+    }
+
+    // Each level's reverb.
+    for (m = 0; m < PSX_NUMMAPS; m++)
+    {
+        B_Short(&b, psx_revmode[m]);
+        B_Short(&b, psx_revdepth[m]);
+    }
+    OutBuf("PSXREVRB", &b);
+}
+
 char *PSX_PrepareIWAD(const char *src, const char *doom2)
 {
     char *path = CachePath();
@@ -2191,6 +2350,8 @@ char *PSX_PrepareIWAD(const char *src, const char *doom2)
     }
 
     psx_sheet = NULL;
+
+    AddPsxSound();
 
     {
         byte *s = (byte *) M_StringDuplicate(stamp);
