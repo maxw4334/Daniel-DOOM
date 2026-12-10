@@ -884,6 +884,9 @@ void D_DoAdvanceDemo (void)
 	pagetic = 200;
 	gamestate = GS_DEMOSCREEN;
 	pagename = DEH_String("CREDIT");
+	// [Daniel DOOM] PlayStation Doom's credits music
+	if (psxmode)
+	  S_ChangeMusic(mus_cddemo, true);
 	break;
       case 3:
 	G_DeferedPlayDemo(DEH_String("demo2"));
@@ -2273,6 +2276,7 @@ void D_DoomMain (void)
                     "Put DOOM2.WAD next to Daniel DOOM or name it with -iwad.");
         }
         conv = PSX_PrepareIWAD(myargv[p + 1], doom2);
+        I_PSX_SetCDSource(myargv[p + 1]);
         PSX_SetDoom2Path(doom2);
         if (ip > 0)
         {

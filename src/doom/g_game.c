@@ -3761,6 +3761,11 @@ void G_DoPlayDemo (void)
 
     usergame = false; 
     demoplayback = true; 
+    // [Daniel DOOM] PlayStation Doom's demos play to its CD music
+    if (psxmode)
+    {
+        S_ChangeMusic(mus_cddemo, true);
+    }
     // [crispy] update the "singleplayer" variable
     CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
 

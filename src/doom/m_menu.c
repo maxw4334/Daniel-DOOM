@@ -3850,6 +3850,11 @@ void M_StartControlPanel (void)
         sendpause = true;
     
     menuactive = 1;
+    // [Daniel DOOM] PlayStation Doom's main menu music
+    if (psxmode && (gamestate == GS_DEMOSCREEN || demoplayback))
+    {
+        S_ChangeMusic(mus_cdmenu, true);
+    }
     currentMenu = &MainDef;         // JDC
     itemOn = currentMenu->lastOn;   // JDC
 }

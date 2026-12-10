@@ -166,6 +166,14 @@ typedef enum
     mus_mlk19,
     mus_mlk20,
     mus_mlk21,
+    // [Daniel DOOM] PlayStation Doom's CD-audio tracks
+    mus_cdttl,
+    mus_cdmenu,
+    mus_cddemo,
+    mus_cdint,
+    mus_cdclub,
+    mus_cdfin1,
+    mus_cdfin2,
     NUMMUSIC,
     mus_musinfo
 } musicenum_t;

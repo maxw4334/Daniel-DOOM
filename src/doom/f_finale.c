@@ -29,6 +29,7 @@
 #include "v_video.h"
 #include "w_wad.h"
 #include "s_sound.h"
+#include "i_sound.h" // [Daniel DOOM] I_PSX_CDPlaying
 
 // Data.
 #include "d_main.h"
@@ -582,6 +583,9 @@ void F_StartCast (void)
     castframes = 0;
     castonmelee = 0;
     castattacking = false;
+    // [Daniel DOOM] PlayStation Doom's cast goes on with the finale's
+    // CD music
+    if (!psxmode || !I_PSX_CDPlaying())
     S_ChangeMusic(mus_evil, true);
 }
 

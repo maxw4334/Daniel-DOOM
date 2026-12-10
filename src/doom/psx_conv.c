@@ -33,7 +33,7 @@
 #include "sounds.h"
 
 // Bump when the converted output changes so old caches are rebuilt.
-#define CONV_VERSION "DDPSX 11"
+#define CONV_VERSION "DDPSX 12"
 
 boolean psxmode = false;
 psxmapinfo_t psxmaps[PSX_NUMMAPS + 1];
@@ -473,7 +473,23 @@ static boolean SrcOpen(const char *src)
             char *dir = M_DirName(src);
             char *bin = M_StringJoin(dir, DIR_SEPARATOR_S, q1 + 1, NULL);
             char *found = M_FileCaseExists(bin);
-            const boolean ok = SrcOpenImage(found ? found : bin);
+            boolean ok;
+
+            if (found == NULL)
+            {
+                // the web build stores names with '_' for spaces
+                char *u;
+
+                for (u = bin + strlen(dir) + 1; *u != '\0'; u++)
+                {
+                    if (*u == ' ')
+                    {
+                        *u = '_';
+                    }
+                }
+                found = M_FileCaseExists(bin);
+            }
+            ok = SrcOpenImage(found ? found : bin);
 
             free(dir);
             free(bin);
@@ -1894,6 +1910,34 @@ static void AddPsxSound(void)
     OutBuf("PSXREVRB", &b);
 }
 
+// The CD-audio slots: the track to play, then the one to loop after it
+// (finales go on to the credits music).  The audio itself stays on the
+// disc and is streamed from its track files.
+
+static void AddCDSlots(void)
+{
+    static const struct { const char *name; int track, next; } cd[] =
+    {
+        { "D_CDTTL",  2, 0 },
+        { "D_CDMENU", 3, 3 },
+        { "D_CDDEMO", 4, 4 },
+        { "D_CDINT",  5, 5 },
+        { "D_CDCLUB", 6, 6 },
+        { "D_CDFIN1", 7, 4 },
+        { "D_CDFIN2", 8, 4 },
+    };
+    buf_t b = { 0 };
+    int i;
+
+    for (i = 0; i < (int) arrlen(cd); i++)
+    {
+        B_Put(&b, "PSXCDTRK", 8);
+        B_Short(&b, cd[i].track);
+        B_Short(&b, cd[i].next);
+        OutBuf(cd[i].name, &b);
+    }
+}
+
 char *PSX_PrepareIWAD(const char *src, const char *doom2)
 {
     char *path = CachePath();
@@ -2352,6 +2396,7 @@ char *PSX_PrepareIWAD(const char *src, const char *doom2)
     psx_sheet = NULL;
 
     AddPsxSound();
+    AddCDSlots();
 
     {
         byte *s = (byte *) M_StringDuplicate(stamp);

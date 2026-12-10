@@ -923,6 +923,15 @@ P_CrossSpecialLinePtr
 	EV_DoCeiling(line,silentCrushAndRaise);
 	line->special = 0;
 	break;
+
+      case 142:
+	// [Daniel DOOM] PlayStation Doom: Club Doom's rave, CD track 6
+	if (psxmode)
+	{
+	    S_ChangeMusic(mus_cdclub, true);
+	    line->special = 0;
+	}
+	break;
 	
 	// RETRIGGERS.  All from here till end.
       case 72:

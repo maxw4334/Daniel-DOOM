@@ -165,6 +165,13 @@ musicinfo_t S_music[] =
     MUSIC("mlk19"),
     MUSIC("mlk20"),
     MUSIC("mlk21"),
+    MUSIC("cdttl"),
+    MUSIC("cdmenu"),
+    MUSIC("cddemo"),
+    MUSIC("cdint"),
+    MUSIC("cdclub"),
+    MUSIC("cdfin1"),
+    MUSIC("cdfin2"),
     MUSIC(NULL),
     MUSIC("musinfo")
 };

@@ -791,7 +791,7 @@ ST_Responder (event_t* ev)
        && gameversion >= exe_doom_1_8)
 	  */
 	  // [crispy] prevent crash with IDMUS00
-	  if (musnum < mus_runnin || musnum >= NUMMUSIC)
+	  if (musnum < mus_runnin || musnum >= mus_cdttl)
 	    plyr->message = DEH_String(STSTR_NOMUS);
 	  else
 	  {

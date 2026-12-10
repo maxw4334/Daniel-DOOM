@@ -321,6 +321,17 @@ void S_Init(int sfxVolume, int musicVolume)
         music->lumpnum = W_CheckNumForName(namebuf);
     }
 
+    // [Daniel DOOM] PlayStation Doom's CD-audio tracks: only in the
+    // converted PlayStation WAD
+    for (i = mus_cdttl; i <= mus_cdfin2; i++)
+    {
+        musicinfo_t *const music = &S_music[i];
+        char namebuf[9];
+
+        M_snprintf(namebuf, sizeof(namebuf), "d_%s", music->name);
+        music->lumpnum = W_CheckNumForName(namebuf);
+    }
+
     // [crispy] add support for alternative music tracks for Final Doom's
     // TNT and Plutonia as introduced in DoomMetalVol5.wad
     S_RegisterAltMusic();
@@ -1031,6 +1042,53 @@ void S_StartMusic(int m_id)
     S_ChangeMusic(m_id, false);
 }
 
+// [Daniel DOOM] PlayStation Doom plays its title, menu, demo,
+// intermission, Club Doom and finale music from the disc's CD-audio
+// tracks.  With those at hand, the Doom II song (or the CD slot asked
+// for) becomes the CD track; without them, the CD-only slots change
+// nothing and the rest stay Doom II's.
+
+static int PSX_CDMusic(int musicnum)
+{
+    static const struct { int music, cd, track; } cdmap[] =
+    {
+        { mus_dm2ttl, mus_cdttl,  2 },
+        { mus_cdttl,  mus_cdttl,  2 },
+        { mus_cdmenu, mus_cdmenu, 3 },
+        { mus_cddemo, mus_cddemo, 4 },
+        { mus_dm2int, mus_cdint,  5 },
+        { mus_cdint,  mus_cdint,  5 },
+        { mus_cdclub, mus_cdclub, 6 },
+        { mus_cdfin1, mus_cdfin1, 7 },
+        { mus_cdfin2, mus_cdfin2, 8 },
+    };
+    int i;
+
+    if (musicnum == mus_read_m)
+    {
+        musicnum = PSX_Cluster(gamemap) == 1 ? mus_cdfin1 : mus_cdfin2;
+        if (S_music[musicnum].lumpnum < 0
+         || !I_PSX_CDAvailable(musicnum == mus_cdfin1 ? 7 : 8))
+        {
+            return mus_read_m;
+        }
+        return musicnum;
+    }
+    for (i = 0; i < arrlen(cdmap); i++)
+    {
+        if (cdmap[i].music == musicnum)
+        {
+            if (S_music[cdmap[i].cd].lumpnum >= 0
+             && I_PSX_CDAvailable(cdmap[i].track))
+            {
+                return cdmap[i].cd;
+            }
+            return musicnum >= mus_cdttl ? -1 : musicnum;
+        }
+    }
+    return musicnum >= mus_cdttl ? -1 : musicnum;
+}
+
 void S_ChangeMusic(int musicnum, int looping)
 {
     musicinfo_t *music = NULL;
@@ -1051,6 +1109,15 @@ void S_ChangeMusic(int musicnum, int looping)
     if (looping == 2)
     {
 	music = mus_playing;
+    }
+
+    if (looping != 2 && (psxmode || musicnum >= mus_cdttl))
+    {
+        musicnum = psxmode ? PSX_CDMusic(musicnum) : -1;
+        if (musicnum < 0)
+        {
+            return;
+        }
     }
 
     // The Doom IWAD file has two versions of the intro music: d_intro

@@ -303,6 +303,9 @@ extern const music_module_t music_psx_module;
 void I_PSX_SetModule(const byte *wmd, int len);
 void I_PSX_SetReverb(int mode, int depth);
 boolean I_PSX_IsSong(const byte *data, int len);
+void I_PSX_SetCDSource(const char *path);
+boolean I_PSX_CDAvailable(int track);
+boolean I_PSX_CDPlaying(void);
 
 // For OPL module:
 
