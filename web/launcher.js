@@ -4,6 +4,7 @@
 
 const WADDIR = '/wads';
 const HOMEDIR = '/home/web_user';
+const PREFDIR = '/libsdl';
 const IWADS = [
   // file name, label, extra arguments
   ['doompres.wad', 'Press Release Beta (1993)', 'beta'],
@@ -14,6 +15,16 @@ const IWADS = [
   ['plutonia.wad', 'The Plutonia Experiment', ''],
   ['freedoom1.wad', 'Freedoom: Phase 1', ''],
   ['freedoom2.wad', 'Freedoom: Phase 2', ''],
+];
+
+// Console versions, played from the player's own disc image or cartridge
+// ROM over a PC IWAD: [file pattern, label, switch, IWAD needed].
+const CONSOLES = [
+  [/\.(bin|iso)$/i, 'PlayStation Doom', '-psx', 'doom2.wad'],
+  [/\.(sfc|smc)$/i, 'SNES Doom', '-snes', 'doom.wad'],
+  [/\.j64$/i, 'Jaguar Doom', '-jaguar', 'doom2.wad'],
+  [/\.32x$/i, '32X Doom', '-32x', 'doom2.wad'],
+  [/\.gba$/i, 'Game Boy Advance Doom', '-gba', 'doom2.wad'],
 ];
 
 let persistent = false;
@@ -95,6 +106,22 @@ function refresh() {
     b.onclick = () => start(file, kind === 'beta' ? releaseWad : null);
     games.appendChild(b);
   }
+  for (const f of files) {
+    const c = CONSOLES.find(([re]) => re.test(f));
+    if (!c) continue;
+    // A disc's audio tracks (Track 2 onwards) are not playable on their own.
+    if (/track[\s_]*0*([2-9]|\d\d)\b/i.test(f)) continue;
+    const [, label, sw, needs] = c;
+    const iwad = findWad(needs);
+    const b = document.createElement('button');
+    b.textContent = label + '  (' + f + ')';
+    if (!iwad) {
+      b.disabled = true;
+      b.textContent += ' (needs ' + needs.toUpperCase() + ')';
+    }
+    b.onclick = () => start(iwad, null, [sw, WADDIR + '/' + f]);
+    games.appendChild(b);
+  }
   if (!games.children.length) {
     games.innerHTML = '<p class="hint">Add an IWAD to play.</p>';
   }
@@ -125,11 +152,15 @@ async function addFiles(fileList) {
   refresh();
 }
 
-function start(iwad, betaSource) {
+function start(iwad, betaSource, consoleArgs) {
   if (running) return;
   running = true;
   let args = ['-iwad', WADDIR + '/' + iwad];
   if (betaSource) args.push('-betasounds', WADDIR + '/' + betaSource);
+  if (consoleArgs) args.push(...consoleArgs);
+  const ver = $('version').value;
+  if (ver && !betaSource && !consoleArgs) args.push('-gameversion', ver);
+  try { localStorage.setItem('dd-version', ver); } catch (e) {}
   const extra = Array.from(document.querySelectorAll('#pwads input:checked'))
     .map((c) => WADDIR + '/' + c.value);
   if (extra.length) args.push('-file', ...extra);
@@ -180,6 +211,10 @@ var Module = {
       if (!window.indexedDB) throw new Error('no IndexedDB');
       FS.mount(IDBFS, {}, WADDIR);
       FS.mount(IDBFS, {}, HOMEDIR);
+      // SDL's preference path: settings, saves and the converted
+      // PlayStation WAD.
+      try { FS.mkdir(PREFDIR); } catch (e) {}
+      FS.mount(IDBFS, {}, PREFDIR);
       persistent = true;
     } catch (e) {
       console.warn('No persistent storage:', e);
@@ -197,6 +232,7 @@ var Module = {
     try { FS.syncfs(true, finish); } catch (e) { finish(e); }
   }],
   onRuntimeInitialized: () => {
+    try { $('version').value = localStorage.getItem('dd-version') || ''; } catch (e) {}
     refresh();
     status(persistent ? '' : 'This browser is not keeping files here: '
                            + 'add your WADs again on each visit.');

@@ -19,15 +19,31 @@
     in this browser's storage on this device and are never uploaded.</p>
     <ul id="wadlist"><li class="empty">None yet.</li></ul>
     <label class="button" for="wadfile">Add WAD files…</label>
-    <input id="wadfile" type="file" multiple accept=".wad,.WAD,.lmp,.LMP">
+    <input id="wadfile" type="file" multiple accept=".wad,.WAD,.lmp,.LMP,.bin,.BIN,.iso,.ISO,.sfc,.SFC,.smc,.SMC,.j64,.J64,.32x,.32X,.gba,.GBA">
     <p class="hint">For the press release beta add <b>DOOMPRES.WAD</b> (and
     <b>TEXTURE2.LMP</b>) plus <b>DOOM.WAD</b>, <b>DOOM2.WAD</b> or
     <b>freedoom1.wad</b> for its sound and menus.</p>
+    <p class="hint">Console versions play from your own copy: the PlayStation
+    disc image (<b>.bin</b> or <b>.iso</b>, with <b>DOOM2.WAD</b>), the SNES
+    cartridge (<b>.sfc</b>/<b>.smc</b>, with <b>DOOM.WAD</b>) or the Jaguar,
+    32X and GBA cartridges (with <b>DOOM2.WAD</b>). A PlayStation disc is
+    large: storing it can take a minute.</p>
   </section>
 
   <section>
     <h2>Play</h2>
     <div id="games"><p class="hint">Add an IWAD to play.</p></div>
+    <label class="row">Version
+      <select id="version">
+        <option value="">Automatic</option>
+        <option value="1.0">Doom 1.0</option>
+        <option value="1.1">Doom 1.1</option>
+        <option value="1.2">Doom 1.2</option>
+        <option value="1.666">1.666</option>
+        <option value="1.9">1.9</option>
+        <option value="ultimate">Ultimate Doom</option>
+        <option value="final">Final Doom</option>
+      </select></label>
   </section>
 
   <section id="pwadsection" hidden>
