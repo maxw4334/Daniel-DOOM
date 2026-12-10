@@ -188,7 +188,7 @@ multiitem_t multiitem_resolution[NUM_RESOLUTIONS] =
     {1080 | SQUARE, "1080p Square"},
     {1200, "1200 (1440p)"},
     {1440 | SQUARE, "1440p Square"},
-    {1600, "1600"},
+    {1600, "1600 (1920p)"},
     {1800, "1800 (4K)"},
     {2160 | SQUARE, "4K Square"},
 };
