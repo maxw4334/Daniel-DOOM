@@ -17,7 +17,9 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.ArrayAdapter;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import java.io.File;
@@ -49,6 +51,41 @@ public class LauncherActivity extends Activity {
         {"freedoom2.wad", "Freedoom: Phase 2", ""},
     };
     // Any of these gives the press beta its sounds and music.
+    // Console versions, played from the player's own disc image or
+    // cartridge over a PC IWAD: file endings, label, switch, IWAD needed.
+    private static final String[][] CONSOLES = {
+        {".bin .iso", "PlayStation Doom", "-psx", "doom2.wad"},
+        {".sfc .smc", "SNES Doom", "-snes", "doom.wad"},
+        {".j64", "Jaguar Doom", "-jaguar", "doom2.wad"},
+        {".32x", "32X Doom", "-32x", "doom2.wad"},
+        {".gba", "Game Boy Advance Doom", "-gba", "doom2.wad"},
+    };
+
+    // Version picker: label, -gameversion value.
+    private static final String[][] VERSIONS = {
+        {"Automatic", ""}, {"Doom 1.0", "1.0"}, {"Doom 1.1", "1.1"},
+        {"Doom 1.2", "1.2"}, {"1.666", "1.666"}, {"1.9", "1.9"},
+        {"Ultimate Doom", "ultimate"}, {"Final Doom", "final"},
+    };
+
+    private Spinner version;
+
+    private static String[] consoleFor(String name) {
+        String n = lower(name);
+        // A disc's audio tracks (Track 2 onwards) are not playable alone.
+        if (n.matches(".*track[\\s_]*0*([2-9]|\\d\\d)\\b.*")) {
+            return null;
+        }
+        for (String[] c : CONSOLES) {
+            for (String end : c[0].split(" ")) {
+                if (n.endsWith(end)) {
+                    return c;
+                }
+            }
+        }
+        return null;
+    }
+
     private static final String[] RELEASE_WADS = {
         "doom.wad", "doom2.wad", "freedoom1.wad", "freedoom2.wad",
         "doomu.wad", "tnt.wad", "plutonia.wad",
@@ -130,11 +167,13 @@ public class LauncherActivity extends Activity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         root.addView(title);
 
-        root.addView(text("Your WAD files go in this app's folder: import them "
+        root.addView(text("Your WAD files, and console versions' disc images "
+                + "(.bin/.iso) and cartridges (.sfc, .j64, .32x, .gba), go in this "
+                + "app's folder: import them "
                 + "below, or copy them over USB to\nAndroid/data/" + getPackageName()
                 + "/files", 14, Color.LTGRAY));
 
-        Button add = button("Import WAD files…");
+        Button add = button("Import files…");
         add.setOnClickListener(v -> pickFiles());
         root.addView(add);
 
@@ -145,6 +184,23 @@ public class LauncherActivity extends Activity {
         games = new LinearLayout(this);
         games.setOrientation(LinearLayout.VERTICAL);
         root.addView(games);
+
+        LinearLayout vrow = new LinearLayout(this);
+        vrow.setOrientation(LinearLayout.HORIZONTAL);
+        vrow.setGravity(Gravity.CENTER_VERTICAL);
+        vrow.addView(text("Version  ", 15, Color.WHITE));
+        version = new Spinner(this);
+        String[] labels = new String[VERSIONS.length];
+        for (int k = 0; k < VERSIONS.length; k++) {
+            labels[k] = VERSIONS[k][0];
+        }
+        ArrayAdapter<String> va = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_dropdown_item, labels);
+        version.setAdapter(va);
+        version.setSelection(Math.min(getPreferences(MODE_PRIVATE).getInt("version", 0),
+                VERSIONS.length - 1));
+        vrow.addView(version);
+        root.addView(vrow);
 
         root.addView(heading("Load mods with it"));
         mods = new LinearLayout(this);
@@ -243,7 +299,21 @@ public class LauncherActivity extends Activity {
                 b.setEnabled(false);
                 b.setText(i[1] + "\n(also needs DOOM.WAD, DOOM2.WAD or Freedoom)");
             }
-            b.setOnClickListener(v -> start(f, beta ? rel : null));
+            b.setOnClickListener(v -> start(f, beta ? rel : null, null, null));
+            games.addView(b);
+        }
+        for (final File f : listFiles()) {
+            final String[] c = consoleFor(f.getName());
+            if (c == null) {
+                continue;
+            }
+            final File base = find(c[3]);
+            Button b = button(c[1] + "\n(" + f.getName() + ")");
+            if (base == null) {
+                b.setEnabled(false);
+                b.setText(c[1] + "\n(also needs " + c[3].toUpperCase(Locale.ROOT) + ")");
+            }
+            b.setOnClickListener(v -> start(base, null, c[2], f));
             games.addView(b);
         }
         if (games.getChildCount() == 0) {
@@ -269,7 +339,8 @@ public class LauncherActivity extends Activity {
 
         for (final File f : listFiles()) {
             String n = lower(f.getName());
-            if (!n.endsWith(".wad") && !n.endsWith(".deh") && !n.endsWith(".bex")
+            if ((!n.endsWith(".wad") && !n.endsWith(".deh") && !n.endsWith(".bex")
+                    && consoleFor(n) == null && !n.endsWith(".bin") && !n.endsWith(".cue"))
                     || n.equals("doom12.deh")) {
                 continue;
             }
@@ -300,13 +371,23 @@ public class LauncherActivity extends Activity {
 
     // --- Starting the game ------------------------------------------------
 
-    private void start(File iwad, File betaSource) {
+    private void start(File iwad, File betaSource, String consoleSwitch, File consoleFile) {
         List<String> args = new ArrayList<>();
         args.add("-iwad");
         args.add(iwad.getAbsolutePath());
         if (betaSource != null) {
             args.add("-betasounds");
             args.add(betaSource.getAbsolutePath());
+        }
+        if (consoleSwitch != null) {
+            args.add(consoleSwitch);
+            args.add(consoleFile.getAbsolutePath());
+        }
+        int vi = version.getSelectedItemPosition();
+        getPreferences(MODE_PRIVATE).edit().putInt("version", vi).apply();
+        if (vi > 0 && betaSource == null && consoleSwitch == null) {
+            args.add("-gameversion");
+            args.add(VERSIONS[vi][1]);
         }
         List<String> wads = new ArrayList<>(), dehs = new ArrayList<>();
         for (CheckBox c : modBoxes) {
