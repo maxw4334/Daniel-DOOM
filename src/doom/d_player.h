@@ -179,6 +179,7 @@ typedef struct player_s
     // [crispy] free look / mouse look
     int	lookdir, oldlookdir;
     boolean	centering;
+    boolean	sawlunge; // [Daniel] 1.0/1.1 chainsaw lunge pending
 
     // [crispy] jumping
     unsigned int	jumpTics;

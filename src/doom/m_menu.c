@@ -4099,6 +4099,15 @@ void M_SetDefaultDifficulty (void)
     // so all difficulties 'real' positions had to be scaled by -2, hence +2 being added
     // below in order to get the correct skill index when getting it from the skill enum.
     NewDef.lastOn = ((crispy->defaultskill) + SKILL_HMP ) % NUM_SKILLS;
+
+    // [Daniel] Nightmare arrived in 1.2: IWADs without M_NMARE (1.0, 1.1)
+    // offer four skills, as their executables did.
+    if (W_CheckNumForName("M_NMARE") < 0)
+    {
+        NewDef.numitems = nightmare;
+        if (NewDef.lastOn >= nightmare)
+            NewDef.lastOn = nightmare - 1;
+    }
 }
 
 //

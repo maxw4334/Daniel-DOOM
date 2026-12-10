@@ -124,6 +124,7 @@ static struct {
     GameVersion_t version;
 } valid_versions[] = {
     { doom,     exe_doom_1_0 },
+    { doom,     exe_doom_1_1 },
     { doom,     exe_doom_1_2 },
     { doom,     exe_doom_1_5 },
     { doom,     exe_doom_1_666 },

@@ -3364,7 +3364,7 @@ void G_WriteDemoTiccmd (ticcmd_t* cmd)
 
     // [Daniel] Doom 1.0 keeps moves as thrust (move * 2048) and stores
     // thrust / 900 in demos; playback applies byte * 900.
-    if (gameversion == exe_doom_1_0 && !longtics)
+    if (DOOM10_RULES && !longtics)
     {
         *demo_p++ = (cmd->forwardmove * 2048) / 900;
         *demo_p++ = (cmd->sidemove * 2048) / 900;
@@ -3854,6 +3854,7 @@ static size_t WriteCmdLineLump(MEMFILE *stream)
     switch (gameversion)
     {
         case exe_doom_1_0:
+        case exe_doom_1_1:
         case exe_doom_1_2:
             mem_fputs(" -complevel 0", stream);
             break;

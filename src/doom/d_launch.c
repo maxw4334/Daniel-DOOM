@@ -343,7 +343,7 @@ static int numgames, game;
 typedef struct { const char *label, *name; } version_t;
 
 static const version_t versions_doom[] = {
-    {"Automatic", ""}, {"1.0", "1.0"}, {"1.2", "1.2"}, {"1.666", "1.666"},
+    {"Automatic", ""}, {"1.0", "1.0"}, {"1.1", "1.1"}, {"1.2", "1.2"}, {"1.666", "1.666"},
     {"1.9", "1.9"}, {"Ultimate Doom", "ultimate"},
 };
 static const version_t versions_doom2[] = {

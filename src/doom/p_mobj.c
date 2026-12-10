@@ -165,7 +165,8 @@ void P_ExplodeMissile (mobj_t* mo)
 #define FRICTION		0xe800
 
 void P_XYMovement (mobj_t* mo) 
-{ 	
+{
+ 	
     fixed_t 	ptryx;
     fixed_t	ptryy;
     player_t*	player;
@@ -203,7 +204,7 @@ void P_XYMovement (mobj_t* mo)
     do
     {
 	// [Daniel] Doom 1.0 makes the whole move in one step.
-	if (gameversion != exe_doom_1_0 && (xmove > MAXMOVE/2 || ymove > MAXMOVE/2))
+	if (!DOOM10_RULES && (xmove > MAXMOVE/2 || ymove > MAXMOVE/2))
 	{
 	    ptryx = mo->x + xmove/2;
 	    ptryy = mo->y + ymove/2;
@@ -675,7 +676,8 @@ P_SpawnMobjSafe
     if (gameskill != sk_nightmare)
 	mobj->reactiontime = info->reactiontime;
     
-    // [Daniel] Doom 1.0 has no lastlook and draws no random number here.
+    // [Daniel] Doom 1.0 has no lastlook and draws no random number here
+    // (1.1 does, as 1.2).
     if (gameversion == exe_doom_1_0)
     mobj->lastlook = 0;
     else

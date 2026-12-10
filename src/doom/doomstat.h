@@ -58,6 +58,10 @@ extern  boolean	devparm;	// DEBUG: launched with -devparm
 extern GameMode_t	gamemode;
 extern GameMission_t	gamemission;
 extern GameVersion_t    gameversion;
+
+// [Daniel] DOOM.EXE 1.0 and 1.1 share their game rules (thrust, trig
+// tables, monster wake-up); 1.1 has the 1.2 demo header.
+#define DOOM10_RULES (gameversion == exe_doom_1_0 || gameversion == exe_doom_1_1)
 extern GameVariant_t    gamevariant;
 
 // Convenience macro.

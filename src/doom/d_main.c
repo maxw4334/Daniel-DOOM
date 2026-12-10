@@ -1296,6 +1296,7 @@ static const struct
     GameVersion_t version;
 } gameversions[] = {
     {"Doom 1.0",             "1.0",        exe_doom_1_0},
+    {"Doom 1.1",             "1.1",        exe_doom_1_1},
     {"Doom 1.2",             "1.2",        exe_doom_1_2},
     {"Doom 1.5",             "1.5",        exe_doom_1_5},
     {"Doom 1.666",           "1.666",      exe_doom_1_666},
@@ -1427,16 +1428,19 @@ static void InitGameVersion(void)
                 }
             }
 
-            // [Daniel] Doom 1.0 (and 0.99) use the same demo format as 1.2
-            // but different game rules; recognise the 1.0 shareware IWAD
-            // by its size.
-            if (gameversion == exe_doom_1_2 && gamemode == shareware)
+            // [Daniel] Doom 1.0 (and 0.99) and 1.1 use the same demo format
+            // as 1.2 but different game rules; recognise their IWADs by
+            // size (1.0 shareware; 1.1 shareware and registered).
+            if (gameversion == exe_doom_1_2)
             {
                 FILE *f = M_fopen(iwadfile, "rb");
                 if (f)
                 {
-                    if (M_FileLength(f) == 4207819)
+                    long len = M_FileLength(f);
+                    if (len == 4207819)
                         gameversion = exe_doom_1_0;
+                    else if (len == 4274218 || len == 10396254)
+                        gameversion = exe_doom_1_1;
                     fclose(f);
                 }
             }
@@ -1635,7 +1639,7 @@ static void LoadIwadDeh(void)
 
     // Doom 1.2 needs a separate Dehacked patch which must be downloaded and
     // installed next to the IWAD.
-    if (gameversion == exe_doom_1_2 || gameversion == exe_doom_1_0)
+    if (gameversion >= exe_doom_1_0 && gameversion <= exe_doom_1_2)
     {
         char *doom12_deh = NULL;
         char *dirname;
@@ -1670,20 +1674,32 @@ static void LoadIwadDeh(void)
 
         // [Daniel] Thing flags where DOOM.EXE 1.0 differs from 1.2: the
         // skull keys also appear in deathmatch, and the radiation suit
-        // counts towards the item total.
-        if (gameversion == exe_doom_1_0)
+        // counts towards the item total.  1.1 keeps the 1.0 radiation
+        // suit and has 1.2's skull keys (checked against both exes).
+        if (DOOM10_RULES)
         {
             for (int t = 0; t < NUMMOBJTYPES; t++)
             {
                 switch (mobjinfo[t].doomednum)
                 {
                     case 38: case 39: case 40:
-                        mobjinfo[t].flags &= ~MF_NOTDMATCH;
+                        if (gameversion == exe_doom_1_0)
+                            mobjinfo[t].flags &= ~MF_NOTDMATCH;
                         break;
                     case 2025:
                         mobjinfo[t].flags |= MF_COUNTITEM;
                         break;
                 }
+            }
+
+            // 1.1 draws the zombieman's shot and the cyberdemon's rocket
+            // frames at sector light.
+            if (gameversion == exe_doom_1_1)
+            {
+                states[S_POSS_ATK2].frame &= ~FF_FULLBRIGHT;
+                states[S_CYBER_ATK2].frame &= ~FF_FULLBRIGHT;
+                states[S_CYBER_ATK4].frame &= ~FF_FULLBRIGHT;
+                states[S_CYBER_ATK6].frame &= ~FF_FULLBRIGHT;
             }
         }
     }

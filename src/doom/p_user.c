@@ -178,22 +178,36 @@ void P_MovePlayer (player_t* player)
     // through 256-step sine/cosine tables (checked against DOOM.EXE 1.0).
     // Moves read from a demo are bytes of 900 units; live moves keep the
     // usual 2048 per step (1.0's own input gives 50 * 2048 at full run).
-    if (gameversion == exe_doom_1_0)
+    // 1.1 keeps the 900 units but thrusts through the fine tables, as
+    // 1.2 does (all three 1.1 demos play through with this).
+    if (DOOM10_RULES)
     {
-        const int scale = (demoplayback || demorecording) ? 900 :
+        const int scale = player->sawlunge ? 0xc800 / 100 :
+                          (demoplayback || demorecording) ? 900 :
                           player->crouching ? 1024 : 2048;
+        player->sawlunge = false;
 
-        if (cmd->forwardmove && onground)
+        if (gameversion == exe_doom_1_1)
         {
-            int a = player->mo->angle >> 24;
-            player->mo->momx += FixedMul(cmd->forwardmove * scale, cosine256_10[a]);
-            player->mo->momy += FixedMul(cmd->forwardmove * scale, sine256_10[a]);
+            if (cmd->forwardmove && onground)
+                P_Thrust (player, player->mo->angle, cmd->forwardmove * scale);
+            if (cmd->sidemove && onground)
+                P_Thrust (player, player->mo->angle-ANG90, cmd->sidemove * scale);
         }
-        if (cmd->sidemove && onground)
+        else
         {
-            int a = (player->mo->angle - ANG90) >> 24;
-            player->mo->momx += FixedMul(cmd->sidemove * scale, cosine256_10[a]);
-            player->mo->momy += FixedMul(cmd->sidemove * scale, sine256_10[a]);
+            if (cmd->forwardmove && onground)
+            {
+                int a = player->mo->angle >> 24;
+                player->mo->momx += FixedMul(cmd->forwardmove * scale, cosine256_10[a]);
+                player->mo->momy += FixedMul(cmd->forwardmove * scale, sine256_10[a]);
+            }
+            if (cmd->sidemove && onground)
+            {
+                int a = (player->mo->angle - ANG90) >> 24;
+                player->mo->momx += FixedMul(cmd->sidemove * scale, cosine256_10[a]);
+                player->mo->momy += FixedMul(cmd->sidemove * scale, sine256_10[a]);
+            }
         }
     }
     else
@@ -205,7 +219,7 @@ void P_MovePlayer (player_t* player)
     if (cmd->forwardmove && critical->jump)
         P_Thrust (player, player->mo->angle, FRACUNIT >> 8);
     
-    if (gameversion == exe_doom_1_0)
+    if (DOOM10_RULES)
         ;
     else
     if (cmd->sidemove && onground)
@@ -407,6 +421,10 @@ void P_PlayerThink (player_t* player)
 	cmd->forwardmove = 0xc800/512;
 	cmd->sidemove = 0;
 	player->mo->flags &= ~MF_JUSTATTACKED;
+	// [Daniel] 1.0/1.1 tic commands hold raw thrust, so the lunge is
+	// exactly 0xc800, not a move step times the demo scale.
+	if (DOOM10_RULES)
+	    player->sawlunge = true;
     }
 			
 	
