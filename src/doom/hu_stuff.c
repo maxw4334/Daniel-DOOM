@@ -98,7 +98,7 @@ static hu_textline_t	w_ltime;
 static hu_textline_t	w_coordx;
 static hu_textline_t	w_coordy;
 static hu_textline_t	w_coorda;
-static hu_textline_t	w_fps;
+static hu_textline_t	w_fps, w_fps2, w_fps3; // [Daniel DOOM] + frame times
 boolean			chat_on;
 static hu_itext_t	w_chat;
 static boolean		always_off = false;
@@ -705,6 +705,14 @@ void HU_Start(void)
 		       HU_COORDX, HU_MSGY,
 		       hu_font,
 		       HU_FONTSTART);
+    HUlib_initTextLine(&w_fps2,
+		       HU_COORDX, HU_MSGY + 8,
+		       hu_font,
+		       HU_FONTSTART);
+    HUlib_initTextLine(&w_fps3,
+		       HU_COORDX, HU_MSGY + 16,
+		       hu_font,
+		       HU_FONTSTART);
 
     
     switch ( logical_gamemission )
@@ -976,6 +984,8 @@ void HU_Drawer(void)
     if (plr->powers[pw_showfps] || crispy->showfps)
     {
 	HUlib_drawTextLine(&w_fps, false);
+	HUlib_drawTextLine(&w_fps2, false);
+	HUlib_drawTextLine(&w_fps3, false);
     }
 
     if (crispy->crosshair == CROSSHAIR_STATIC)
@@ -1017,6 +1027,8 @@ void HU_Erase(void)
     HUlib_eraseTextLine(&w_coordy);
     HUlib_eraseTextLine(&w_coorda);
     HUlib_eraseTextLine(&w_fps);
+    HUlib_eraseTextLine(&w_fps2);
+    HUlib_eraseTextLine(&w_fps3);
 
 }
 
@@ -1054,12 +1066,46 @@ static const crispy_statsline_func_t crispy_statslines[NUM_STATSFORMATS] =
 	Crispy_Statsline_Boolean,
 };
 
+// [Daniel DOOM] Fill a HUD line and right-align it on the screen's edge.
+static void SetRightLine(hu_textline_t *l, const char *str)
+{
+    const char *s;
+    int w = 0;
+
+    HUlib_clearTextLine(l);
+    for (s = str; *s; s++)
+    {
+        if (*s == cr_esc)
+        {
+            if (s[1])
+            {
+                s++;
+            }
+            continue;
+        }
+        if (*s != ' ' && toupper(*s) - HU_FONTSTART >= 0
+         && toupper(*s) - HU_FONTSTART < HU_FONTSIZE)
+        {
+            w += SHORT(hu_font[toupper(*s) - HU_FONTSTART]->width);
+        }
+        else
+        {
+            w += 4;
+        }
+    }
+    l->x = ORIGWIDTH + WIDESCREENDELTA - w - 2;
+    for (s = str; *s; s++)
+    {
+        HUlib_addCharToTextLine(l, *s);
+    }
+}
+
 void HU_Ticker(void)
 {
 
     int i, rc;
     char c;
-    char str[32], *s;
+    char str[64], *s;
     // [crispy] stat totals among all players
     int killsum = environmentkills;
     int itemsum = 0;
@@ -1290,11 +1336,27 @@ void HU_Ticker(void)
 
     if (plr->powers[pw_showfps] || crispy->showfps)
     {
-	M_snprintf(str, sizeof(str), "%s%-4d %sFPS", crstr[CR_GRAY], crispy->fps, cr_stat2);
-	HUlib_clearTextLine(&w_fps);
-	s = str;
-	while (*s)
-	    HUlib_addCharToTextLine(&w_fps, *(s++));
+	// [Daniel DOOM] frames per second against the display's refresh
+	// rate, the mean and the longest frame time over the last second,
+	// and how that time splits: making the frame (game and renderer)
+	// and presenting it (the copy to the screen, the GPU's work, and
+	// waiting for vsync or the frame limiter).
+	if (i_refresh_hz > 0)
+	    M_snprintf(str, sizeof(str), "%s%d %sFPS %s/ %d %sHZ",
+	               crstr[CR_GRAY], crispy->fps, cr_stat2,
+	               crstr[CR_GRAY], i_refresh_hz, cr_stat2);
+	else
+	    M_snprintf(str, sizeof(str), "%s%d %sFPS",
+	               crstr[CR_GRAY], crispy->fps, cr_stat2);
+	SetRightLine(&w_fps, str);
+	M_snprintf(str, sizeof(str), "%s%.1f %sMS  MAX %s%.1f",
+	           crstr[CR_GRAY], i_frame_ms, cr_stat2,
+	           crstr[CR_GRAY], i_frame_ms_max);
+	SetRightLine(&w_fps2, str);
+	M_snprintf(str, sizeof(str), "%sRENDER %s%.1f  %sPRESENT %s%.1f",
+	           cr_stat2, crstr[CR_GRAY], i_frame_cpu_ms,
+	           cr_stat2, crstr[CR_GRAY], i_frame_ms - i_frame_cpu_ms);
+	SetRightLine(&w_fps3, str);
     }
 }
 

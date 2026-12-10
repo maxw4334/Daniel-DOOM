@@ -901,6 +901,59 @@ static void I_ParallelPaletteBlit(void)
 }
 #endif
 
+// [Daniel DOOM] Performance figures for the FPS counter, over the last
+// second: the mean and the longest time between frames, the mean time
+// spent making a frame (game logic and the renderer) before it is
+// presented (the rest: the copy to the screen, the GPU's work, vsync and
+// the frame limiter) and the display's refresh rate.
+float i_frame_ms, i_frame_ms_max, i_frame_cpu_ms;
+int i_refresh_hz;
+
+static uint64_t perf_last_end, perf_present_start;
+static uint64_t perf_sum_us, perf_max_us, perf_cpu_us;
+static int perf_frames;
+
+static void PerfFrameDone(void)
+{
+    uint64_t now = I_GetTimeUS();
+
+    if (perf_last_end != 0 && now > perf_last_end)
+    {
+        uint64_t dt = now - perf_last_end;
+
+        perf_sum_us += dt;
+        if (dt > perf_max_us)
+        {
+            perf_max_us = dt;
+        }
+        if (perf_present_start > perf_last_end)
+        {
+            perf_cpu_us += perf_present_start - perf_last_end;
+        }
+        perf_frames++;
+    }
+    perf_last_end = now;
+}
+
+static void PerfUpdate(void)
+{
+    SDL_DisplayMode mode;
+
+    if (perf_frames > 0)
+    {
+        i_frame_ms = perf_sum_us / 1000.0f / perf_frames;
+        i_frame_ms_max = perf_max_us / 1000.0f;
+        i_frame_cpu_ms = perf_cpu_us / 1000.0f / perf_frames;
+    }
+    perf_sum_us = perf_max_us = perf_cpu_us = 0;
+    perf_frames = 0;
+
+    if (SDL_GetCurrentDisplayMode(video_display, &mode) == 0)
+    {
+        i_refresh_hz = mode.refresh_rate;
+    }
+}
+
 void I_FinishUpdate (void)
 {
     static int lasttic;
@@ -994,8 +1047,13 @@ void I_FinishUpdate (void)
 			crispy->fps = (fpscount * 1000) / mili;
 			fpscount = 0;
 			lastmili = i;
+			PerfUpdate();
 		}
 	}
+
+	// [Daniel DOOM] the time this frame took to make, before it is
+	// handed over to be shown (and vsync or the limiter waits)
+	perf_present_start = I_GetTimeUS();
 
     // Draw disk icon before blit, if necessary.
     V_DrawDiskIcon();
@@ -1112,6 +1170,8 @@ void I_FinishUpdate (void)
             }
         }
     }
+
+    PerfFrameDone();
 
     // Restore background and undo the disk indicator, if it was drawn.
     V_RestoreDiskBackground();

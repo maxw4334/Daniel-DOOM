@@ -33,6 +33,10 @@
 // [Daniel DOOM] Doom renders any number of lines (crispy->resolution),
 // up to MAXHEIGHT; Heretic, Hexen and Strife still use the crispy->hires
 // shift (0 = 320x200 ... MAXHIRES = 2560x1600).
+// [Daniel DOOM] FPS counter: frame times (ms) and refresh rate (Hz)
+extern float i_frame_ms, i_frame_ms_max, i_frame_cpu_ms;
+extern int i_refresh_hz;
+
 #define MAXHIRES  3
 #define MAXHEIGHT 2160
 #define MAXWIDTH  (ORIGWIDTH * MAXHEIGHT / ORIGHEIGHT * 2) // [crispy] room for 21:9
