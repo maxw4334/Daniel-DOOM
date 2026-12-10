@@ -1114,8 +1114,12 @@ static inline boolean CheckLocalView(const player_t *player)
 //
 // R_SetupFrame
 //
+fixed_t worldfrac; // [Daniel DOOM]
+
 void R_SetupFrame (player_t* player)
-{		
+{
+    worldfrac = PSX_WorldFrac(fractionaltic); // [Daniel DOOM] PlayStation speed
+		
     int		i;
     int		tempCentery;
     int		pitch;

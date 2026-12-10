@@ -308,7 +308,7 @@ typedef struct
 
 
 #define PLATWAIT		3
-#define PLATSPEED		FRACUNIT
+#define PLATSPEED		(psxworld ? 2*FRACUNIT : FRACUNIT) // [Daniel DOOM] PlayStation speed
 #define MAXPLATS		30*256
 
 
@@ -367,8 +367,8 @@ typedef struct
 
 
 
-#define VDOORSPEED		FRACUNIT*2
-#define VDOORWAIT		150
+#define VDOORSPEED		(psxworld ? FRACUNIT*6 : FRACUNIT*2)
+#define VDOORWAIT		(psxworld ? 70 : 150)
 
 void
 EV_VerticalDoor
@@ -519,7 +519,7 @@ typedef struct
 
 
 
-#define CEILSPEED		FRACUNIT
+#define CEILSPEED		(psxworld ? 2*FRACUNIT : FRACUNIT)
 #define CEILWAIT		150
 #define MAXCEILINGS		30
 
@@ -603,7 +603,7 @@ typedef struct
 
 
 
-#define FLOORSPEED		FRACUNIT
+#define FLOORSPEED		(psxworld ? 3*FRACUNIT : FRACUNIT)
 
 typedef enum
 {

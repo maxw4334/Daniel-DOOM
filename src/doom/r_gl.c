@@ -2056,10 +2056,13 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
 
     if (crispy->uncapped && thing->interp == true && leveltime > oldleveltime)
     {
-        ix = LerpFixed(thing->oldx, thing->x);
-        iy = LerpFixed(thing->oldy, thing->y);
-        iz = LerpFixed(thing->oldz, thing->z);
-        iangle = LerpAngle(thing->oldangle, thing->angle);
+        // [Daniel DOOM] PlayStation speed: things move with the world
+        const fixed_t f = (psxworld && !thing->player) ? worldfrac : fractionaltic;
+
+        ix = thing->oldx + FixedMul(thing->x - thing->oldx, f);
+        iy = thing->oldy + FixedMul(thing->y - thing->oldy, f);
+        iz = thing->oldz + FixedMul(thing->z - thing->oldz, f);
+        iangle = LerpAngleF(thing->oldangle, thing->angle, f);
     }
     else
     {

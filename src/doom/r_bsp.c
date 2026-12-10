@@ -258,18 +258,22 @@ void R_MaybeInterpolateSector(sector_t* sector)
 {
     if (crispy->uncapped &&
         // Only if we moved the sector last tic ...
-        sector->oldgametic == gametic - 1 &&
+        // [Daniel DOOM] (or, at PlayStation speed, last world tic)
+        (psxworld ? sector->oldgametic == psx_world_gametic
+                  : sector->oldgametic == gametic - 1) &&
         // ... and it has a thinker associated with it.
         sector->specialdata)
     {
         // Interpolate between current and last floor/ceiling position.
         if (sector->floorheight != sector->oldfloorheight)
-            sector->interpfloorheight =
+            sector->interpfloorheight = psxworld ?
+                LerpWorld(sector->oldfloorheight, sector->floorheight) :
                 LerpFixed(sector->oldfloorheight, sector->floorheight);
         else
             sector->interpfloorheight = sector->floorheight;
         if (sector->ceilingheight != sector->oldceilingheight)
-            sector->interpceilingheight =
+            sector->interpceilingheight = psxworld ?
+                LerpWorld(sector->oldceilingheight, sector->ceilingheight) :
                 LerpFixed(sector->oldceilingheight, sector->ceilingheight);
         else
             sector->interpceilingheight = sector->ceilingheight;

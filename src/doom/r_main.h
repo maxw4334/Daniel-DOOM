@@ -22,6 +22,7 @@
 
 #include "d_player.h"
 #include "i_video.h" // [crispy] fractionaltic
+#include "psx_timing.h" // [Daniel DOOM] PlayStation speed
 #include "r_data.h"
 
 
@@ -170,24 +171,38 @@ inline static int LerpInt(int oldvalue, int newvalue)
 }
 
 // [AM] Interpolate between two angles.
-inline static angle_t LerpAngle(angle_t oangle, angle_t nangle)
+inline static angle_t LerpAngleF(angle_t oangle, angle_t nangle, fixed_t frac)
 {
     if (nangle == oangle)
         return nangle;
     else if (nangle > oangle)
     {
         if (nangle - oangle < ANG270)
-            return oangle + (angle_t)((nangle - oangle) * FIXED2DOUBLE(fractionaltic));
+            return oangle + (angle_t)((nangle - oangle) * FIXED2DOUBLE(frac));
         else // Wrapped around
-            return oangle - (angle_t)((oangle - nangle) * FIXED2DOUBLE(fractionaltic));
+            return oangle - (angle_t)((oangle - nangle) * FIXED2DOUBLE(frac));
     }
     else // nangle < oangle
     {
         if (oangle - nangle < ANG270)
-            return oangle - (angle_t)((oangle - nangle) * FIXED2DOUBLE(fractionaltic));
+            return oangle - (angle_t)((oangle - nangle) * FIXED2DOUBLE(frac));
         else // Wrapped around
-            return oangle + (angle_t)((nangle - oangle) * FIXED2DOUBLE(fractionaltic));
+            return oangle + (angle_t)((nangle - oangle) * FIXED2DOUBLE(frac));
     }
+}
+
+inline static angle_t LerpAngle(angle_t oangle, angle_t nangle)
+{
+    return LerpAngleF(oangle, nangle, fractionaltic);
+}
+
+// [Daniel DOOM] PlayStation speed: the world moves on its 15 Hz tics, so
+// things and sectors are drawn by how far into the world's tic it is.
+extern fixed_t worldfrac;
+
+inline static fixed_t LerpWorld(fixed_t oldvalue, fixed_t newvalue)
+{
+    return (oldvalue + FixedMul(newvalue - oldvalue, worldfrac));
 }
 
 //

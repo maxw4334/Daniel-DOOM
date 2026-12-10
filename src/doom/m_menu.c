@@ -764,6 +764,7 @@ enum
     crispness_sep_maps,
     crispness_mapfixes,
     crispness_ownvoices,
+    crispness_psxtiming,
     crispness_sep_maps_,
 
     crispness_sep_performance,
@@ -788,6 +789,7 @@ static menuitem_t Crispness5Menu[]=
     {-1,"",0,'\0'},
     {3,"",	M_CrispyToggleMapFixes,'f'},
     {3,"",	M_CrispyToggleOwnVoices,'v'},
+    {3,"",	M_CrispyTogglePSXTiming,'s'},
     {-1,"",0,'\0'},
     {-1,"",0,'\0'},
     {3,"",	M_CrispyToggleRenderThreads,'t'},
@@ -2020,6 +2022,7 @@ static void M_DrawCrispness5(void)
     M_DrawCrispnessSeparator(crispness_sep_maps, "Maps and Mods");
     M_DrawCrispnessItem(crispness_mapfixes, "Free Monsters Stuck in Walls", crispy->mapfixes, true);
     M_DrawCrispnessItem(crispness_ownvoices, "Own Voice per Trooper", crispy->ownvoices, true);
+    M_DrawCrispnessItem(crispness_psxtiming, "PlayStation Game Speed", psx_timing, psxmode);
 
     M_DrawCrispnessSeparator(crispness_sep_performance, "Performance");
     M_DrawCrispnessTextItem(crispness_renderthreads, "Render Threads",

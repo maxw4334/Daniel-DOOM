@@ -85,7 +85,8 @@
 #include "c_console.h"
 #include "d_launch.h" // [Daniel DOOM] Change Game
 #include "p_haptic.h" // [Daniel DOOM] adaptive triggers
-#include "psx_conv.h" // [Daniel DOOM] PlayStation Doom
+#include "psx_conv.h"
+#include "psx_timing.h" // [Daniel DOOM] PlayStation Doom
 #include "psx_gz.h"
 #include "snes_conv.h"
 #include "jag_conv.h"
@@ -526,6 +527,7 @@ void D_BindVariables(void)
     M_BindIntVariable("crispy_soundfull",       &crispy->soundfull);
     M_BindIntVariable("crispy_soundmono",       &crispy->soundmono);
     M_BindIntVariable("crispy_ownvoices",       &crispy->ownvoices);
+    M_BindIntVariable("psx_timing",             &psx_timing); // [Daniel DOOM]
     M_BindIntVariable("crispy_statsformat",     &crispy->statsformat);
     M_BindIntVariable("crispy_translucency",    &crispy->translucency);
 #ifdef CRISPY_TRUECOLOR
@@ -1873,6 +1875,7 @@ void D_DoomMain (void)
 
     // [crispy] unconditionally initialize DEH tables
     DEH_Init();
+    PSX_TimingInit(); // [Daniel DOOM] Doom's own state lengths, before mods
 
     I_AtExit(D_Endoom, false);
 

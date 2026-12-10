@@ -982,6 +982,12 @@ void P_MovePsprites (player_t* player)
     int		i;
     pspdef_t*	psp;
 	
+    // [Daniel DOOM] PlayStation speed: the weapon runs with the world
+    if (!psx_worldtick)
+    {
+	return;
+    }
+
     psp = &player->psprites[0];
     for (i=0 ; i<NUMPSPRITES ; i++, psp++)
     {

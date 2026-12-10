@@ -1120,7 +1120,7 @@ void A_Tracer (mobj_t* actor)
     mobj_t*	th;
     extern int demostarttic;
 		
-    if ((gametic  - demostarttic) & 3) // [crispy] fix revenant internal demo bug
+    if (psxworld ? (psx_worldtics & 3) : ((gametic  - demostarttic) & 3)) // [crispy] fix revenant internal demo bug
 	return;
     
     // spawn a puff of smoke behind the rocket		
@@ -1567,10 +1567,10 @@ void A_SkullAttack (mobj_t* actor)
     S_StartSound (actor, actor->info->attacksound);
     A_FaceTarget (actor);
     an = actor->angle >> ANGLETOFINESHIFT;
-    actor->momx = FixedMul (SKULLSPEED, finecosine[an]);
-    actor->momy = FixedMul (SKULLSPEED, finesine[an]);
+    actor->momx = FixedMul (psxworld ? 2*SKULLSPEED : SKULLSPEED, finecosine[an]);
+    actor->momy = FixedMul (psxworld ? 2*SKULLSPEED : SKULLSPEED, finesine[an]);
     dist = P_AproxDistance (dest->x - actor->x, dest->y - actor->y);
-    dist = dist / SKULLSPEED;
+    dist = dist / (psxworld ? 2*SKULLSPEED : SKULLSPEED);
     
     if (dist < 1)
 	dist = 1;

@@ -57,7 +57,7 @@ void T_PlatRaise(plat_t* plat)
 	if (plat->type == raiseAndChange
 	    || plat->type == raiseToNearestAndChange)
 	{
-	    if (!(leveltime&7))
+	    if (!(WORLDTIC&7))
 		S_StartSound(&plat->sector->soundorg, sfx_stnmov);
 	}
 	
@@ -210,7 +210,7 @@ EV_DoPlat
 		plat->low = sec->floorheight;
 
 	    plat->high = sec->floorheight;
-	    plat->wait = TICRATE*PLATWAIT;
+	    plat->wait = MOVERTICRATE*PLATWAIT;
 	    plat->status = down;
 	    S_StartSound(&sec->soundorg,sfx_pstart);
 	    break;
@@ -223,7 +223,7 @@ EV_DoPlat
 		plat->low = sec->floorheight;
 
 	    plat->high = sec->floorheight;
-	    plat->wait = TICRATE*PLATWAIT;
+	    plat->wait = MOVERTICRATE*PLATWAIT;
 	    plat->status = down;
 	    S_StartSound(&sec->soundorg,sfx_pstart);
 	    break;
@@ -240,7 +240,7 @@ EV_DoPlat
 	    if (plat->high < sec->floorheight)
 		plat->high = sec->floorheight;
 
-	    plat->wait = TICRATE*PLATWAIT;
+	    plat->wait = MOVERTICRATE*PLATWAIT;
 	    plat->status = P_Random()&1;
 
 	    S_StartSound(&sec->soundorg,sfx_pstart);

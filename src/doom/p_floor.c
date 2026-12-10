@@ -218,7 +218,7 @@ void T_MoveFloor(floormove_t* floor)
 		      floor->floordestheight,
 		      floor->crush,0,floor->direction);
     
-    if (!(leveltime&7))
+    if (!(WORLDTIC&7))
 	S_StartSound(&floor->sector->soundorg, sfx_stnmov);
     
     if (res == pastdest)
@@ -274,7 +274,7 @@ void T_MoveGoobers (floormove_t *floor)
     res2 = T_MovePlane(floor->sector, 2 * FLOORSPEED, floor->floordestheight,
                        true, 1, (floor->direction >> 1) * 2 - 1);
 
-    if (!(leveltime & 7))
+    if (!(WORLDTIC & 7))
     {
 	S_StartSound(&floor->sector->soundorg, sfx_stnmov);
     }
@@ -568,11 +568,11 @@ EV_BuildStairs
 	switch(type)
 	{
 	  case build8:
-	    speed = FLOORSPEED/4;
+	    speed = psxworld ? FLOORSPEED/2 : FLOORSPEED/4;
 	    stairsize = 8*FRACUNIT;
 	    break;
 	  case turbo16:
-	    speed = FLOORSPEED*4;
+	    speed = psxworld ? FLOORSPEED*2 : FLOORSPEED*4;
 	    stairsize = 16*FRACUNIT;
 	    break;
 	}

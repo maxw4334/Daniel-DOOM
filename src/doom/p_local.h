@@ -32,6 +32,7 @@ extern boolean freeze_mode;
 
 #ifndef __R_LOCAL__
 #include "r_local.h"
+#include "psx_timing.h" // [Daniel DOOM] PlayStation speed
 #endif
 
 #define TOCENTER                -8

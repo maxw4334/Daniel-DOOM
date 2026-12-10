@@ -187,16 +187,21 @@ void P_XYMovement (mobj_t* mo)
     }
 	
     player = mo->player;
-		
-    if (mo->momx > MAXMOVE)
-	mo->momx = MAXMOVE;
-    else if (mo->momx < -MAXMOVE)
-	mo->momx = -MAXMOVE;
 
-    if (mo->momy > MAXMOVE)
-	mo->momy = MAXMOVE;
-    else if (mo->momy < -MAXMOVE)
-	mo->momy = -MAXMOVE;
+    // [Daniel DOOM] PlayStation speed: missiles fly up to 40 units a tic
+    {
+    const fixed_t maxmove = (psxworld && !player) ? 64*FRACUNIT : MAXMOVE;
+
+    if (mo->momx > maxmove)
+	mo->momx = maxmove;
+    else if (mo->momx < -maxmove)
+	mo->momx = -maxmove;
+
+    if (mo->momy > maxmove)
+	mo->momy = maxmove;
+    else if (mo->momy < -maxmove)
+	mo->momy = -maxmove;
+    }
 		
     xmove = mo->momx;
     ymove = mo->momy;
@@ -302,8 +307,11 @@ void P_XYMovement (mobj_t* mo)
     }
     else
     {
-	mo->momx = FixedMul (mo->momx, FRICTION);
-	mo->momy = FixedMul (mo->momy, FRICTION);
+	// [Daniel DOOM] PlayStation speed: its friction, per 15 Hz tic
+	const fixed_t friction = (psxworld && !player) ? 0xd200 : FRICTION;
+
+	mo->momx = FixedMul (mo->momx, friction);
+	mo->momy = FixedMul (mo->momy, friction);
     }
 }
 
@@ -340,9 +348,9 @@ void P_ZMovement (mobj_t* mo)
 	    delta =(mo->target->z + (mo->height>>1)) - mo->z;
 
 	    if (delta<0 && dist < -(delta*3) )
-		mo->z -= FLOATSPEED;
+		mo->z -= (psxworld ? 2*FLOATSPEED : FLOATSPEED);
 	    else if (delta>0 && dist < (delta*3) )
-		mo->z += FLOATSPEED;			
+		mo->z += (psxworld ? 2*FLOATSPEED : FLOATSPEED);			
 	}
 	
     }
@@ -444,10 +452,13 @@ void P_ZMovement (mobj_t* mo)
     }
     else if (! (mo->flags & MF_NOGRAVITY) )
     {
+	// [Daniel DOOM] PlayStation speed: its gravity, per 15 Hz tic
+	const fixed_t gravity = (psxworld && !mo->player) ? 2*GRAVITY : GRAVITY;
+
 	if (mo->momz == 0)
-	    mo->momz = -GRAVITY*2;
+	    mo->momz = -gravity*2;
 	else
-	    mo->momz -= GRAVITY;
+	    mo->momz -= gravity;
     }
 	
     if (mo->z + mo->height > mo->ceilingz)
@@ -630,10 +641,10 @@ void P_MobjThinker (mobj_t* mobj)
 
 	mobj->movecount++;
 
-	if (mobj->movecount < 12*TICRATE)
+	if (mobj->movecount < 12*MOVERTICRATE)
 	    return;
 
-	if ( leveltime&31 )
+	if ( WORLDTIC&31 )
 	    return;
 
 	if (P_Random () > 4)

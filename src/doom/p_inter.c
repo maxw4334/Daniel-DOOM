@@ -930,6 +930,9 @@ P_DamageMobj
 				target->y);
 		
 	thrust = damage*(FRACUNIT>>3)*100/target->info->mass;
+	// [Daniel DOOM] PlayStation speed: its push, per 15 Hz tic
+	if (psxworld && !target->player)
+	    thrust *= 2;
 
 	// make fall forwards sometimes
 	if ( damage < 40

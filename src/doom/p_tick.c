@@ -98,6 +98,20 @@ void P_AllocateThinker (thinker_t*	thinker)
 // [Daniel DOOM] see c_console.c
 boolean freeze_mode = false;
 
+// [Daniel DOOM] With PlayStation speed, what runs at the world's 15 Hz:
+// monsters, missiles and other things (not players), and the movers.
+static boolean PSX_WorldThinker(thinker_t *th)
+{
+    const actionf_p1 f = th->function.acp1;
+
+    if (f == (actionf_p1) P_MobjThinker)
+    {
+        return ((mobj_t *) th)->player == NULL;
+    }
+    return f == (actionf_p1) T_VerticalDoor || f == (actionf_p1) T_PlatRaise
+        || f == (actionf_p1) T_MoveFloor || f == (actionf_p1) T_MoveCeiling;
+}
+
 void P_RunThinkers (void)
 {
     thinker_t *currentthinker, *nextthinker;
@@ -120,7 +134,8 @@ void P_RunThinkers (void)
 	    if (currentthinker->function.acp1
 	     && !(freeze_mode && !demoplayback && !netgame
 	          && currentthinker->function.acp1 == (actionf_p1) P_MobjThinker
-	          && ((mobj_t *) currentthinker)->player == NULL))
+	          && ((mobj_t *) currentthinker)->player == NULL)
+	     && (psx_worldtick || !PSX_WorldThinker(currentthinker)))
 		currentthinker->function.acp1 (currentthinker);
             nextthinker = currentthinker->next;
 	}
@@ -155,6 +170,8 @@ void P_Ticker (void)
     }
     
 		
+    PSX_TimingTic(); // [Daniel DOOM] PlayStation speed: a world tic?
+
     for (i=0 ; i<MAXPLAYERS ; i++)
 	if (playeringame[i])
 	    P_PlayerThink (&players[i]);

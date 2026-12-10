@@ -22,6 +22,7 @@
 #include "i_input.h" // [crispy] start/stop text input
 #include "m_menu.h" // [crispy] M_SetDefaultDifficulty()
 #include "p_local.h" // [crispy] thinkercap
+#include "psx_conv.h" // [Daniel DOOM] psxmode
 #include "s_sound.h"
 #include "r_defs.h" // [crispy] laserpatch
 #include "r_sky.h" // [crispy] R_InitSkyMap()
@@ -800,6 +801,23 @@ void M_CrispyToggleOwnVoices(int choice)
 {
     choice = 0;
     crispy->ownvoices = !crispy->ownvoices;
+}
+
+// [Daniel DOOM] PlayStation Doom: the world at the PlayStation's 15 tics
+// a second, with its own speeds; at once in a level, never in demos or
+// multiplayer.
+void M_CrispyTogglePSXTiming(int choice)
+{
+    choice = 0;
+    if (!psxmode)
+    {
+        return;
+    }
+    psx_timing = !psx_timing;
+    if (gamestate == GS_LEVEL)
+    {
+        PSX_ApplyTiming(!demoplayback && !demorecording && !netgame);
+    }
 }
 
 void M_CrispyToggleStatsFormat(int choice)

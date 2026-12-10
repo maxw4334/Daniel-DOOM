@@ -1561,7 +1561,7 @@ boolean PIT_ChangeSector (mobj_t*	thing)
     
     nofit = true;
 
-    if (crushchange && !(leveltime&3) )
+    if (crushchange && !(WORLDTIC&3) )
     {
 	P_DamageMobj(thing,NULL,NULL,10);
 

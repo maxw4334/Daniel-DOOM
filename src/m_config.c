@@ -2682,6 +2682,13 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(crispy_ownvoices),
 
     //!
+    // [Daniel DOOM] PlayStation Doom: run the world at the PlayStation's
+    // 15 tics a second, with its own speeds.
+    //
+
+    CONFIG_VARIABLE_INT(psx_timing),
+
+    //!
     // @game heretic
     //
     // Level Weapon Sounds

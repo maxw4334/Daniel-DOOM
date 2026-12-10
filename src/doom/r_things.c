@@ -626,10 +626,13 @@ void R_ProjectSprite (mobj_t* thing)
         // Don't interpolate during a paused state.
         leveltime > oldleveltime)
     {
-        interpx = LerpFixed(thing->oldx, thing->x);
-        interpy = LerpFixed(thing->oldy, thing->y);
-        interpz = LerpFixed(thing->oldz, thing->z);
-        interpangle = LerpAngle(thing->oldangle, thing->angle);
+        // [Daniel DOOM] PlayStation speed: things move with the world
+        const fixed_t f = (psxworld && !thing->player) ? worldfrac : fractionaltic;
+
+        interpx = thing->oldx + FixedMul(thing->x - thing->oldx, f);
+        interpy = thing->oldy + FixedMul(thing->y - thing->oldy, f);
+        interpz = thing->oldz + FixedMul(thing->z - thing->oldz, f);
+        interpangle = LerpAngleF(thing->oldangle, thing->angle, f);
     }
     else
     {

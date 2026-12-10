@@ -3,6 +3,7 @@ add_library(doom STATIC
             c_console.c     c_console.h
             d_launch.c      d_launch.h
             psx_conv.c      psx_conv.h
+            psx_timing.c    psx_timing.h
             psx_spec.c      psx_spec.h
             psx_gz.c        psx_gz.h
             snes_conv.c     snes_conv.h

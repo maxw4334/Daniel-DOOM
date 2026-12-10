@@ -1181,6 +1181,10 @@ void G_DoLoadLevel (void)
         }
     }
 
+    // [Daniel DOOM] PlayStation speed: never in demos or multiplayer
+    PSX_ApplyTiming(!demoplayback && !demorecording && !netgame
+                    && !psx_timing_demo);
+    PSX_StartLevelTiming();
     P_SetupLevel (gameepisode, gamemap, 0, gameskill);    
     displayplayer = consoleplayer;		// view the guy you are playing    
     gameaction = ga_nothing; 
@@ -3745,6 +3749,7 @@ void G_DoPlayDemo (void)
 
     // don't spend a lot of time in loadlevel 
     precache = false;
+    psx_timing_demo = true; // [Daniel DOOM] Doom's own timing for demos
     // [crispy] support playing demos from savegames
     if (startloadgame >= 0)
     {
@@ -3755,6 +3760,7 @@ void G_DoPlayDemo (void)
     {
     G_InitNew (skill, episode, map); 
     }
+    psx_timing_demo = false;
     precache = true; 
     starttime = I_GetTime (); 
     demostarttic = gametic; // [crispy] fix revenant internal demo bug
