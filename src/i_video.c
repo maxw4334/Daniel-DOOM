@@ -495,6 +495,26 @@ static boolean ExclusiveSize(void)
         || fullscreen_width != 0 || fullscreen_height != 0;
 }
 
+// [Daniel DOOM] The fastest refresh rate a display offers at a mode's
+// size. The desktop mode can report less than the panel runs at: with
+// Windows' Dynamic refresh rate on, a 120 Hz screen reports 60.
+static void FastestRefresh(int display, SDL_DisplayMode *dm)
+{
+    int i, n = SDL_GetNumDisplayModes(display);
+
+    for (i = 0; i < n; i++)
+    {
+        SDL_DisplayMode m;
+
+        if (SDL_GetDisplayMode(display, i, &m) == 0
+         && m.w == dm->w && m.h == dm->h && m.format == dm->format
+         && m.refresh_rate > dm->refresh_rate)
+        {
+            *dm = m;
+        }
+    }
+}
+
 void I_SetDisplayMode(int mode)
 {
     mode = BETWEEN(0, 2, mode);
@@ -537,6 +557,7 @@ void I_SetDisplayMode(int mode)
                     dm = got;
                 }
             }
+            FastestRefresh(d < 0 ? 0 : d, &dm);
             SDL_SetWindowDisplayMode(screen, &dm);
         }
         // from borderless to exclusive, SDL wants windowed in between
@@ -913,6 +934,48 @@ static uint64_t perf_last_end, perf_present_start;
 static uint64_t perf_sum_us, perf_max_us, perf_cpu_us;
 static int perf_frames;
 
+#ifdef _WIN32
+// The start of DWM_TIMING_INFO (dwmapi.h, packed to 1 byte, 292 bytes in
+// all), declared here: dwmapi.h brings a boolean that is not Doom's.
+// dwmapi.dll is loaded at run time.
+typedef struct
+{
+    UINT32 cbSize;
+    UINT32 rate_num, rate_den;      // rateRefresh
+    BYTE rest[292 - 12];
+} dd_dwm_timing_t;
+
+static int DwmRefreshRate(void)
+{
+    static HRESULT (WINAPI *get)(HWND, dd_dwm_timing_t *);
+    static boolean tried;
+    dd_dwm_timing_t t;
+
+    if (!tried)
+    {
+        HMODULE dll = LoadLibraryA("dwmapi.dll");
+
+        tried = true;
+        if (dll != NULL)
+        {
+            get = (HRESULT (WINAPI *)(HWND, dd_dwm_timing_t *))
+                  (void *) GetProcAddress(dll, "DwmGetCompositionTimingInfo");
+        }
+    }
+    if (get == NULL)
+    {
+        return 0;
+    }
+    memset(&t, 0, sizeof(t));
+    t.cbSize = sizeof(t);
+    if (get(NULL, &t) != 0 || t.rate_den == 0)
+    {
+        return 0;
+    }
+    return (int) ((t.rate_num + t.rate_den / 2) / t.rate_den);
+}
+#endif
+
 static void PerfFrameDone(void)
 {
     uint64_t now = I_GetTimeUS();
@@ -952,6 +1015,18 @@ static void PerfUpdate(void)
     {
         i_refresh_hz = mode.refresh_rate;
     }
+#ifdef _WIN32
+    // What Windows composites at now: with Dynamic refresh rate the mode
+    // says 60 while the panel may run at 120, or the other way round.
+    {
+        int hz = DwmRefreshRate();
+
+        if (hz > 0 && !(fullscreen && fullscreen_exclusive))
+        {
+            i_refresh_hz = hz;
+        }
+    }
+#endif
 }
 
 void I_FinishUpdate (void)
@@ -1826,6 +1901,12 @@ static void SetVideoMode(void)
 
         I_InitWindowTitle();
         I_InitWindowIcon();
+
+        // [Daniel DOOM] exclusive fullscreen at the panel's fastest rate
+        if (fullscreen && fullscreen_exclusive && ExclusiveSize())
+        {
+            I_SetDisplayMode(2);
+        }
 
         // [Daniel DOOM] hardware renderer, or software if OpenGL 3.3 is
         // not there.
