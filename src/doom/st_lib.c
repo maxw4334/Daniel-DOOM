@@ -135,7 +135,8 @@ STlib_drawNum
         }
 
         // Daniel DOOM: the beta showed "994" (the n/a marker) for the fist.
-        if (gamebeta && num == 1994)
+        // DOOM.EXE 1.1 leaves the box empty too (checked in DOSBox).
+        if ((gamebeta || gameversion == exe_doom_1_1) && num == 1994)
         {
             return;
         }

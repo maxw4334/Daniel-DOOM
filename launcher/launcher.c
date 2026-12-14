@@ -1592,7 +1592,7 @@ static void FindMods(void)
 typedef struct { const wchar_t *label, *name; } version_t;
 
 static const version_t v_doom[] = {
-    {L"Automatic", L""}, {L"1.0", L"1.0"}, {L"1.2", L"1.2"},
+    {L"Automatic", L""}, {L"1.0", L"1.0"}, {L"1.1", L"1.1"}, {L"1.2", L"1.2"},
     {L"1.666", L"1.666"}, {L"1.9", L"1.9"}, {L"Ultimate Doom", L"ultimate"},
     {NULL, NULL}
 };
