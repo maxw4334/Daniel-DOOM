@@ -1678,7 +1678,11 @@ void G_Ticker (void)
             // for each player so messages are not displayed at the
             // same time.
 
-            if (cmd->forwardmove > TURBOTHRESHOLD)
+            // [Daniel] 1.0/1.1 demo moves are thrust / 900, not steps of
+            // 2048: full running speed is 113 there, not 50.
+            if ((DOOM10_RULES && (demoplayback || demorecording))
+                ? cmd->forwardmove * 900 > TURBOTHRESHOLD * 2048
+                : cmd->forwardmove > TURBOTHRESHOLD)
             {
                 turbodetected[i] = true;
             }
