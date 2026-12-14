@@ -125,24 +125,17 @@ STlib_drawNum
     if (screenblocks < CRISPY_HUD || (automapactive && !crispy->automapoverlay))
     V_CopyRect(x + WIDESCREENDELTA, n->y - ST_Y, st_backing_screen, w*numdigits, h, x + WIDESCREENDELTA, n->y);
 
-    // Early versions did not draw if number was negative, nor did they have
-    // the "1994" special case
-    if (gameversion < exe_doom_1_5)
+    // Early versions did not draw if number was negative
+    if (gameversion < exe_doom_1_5 && neg)
     {
-        if (neg)
-        {
-            return;
-        }
-
-        // Daniel DOOM: the beta showed "994" (the n/a marker) for the fist.
-        // DOOM.EXE 1.1 leaves the box empty too (checked in DOSBox).
-        if ((gamebeta || gameversion == exe_doom_1_1) && num == 1994)
-        {
-            return;
-        }
+        return;
     }
-    // if non-number, do not draw it
-    else if (num == 1994)
+
+    // if non-number, do not draw it. [Daniel DOOM] This holds for every
+    // version: DOOM.EXE 1.0, 1.1 and 1.2 all leave the ammo box empty for
+    // the fist and chainsaw (checked in DOSBox), where Chocolate Doom
+    // drew "994" for versions before 1.5.
+    if (num == 1994)
 	return;
 
     x = n->x;
