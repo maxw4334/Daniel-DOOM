@@ -16,6 +16,7 @@
 
 // P_mobj.c
 
+#include <math.h>
 #include "doomdef.h"
 #include "i_system.h"
 #include "m_random.h"
@@ -1600,13 +1601,13 @@ mobj_t *P_SpawnPlayerMissile(mobj_t * source, mobjtype_t type)
         if (!linetarget)
         {
             an = source->angle;
-            slope = ((source->player->lookdir) << FRACBITS) / 173;
+            slope = P_PlayerSlope(source->player);
         }
     }
     x = source->x;
     y = source->y;
     z = source->z + 4 * 8 * FRACUNIT +
-        ((source->player->lookdir) << FRACBITS) / 173;
+        (P_LookPixels(source->player) << FRACBITS) / 173;
     if (source->flags2 & MF2_FEETARECLIPPED)
     {
         z -= FOOTCLIPSIZE;
@@ -1623,6 +1624,17 @@ mobj_t *P_SpawnPlayerMissile(mobj_t * source, mobjtype_t type)
     MissileMobj->momy = FixedMul(MissileMobj->info->speed,
                                  finesine[an >> ANGLETOFINESHIFT]);
     MissileMobj->momz = FixedMul(MissileMobj->info->speed, slope);
+    // [Daniel DOOM] true pitch: a missile fired steeply up or down keeps
+    // its speed instead of adding the climb to it
+    if (P_TruePitch() && slope != 0)
+    {
+        const double s = slope / (double) FRACUNIT;
+        const double k = 1.0 / sqrt(1.0 + s * s);
+
+        MissileMobj->momx = (fixed_t) (MissileMobj->momx * k);
+        MissileMobj->momy = (fixed_t) (MissileMobj->momy * k);
+        MissileMobj->momz = (fixed_t) (MissileMobj->info->speed * s * k);
+    }
     if (MissileMobj->type == MT_BLASTERFX1)
     {                           // Ultra-fast ripper spawning missile
         MissileMobj->x += (MissileMobj->momx >> 3);
@@ -1676,13 +1688,13 @@ mobj_t *P_SPMAngle(mobj_t * source, mobjtype_t type, angle_t angle)
         if (!linetarget)
         {
             an = angle;
-            slope = ((source->player->lookdir) << FRACBITS) / 173;
+            slope = P_PlayerSlope(source->player);
         }
     }
     x = source->x;
     y = source->y;
     z = source->z + 4 * 8 * FRACUNIT +
-        ((source->player->lookdir) << FRACBITS) / 173;
+        (P_LookPixels(source->player) << FRACBITS) / 173;
     if (source->flags2 & MF2_FEETARECLIPPED)
     {
         z -= FOOTCLIPSIZE;
@@ -1697,6 +1709,17 @@ mobj_t *P_SPMAngle(mobj_t * source, mobjtype_t type, angle_t angle)
     th->momx = FixedMul(th->info->speed, finecosine[an >> ANGLETOFINESHIFT]);
     th->momy = FixedMul(th->info->speed, finesine[an >> ANGLETOFINESHIFT]);
     th->momz = FixedMul(th->info->speed, slope);
+    // [Daniel DOOM] true pitch: a missile fired steeply up or down keeps
+    // its speed instead of adding the climb to it
+    if (P_TruePitch() && slope != 0)
+    {
+        const double s = slope / (double) FRACUNIT;
+        const double k = 1.0 / sqrt(1.0 + s * s);
+
+        th->momx = (fixed_t) (th->momx * k);
+        th->momy = (fixed_t) (th->momy * k);
+        th->momz = (fixed_t) (th->info->speed * s * k);
+    }
     return (P_CheckMissileSpawn(th) ? th : NULL);
 }
 

@@ -815,7 +815,7 @@ void P_BulletSlope(mobj_t * mo)
         if (!linetarget)
         {
             an += 2 << 26;
-            bulletslope = (mo->player->lookdir << FRACBITS) / 173;
+            bulletslope = P_PlayerSlope(mo->player);
         }
     }
 }
@@ -1073,11 +1073,11 @@ void A_FireMacePL1B(mobj_t *actor, player_t *player, pspdef_t *psp)
     ball = P_SpawnMobj(pmo->x, pmo->y, pmo->z + 28 * FRACUNIT
                        - FOOTCLIPSIZE * (pmo->flags2 & 1), MT_MACEFX2);
 
-    ball->momz = 2 * FRACUNIT + ((player->lookdir) << (FRACBITS - 5));
+    ball->momz = 2 * FRACUNIT + (P_LookPixels(player) << (FRACBITS - 5));
     angle = pmo->angle;
     ball->target = pmo;
     ball->angle = angle;
-    ball->z += (player->lookdir) << (FRACBITS - 4);
+    ball->z += P_LookPixels(player) << (FRACBITS - 4);
     angle >>= ANGLETOFINESHIFT;
     ball->momx = (pmo->momx >> 1)
         + FixedMul(ball->info->speed, finecosine[angle]);
@@ -1243,7 +1243,7 @@ void A_FireMacePL2(mobj_t *actor, player_t *player, pspdef_t *psp)
     {
         mo->momx += player->mo->momx;
         mo->momy += player->mo->momy;
-        mo->momz = 2 * FRACUNIT + ((player->lookdir) << (FRACBITS - 5));
+        mo->momz = 2 * FRACUNIT + (P_LookPixels(player) << (FRACBITS - 5));
         if (linetarget)
         {
             mo->special1.m = linetarget;

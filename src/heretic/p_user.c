@@ -22,6 +22,9 @@
 #include "deh_str.h"
 #include "m_random.h"
 #include "p_local.h"
+#include "r_gl.h"
+#include "i_glvideo.h"
+#include <math.h>
 #include "s_sound.h"
 
 void P_PlayerNextArtifact(player_t * player);
@@ -252,8 +255,8 @@ void P_MovePlayer(player_t * player)
         else
         {
             player->lookdir += 5 * look;
-            if (player->lookdir > 90 ||
-                    player->lookdir < -110)
+            if (player->lookdir > (P_TruePitch() ? TRUEPITCH_MAX : 90) ||
+                    player->lookdir < -(P_TruePitch() ? TRUEPITCH_MAX : 110))
             {
                 player->lookdir -= 5 * look;
             }
@@ -262,8 +265,11 @@ void P_MovePlayer(player_t * player)
     // [crispy] Handle mouselook
     if (!demoplayback)
     {
-        player->lookdir = BETWEEN(-110, 90,
-                                     player->lookdir + cmd->lookdir);
+        // [Daniel DOOM] the hardware renderer looks almost straight up
+        // and down
+        player->lookdir = BETWEEN(-(P_TruePitch() ? TRUEPITCH_MAX : 110),
+                                  P_TruePitch() ? TRUEPITCH_MAX : 90,
+                                  player->lookdir + cmd->lookdir);
     }
     if (player->centering)
     {
@@ -1074,4 +1080,33 @@ boolean P_UseArtifact(player_t * player, artitype_t arti)
             return (false);
     }
     return (true);
+}
+
+
+// [Daniel DOOM] true pitch: the hardware renderer turns the view up and
+// down instead of shearing it.
+boolean P_TruePitch(void)
+{
+    return R_GL_Active() && gl_true_pitch;
+}
+
+fixed_t P_PlayerSlope(const player_t *player)
+{
+    if (P_TruePitch())
+    {
+        const double rad = player->lookdir * TRUEPITCH_DEG * (M_PI / 180.0);
+
+        return (fixed_t) (tan(rad) * FRACUNIT);
+    }
+    return (player->lookdir << FRACBITS) / 173;
+}
+
+int P_LookPixels(const player_t *player)
+{
+    if (P_TruePitch())
+    {
+        return BETWEEN(-110, 90, (int) (((int64_t) P_PlayerSlope(player) * 173)
+                                        >> FRACBITS));
+    }
+    return player->lookdir;
 }

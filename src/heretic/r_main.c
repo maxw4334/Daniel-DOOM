@@ -20,6 +20,10 @@
 #include "doomdef.h"
 #include "m_bbox.h"
 #include "r_local.h"
+#include "r_gl.h"
+#include "i_glvideo.h"
+#include "p_local.h"
+#include <math.h>
 #include "tables.h"
 #include "v_video.h" // [crispy] V_DrawFilledBox for HOM detector
 #include "a11y.h" // [crispy] A11Y
@@ -472,7 +476,9 @@ void R_InitTables(void)
 
 // [crispy] in widescreen mode, make sure the same number of horizontal
 // pixels shows the same part of the game scene as in regular rendering mode
-static int scaledviewwidth_nonwide, viewwidth_nonwide;
+int scaledviewwidth_nonwide; // [Daniel DOOM] for the hardware renderer
+double r_gl_pitch, r_gl_shear; // [Daniel DOOM] hardware renderer camera
+static int viewwidth_nonwide;
 static fixed_t centerxfrac_nonwide;
 
 /*
@@ -915,6 +921,7 @@ void R_SetupFrame(player_t * player)
     int tableAngle;
     int tempCentery;
     int pitch; // [crispy]
+    double finepitch = 0; // [Daniel DOOM] true pitch, in look units
     int tmpColormap; // [crispy] to overwrite colormap
 
     //drawbsp = 1;
@@ -950,6 +957,9 @@ void R_SetupFrame(player_t * player)
         }
 
         pitch = LerpInt(player->oldlookdir, player->lookdir);
+        finepitch = player->oldlookdir
+                  + (player->lookdir - player->oldlookdir)
+                    * (fractionaltic / (double) FRACUNIT);
     }
     else
     {
@@ -958,6 +968,7 @@ void R_SetupFrame(player_t * player)
         viewz = player->viewz;
         viewangle = player->mo->angle + viewangleoffset;
         pitch = player->lookdir; // [crispy]
+        finepitch = player->lookdir;
     }
 
     tableAngle = viewangle >> ANGLETOFINESHIFT;
@@ -979,6 +990,23 @@ void R_SetupFrame(player_t * player)
     // [crispy] A11Y
     extralight += a11y_extra_lighting;
 
+    // [Daniel DOOM] hardware renderer: the camera turns by the pitch (in
+    // degrees, up to about 89), and the 2D layer is not sheared
+    r_gl_shear = 0.0;
+    if (R_GL_Active() && gl_true_pitch)
+    {
+        const double lim = TRUEPITCH_MAX * TRUEPITCH_DEG * (M_PI / 180.0);
+
+        r_gl_pitch = finepitch * TRUEPITCH_DEG * (M_PI / 180.0);
+        r_gl_pitch = r_gl_pitch > lim ? lim : r_gl_pitch < -lim ? -lim : r_gl_pitch;
+        pitch = 0;
+    }
+    else
+    {
+        r_gl_pitch = 0.0;
+    }
+    pitch = BETWEEN(-LOOKDIRMIN, LOOKDIRMAX, pitch);
+
     // [crispy] apply new yslope[] whenever "lookdir", "detailshift" or
     // "screenblocks" change
     tempCentery = viewheight / 2 + HIRES(pitch) *
@@ -988,6 +1016,11 @@ void R_SetupFrame(player_t * player)
         centery = tempCentery;
         centeryfrac = centery << FRACBITS;
         yslope = yslopes[LOOKDIRMIN + pitch];
+    }
+    // [Daniel DOOM] hardware renderer without true pitch: the same shear
+    if (R_GL_Active() && !gl_true_pitch && viewheight > 0)
+    {
+        r_gl_shear = -(double) (centery - viewheight / 2) / (viewheight / 2.0);
     }
     viewsin = finesine[tableAngle];
     viewcos = finecosine[tableAngle];
@@ -1059,6 +1092,28 @@ void R_RenderPlayerView(player_t * player)
     if (automapactive && !crispy->automapoverlay)
     {
         R_RenderBSPNode (numnodes-1);
+        return;
+    }
+
+    // [Daniel DOOM] hardware renderer: the GPU draws the 3D view at the
+    // window's resolution.  Its own BSP walk marks the lines seen for the
+    // automap.
+    if (R_GL_Active())
+    {
+        int y;
+
+        R_GL_RenderView(player);
+
+        // Let the 3D view show through the 2D layer, then draw the weapon
+        // on it like the software renderer does.
+        for (y = viewwindowy; y < viewwindowy + viewheight; ++y)
+        {
+            memset(I_VideoBuffer + y * SCREENWIDTH + viewwindowx,
+                   I_GL_HOLE, scaledviewwidth);
+        }
+        R_DrawPlayerSprites();
+        I_GL_UseHoles();
+        NetUpdate();
         return;
     }
 

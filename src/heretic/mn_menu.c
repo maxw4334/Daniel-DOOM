@@ -2063,7 +2063,12 @@ boolean MN_Responder(event_t * event)
 #define JOY_BUTTON_MAPPED(x) ((x) >= 0)
 #define JOY_BUTTON_PRESSED(x) (JOY_BUTTON_MAPPED(x) && (event->data1 & (1 << (x))) != 0)
 
-            if (JOY_BUTTON_PRESSED(joybfire))
+            // [Daniel DOOM] gamepad A selects and B goes back, whatever
+            // they do in the game; the triggers do nothing in menus
+#define JOY_SELECT ((event->data1 & JOY_MENU_SELECT_BIT) != 0)
+#define JOY_BACK ((event->data1 & JOY_MENU_BACK_BIT) != 0)
+
+            if (JOY_SELECT)
             {
                 // Simulate pressing "Enter" when we are supplying a save slot name
                 if (FileMenuKeySteal)
@@ -2081,7 +2086,7 @@ boolean MN_Responder(event_t * event)
                 }
                 joywait = I_GetTime() + 5;
             }
-            if (JOY_BUTTON_PRESSED(joybuse))
+            if (JOY_BACK)
             {
                 // If user was entering a save name, back out
                 if (FileMenuKeySteal)
@@ -2097,13 +2102,13 @@ boolean MN_Responder(event_t * event)
         }
         else if (askforquit)
         {
-            if (JOY_BUTTON_PRESSED(joybfire))
+            if (JOY_SELECT)
             {
                 // Simulate a 'Y' keypress
                 key = key_menu_confirm;
                 joywait = I_GetTime() + 5;
             }
-            if (JOY_BUTTON_PRESSED(joybuse))
+            if (JOY_BACK)
             {
                 // Simulate a 'N' keypress
                 key = key_menu_abort;

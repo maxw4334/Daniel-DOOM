@@ -556,6 +556,7 @@ void R_DrawSprites(void);
 void R_InitSprites(const char **namelist);
 void R_ClearSprites(void);
 void R_DrawMasked(void);
+void R_DrawPlayerSprites(void); // [Daniel DOOM]
 void R_ClipVisSprite(vissprite_t * vis, int xl, int xh);
 
 //=============================================================================

@@ -53,6 +53,7 @@ add_library(heretic STATIC
             r_plane.c
             r_segs.c
             r_swirl.c           r_swirl.h
+            r_gl.c              r_gl.h
             r_things.c
             sb_bar.c
             sounds.c            sounds.h

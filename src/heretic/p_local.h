@@ -292,4 +292,13 @@ void SB_PaletteFlash(void);
 
 #include "p_spec.h"
 
+// [Daniel DOOM] True pitch: with the hardware renderer's true pitch,
+// lookdir is an angle (TRUEPITCH_DEG per unit, up to TRUEPITCH_MAX, about
+// 89 degrees) instead of the software renderer's shear in pixels.
+#define TRUEPITCH_DEG	0.30556
+#define TRUEPITCH_MAX	291
+boolean P_TruePitch(void);
+fixed_t P_PlayerSlope(const player_t *player);  // aim slope
+int P_LookPixels(const player_t *player);       // as Heretic's -110..90 pixels
+
 #endif // __P_LOCAL__
