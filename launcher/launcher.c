@@ -40,17 +40,24 @@
 
 #define GAME_EXE   L"daniel-doom.exe"
 #define ALPHAS_EXE L"daniel-doom-alphas.exe"
+#define HERETIC_EXE L"daniel-heretic.exe"
+#define HEXEN_EXE  L"daniel-hexen.exe"
 #define INI_NAME   L"daniel-doom-launcher.ini"
 
 // Missions, as the game numbers them (d_mode.h)
-enum { M_DOOM, M_DOOM2, M_TNT, M_PLUT, M_CHEX, M_HACX, M_DOOM2F = 9,
+enum { M_DOOM, M_DOOM2, M_TNT, M_PLUT, M_CHEX, M_HACX,
+       M_HERETIC = 6, M_HEXEN = 7, M_DOOM2F = 9,
        M_NERVE = 10, M_MASTER = 11, M_ALPHAS = 1000,
        M_IPK3 = 1001,
        M_PSX = 2000,      // PlayStation Doom: a disc image or its files
        M_SNES = 2001,     // SNES Doom: the cartridge ROM (.sfc/.smc)
        M_JAG = 2002,      // Jaguar Doom (.j64/.jag)
        M_32X = 2003,      // 32X Doom (.32x)
-       M_GBA = 2004 };    // GBA Doom (.gba)
+       M_GBA = 2004,      // GBA Doom (.gba)
+       M_HEXDD = 2010 };  // Hexen: Deathkings (hexdd.wad, with HEXEN.WAD)
+
+// Heretic and Hexen run in their own programs.
+#define IS_RAVEN(m) ((m) == M_HERETIC || (m) == M_HEXEN || (m) == M_HEXDD)
 
 #define IS_CART(m) ((m) == M_JAG || (m) == M_32X || (m) == M_GBA)
 
@@ -111,7 +118,7 @@ static wchar_t inipath[MAX_PATH];
 static HWND wnd, w_game, w_version, w_level, w_skill, w_soft, w_hard;
 static HWND w_fast, w_respawn, w_nomonsters, w_mods, w_up, w_down, w_args;
 static HWND w_command, w_path, w_play, w_quit, w_modsdir, w_picture;
-static HWND w_engine, w_findengine;
+static HWND w_engine, w_findengine, w_versionlabel;
 static HFONT font, font_small, font_bold;
 static int dpi = 96;
 static BOOL filling;    // controls being filled in: ignore their notices
@@ -563,6 +570,7 @@ static const levelname_t *NameTable(int mission)
         case M_JAG:    return names_jag;
         case M_32X:    return names_32x;
         case M_GBA:    return names_gba;
+        case M_HERETIC: return names_heretic;
         default:       return NULL;
     }
 }
@@ -628,6 +636,13 @@ static void ParseMapInfo(const char *text)
                 continue;
             }
             _strupr(map);
+            // Hexen numbers its maps: map 1 "WINNOWING HALL"
+            if (isdigit((unsigned char) map[0]))
+            {
+                const int n = atoi(map);
+
+                _snprintf(map, sizeof(map), "MAP%02d", n);
+            }
             SkipSpace(&p);
             if (*p == '"')
             {
@@ -895,6 +910,8 @@ static void ScanZipMaps(const wchar_t *path)
     free(z);
 }
 
+static int HexenGame(void);
+
 static void ScanLevels(void)
 {
     const int g = CurrentGame();
@@ -945,6 +962,15 @@ static void ScanLevels(void)
         return;
     }
 
+    // Deathkings: Hexen's own WAD for the title picture and palette,
+    // hexdd.wad for its levels and their names
+    if (games[g].mission == M_HEXDD && HexenGame() >= 0
+     && WadOpen(games[HexenGame()].path, &w))
+    {
+        TakeLump(&w, "TITLE", &pic_lump, &pic_size);
+        TakeLump(&w, "PLAYPAL", &pal_lump, &pal_size);
+        WadClose(&w);
+    }
     if (WadOpen(games[g].path, &w))
     {
         for (i = 0; i < w.num; i++)
@@ -955,7 +981,20 @@ static void ScanLevels(void)
             }
         }
         TakeLump(&w, "TITLEPIC", &pic_lump, &pic_size);
+        TakeLump(&w, "TITLE", &pic_lump, &pic_size);    // Heretic, Hexen
         TakeLump(&w, "PLAYPAL", &pal_lump, &pal_size);
+        if (games[g].mission == M_HEXEN || games[g].mission == M_HEXDD)
+        {
+            for (i = 0; i < w.num; i++)
+            {
+                if (!strcmp(w.dir[i].name, "MAPINFO")
+                 && (text = WadRead(&w, i, &size)) != NULL)
+                {
+                    ParseMapInfo(text);
+                    free(text);
+                }
+            }
+        }
         WadClose(&w);
     }
     {
@@ -1320,6 +1359,20 @@ static void FindGames(void)
             Utf8ToWide(line, games[numgames].path, MAX_PATH);
             Utf8ToWide(t2 + 1, games[numgames].name, 128);
             games[numgames].mission = atoi(t1 + 1);
+            // Heretic and Hexen only where their programs are (the ARM
+            // package has Doom alone)
+            if (IS_RAVEN(games[numgames].mission))
+            {
+                wchar_t prog[MAX_PATH];
+
+                _snwprintf(prog, MAX_PATH, L"%s\\%s", exedir,
+                           games[numgames].mission == M_HERETIC
+                           ? HERETIC_EXE : HEXEN_EXE);
+                if (!FileExists(prog))
+                {
+                    numgames--;
+                }
+            }
             numgames++;
         }
         line = eol != NULL ? eol + 1 : NULL;
@@ -1604,6 +1657,10 @@ static const version_t v_final[] = {
     {L"Final Doom (alt)", L"final2"}, {NULL, NULL}
 };
 static const version_t v_auto[] = { {L"Automatic", L""}, {NULL, NULL} };
+// Hexen: the box picks the class (-class), not a version
+static const version_t v_hexen[] = {
+    {L"Fighter", L"0"}, {L"Cleric", L"1"}, {L"Mage", L"2"}, {NULL, NULL}
+};
 
 static const version_t *Versions(void)
 {
@@ -1615,6 +1672,8 @@ static const version_t *Versions(void)
         case M_DOOM2: return v_doom2;
         case M_TNT:
         case M_PLUT:  return v_final;
+        case M_HEXEN:
+        case M_HEXDD: return v_hexen;
         default:      return v_auto;
     }
 }
@@ -1749,6 +1808,20 @@ static int DoomGame(void)
     return -1;
 }
 
+static int HexenGame(void)
+{
+    int i;
+
+    for (i = 0; i < numgames; i++)
+    {
+        if (games[i].mission == M_HEXEN)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
 static void PsxConvertedPath(int g, wchar_t *out)
 {
     if (EndsWithI(games[g].path, L".wad"))
@@ -1807,7 +1880,9 @@ static const wchar_t *BuildCommand(void)
     }
     else
     {
-        _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, GAME_EXE);
+        _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir,
+                   games[g].mission == M_HERETIC ? HERETIC_EXE
+                   : IS_RAVEN(games[g].mission) ? HEXEN_EXE : GAME_EXE);
     }
     _snwprintf(command, 8192, L"\"%s\"", exe);
     if (CurrentEngine() > 0 && games[g].mission == M_PSX && Doom2Game() >= 0)
@@ -1829,6 +1904,14 @@ static const wchar_t *BuildCommand(void)
                : games[g].mission == M_GBA ? L"-gba" : L"-jaguar", FALSE);
         Append(games[g].path, TRUE);
     }
+    else if (games[g].mission == M_HEXDD)
+    {
+        // Deathkings is an add-on: Hexen's IWAD with hexdd.wad over it
+        Append(L"-iwad", FALSE);
+        Append(HexenGame() >= 0 ? games[HexenGame()].path : L"HEXEN.WAD", TRUE);
+        Append(L"-file", FALSE);
+        Append(games[g].path, TRUE);
+    }
     else if (games[g].mission == M_SNES)
     {
         // The cartridge's levels; the art and sounds still come from DOOM.WAD
@@ -1844,7 +1927,17 @@ static const wchar_t *BuildCommand(void)
         Append(games[g].path, TRUE);
     }
     ver = (int) SendMessageW(w_version, CB_GETCURSEL, 0, 0);
-    if (CurrentEngine() == 0 && ver > 0 && v[ver].label != NULL
+    if (v == v_hexen)
+    {
+        // Hexen: the player class, in Daniel DOOM's Hexen and in GZDoom
+        if (ver >= 0 && v[ver].label != NULL)
+        {
+            Append(CurrentEngine() == 0 ? L"-class" : L"+playerclass", FALSE);
+            Append(CurrentEngine() == 0 ? v[ver].name
+                   : ver == 0 ? L"fighter" : ver == 1 ? L"cleric" : L"mage", FALSE);
+        }
+    }
+    else if (CurrentEngine() == 0 && ver > 0 && v[ver].label != NULL
      && v[ver].name[0])
     {
         Append(L"-gameversion", FALSE);
@@ -1907,7 +2000,7 @@ static const wchar_t *BuildCommand(void)
     {
         Append(L"-nomonsters", FALSE);
     }
-    if (CurrentEngine() == 0)
+    if (CurrentEngine() == 0 && !IS_RAVEN(games[g].mission))
     {
         Append(SendMessageW(w_hard, BM_GETCHECK, 0, 0) == BST_CHECKED
                ? L"-hardware" : L"-software", FALSE);
@@ -2048,15 +2141,20 @@ static void UpdateState(void)
     wchar_t text[MAX_PATH * 2 + 16];
 
     CurrentLevel(map);
-    EnableWindow(w_version, doom && !ext && games[g].mission != M_IPK3
+    EnableWindow(w_version, doom && (!ext || (g >= 0 && (games[g].mission == M_HEXEN
+                                             || games[g].mission == M_HEXDD)))
+                            && games[g].mission != M_IPK3
                             && games[g].mission != M_PSX
                             && games[g].mission != M_SNES
                             && !IS_CART(games[g].mission));
     EnableWindow(w_level, doom);
     EnableWindow(w_skill, doom && map[0] != 0);
-    EnableWindow(w_soft, doom && !ext);
-    EnableWindow(w_hard, doom && !ext);
+    // Heretic and Hexen: the software renderer only
+    EnableWindow(w_soft, doom && !ext && !IS_RAVEN(games[g].mission));
+    EnableWindow(w_hard, doom && !ext && !IS_RAVEN(games[g].mission));
     EnableWindow(w_fast, doom);
+    SetWindowTextW(w_versionlabel, g >= 0 && (games[g].mission == M_HEXEN
+                   || games[g].mission == M_HEXDD) ? L"Class" : L"Version");
     EnableWindow(w_respawn, doom);
     EnableWindow(w_nomonsters, doom);
     EnableWindow(w_mods, doom);
@@ -2068,7 +2166,7 @@ static void UpdateState(void)
     if (g < 0)
     {
         _snwprintf(text, MAX_PATH * 2 + 16, L"No games found: put DOOM.WAD, "
-                   L"DOOM2.WAD, TNT.WAD or PLUTONIA.WAD in %s", exedir);
+                   L"DOOM2.WAD, TNT.WAD, PLUTONIA.WAD, HERETIC.WAD or HEXEN.WAD in %s", exedir);
     }
     else if (blocked != NULL)
     {
@@ -2599,9 +2697,9 @@ static HWND Make(const wchar_t *cls, const wchar_t *text, DWORD style,
     return c;
 }
 
-static void Label(const wchar_t *text, int x, int y, int w)
+static HWND Label(const wchar_t *text, int x, int y, int w)
 {
-    Make(L"STATIC", text, 0, x, y, w, 18, 0, font_bold);
+    return Make(L"STATIC", text, 0, x, y, w, 18, 0, font_bold);
 }
 
 static void CreateControls(void)
@@ -2628,7 +2726,7 @@ static void CreateControls(void)
     w_game = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP,
                   512, 34, 352, 300, ID_GAME, font);
     Make(L"BUTTON", L"...", WS_TABSTOP, 868, 34, 36, 25, ID_FINDGAME, font);
-    Label(L"Version", 512, 66, 180);
+    w_versionlabel = Label(L"Version", 512, 66, 180);
     w_version = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL
                      | WS_TABSTOP, 512, 86, 180, 300, ID_VERSION, font);
     Label(L"Engine", 700, 66, 160);

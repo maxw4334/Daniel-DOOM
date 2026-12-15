@@ -196,7 +196,10 @@ void D_OpenExternalLauncher(void)
 // line, for the launcher, and stop.
 static void ListIWADs(const char *file)
 {
-    const iwad_t **list = D_FindAllIWADs(IWAD_MASK_DOOM);
+    // [Daniel DOOM] Heretic and Hexen too: the launcher starts their own
+    // programs for them
+    const iwad_t **list = D_FindAllIWADs(IWAD_MASK_DOOM | IWAD_MASK_HERETIC
+                                         | IWAD_MASK_HEXEN);
     FILE *f = M_fopen(file, "w");
     int i;
 
@@ -213,6 +216,23 @@ static void ListIWADs(const char *file)
 #endif
             fprintf(f, "%s\t%d\t%s\n", full != NULL ? full : path,
                     (int) list[i]->mission, list[i]->description);
+        }
+    }
+    // Hexen: Deathkings of the Dark Citadel (mission 2010), an add-on WAD
+    // played over HEXEN.WAD
+    if (f != NULL && D_FindWADByName("hexen.wad") != NULL)
+    {
+        char *dk = D_FindWADByName("hexdd.wad");
+
+        if (dk != NULL)
+        {
+#ifdef _WIN32
+            char *full = _fullpath(NULL, dk, 0);
+#else
+            char *full = realpath(dk, NULL);
+#endif
+            fprintf(f, "%s\t%d\t%s\n", full != NULL ? full : dk, 2010,
+                    "Hexen: Deathkings of the Dark Citadel");
         }
     }
     // PlayStation Doom (mission 2000 for the launcher), which needs
