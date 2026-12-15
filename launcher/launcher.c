@@ -1355,6 +1355,59 @@ static int AlphaVersionOf(const wchar_t *wad, char maps[][9], int *nmaps)
     return v;
 }
 
+// Where an alpha's DOOM.WAD may be below base: alphas\0.x (Browse unpacks
+// there), doom0_x, or doom0_x\doom0_x (a zip unpacked into its own folder).
+static BOOL FindAlphaIn(const wchar_t *base, int ver, wchar_t *out)
+{
+    static const wchar_t *const forms[] = {
+        L"%s\\alphas\\0.%d\\DOOM.WAD", L"%s\\doom0_%d\\DOOM.WAD",
+        L"%s\\doom0_%d\\doom0_%d\\DOOM.WAD", L"%s\\0.%d\\DOOM.WAD",
+    };
+    int f;
+
+    for (f = 0; f < 4; f++)
+    {
+        char maps[64][9];
+        int nm;
+
+        _snwprintf(out, MAX_PATH, forms[f], base, ver, ver);
+        if (FileExists(out) && AlphaVersionOf(out, maps, &nm) == ver)
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+// The folders looked in: this one and the one above it, Downloads and the
+// Desktop, and the folders around the alphas picked before.
+static int AlphaSearchDirs(wchar_t dirs[][MAX_PATH], int max)
+{
+    wchar_t home[MAX_PATH], tmp[MAX_PATH], key[16];
+    int n = 0, v;
+
+    wcscpy(dirs[n++], exedir);
+    DirOf(exedir, dirs[n]);
+    n++;
+    if (GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH) > 0)
+    {
+        _snwprintf(dirs[n++], MAX_PATH, L"%s\\Downloads", home);
+        _snwprintf(dirs[n++], MAX_PATH, L"%s\\Desktop", home);
+    }
+    for (v = 3; v <= 5 && n < max - 2; v++)
+    {
+        _snwprintf(key, 16, L"alpha%d", v);
+        IniGet(key, tmp, MAX_PATH, L"");
+        if (tmp[0])
+        {
+            DirOf(tmp, dirs[n]);        // doom0_3
+            DirOf(dirs[n], dirs[n + 1]);        // the folder doom0_3 is in
+            n += 2;
+        }
+    }
+    return n;
+}
+
 static void AddAlphaGames(void)
 {
     static const wchar_t *const names[] = {
@@ -1362,54 +1415,51 @@ static void AddAlphaGames(void)
         L"Doom 0.3 alpha (February 1993): maps" };
     static const int vers[] = { ALPHA_05, ALPHA_04, ALPHA_03 };
     static const int missions[] = { M_ALPHA5, M_ALPHA4, M_ALPHA3 };
+    wchar_t dirs[16][MAX_PATH];
+    const int ndirs = AlphaSearchDirs(dirs, 16);
     int b, found = 0;
 
     for (b = 0; b < 3 && numgames < 31; b++)
     {
-        wchar_t cand[4][MAX_PATH], key[16];
-        int c;
+        wchar_t path[MAX_PATH], key[16];
+        char maps[64][9];
+        int d, nm;
+        BOOL have = FALSE;
 
         _snwprintf(key, 16, L"alpha%d", vers[b]);
-        IniGet(key, cand[0], MAX_PATH, L"");
-        _snwprintf(cand[1], MAX_PATH, L"%s\\alphas\\0.%d\\DOOM.WAD", exedir, vers[b]);
-        _snwprintf(cand[2], MAX_PATH, L"%s\\doom0_%d\\DOOM.WAD", exedir, vers[b]);
+        IniGet(key, path, MAX_PATH, L"");
+        have = path[0] && FileExists(path)
+            && AlphaVersionOf(path, maps, &nm) == vers[b];
+        for (d = 0; d < ndirs && !have; d++)
+        {
+            have = FindAlphaIn(dirs[d], vers[b], path);
+        }
         // the old alpha launcher's folders
+        if (!have)
         {
             wchar_t ini[MAX_PATH], dir[MAX_PATH], k[16];
 
             _snwprintf(ini, MAX_PATH, L"%s\\daniel-doom-alphas.ini", exedir);
             _snwprintf(k, 16, L"path0%d", vers[b]);
             GetPrivateProfileStringW(L"launcher", k, L"", dir, MAX_PATH, ini);
-            if (dir[0])
-            {
-                _snwprintf(cand[3], MAX_PATH, L"%s\\DOOM.WAD", dir);
-            }
-            else
-            {
-                cand[3][0] = 0;
-            }
+            _snwprintf(path, MAX_PATH, L"%s\\DOOM.WAD", dir);
+            have = dir[0] && FileExists(path)
+                && AlphaVersionOf(path, maps, &nm) == vers[b];
         }
-        for (c = 0; c < 4; c++)
+        if (have)
         {
-            char maps[64][9];
-            int nm;
-
-            if (cand[c][0] && FileExists(cand[c])
-             && AlphaVersionOf(cand[c], maps, &nm) == vers[b])
-            {
-                wcscpy(games[numgames].path, cand[c]);
-                wcscpy(games[numgames].name, names[b]);
-                games[numgames].mission = missions[b];
-                numgames++;
-                found++;
-                break;
-            }
+            wcscpy(games[numgames].path, path);
+            wcscpy(games[numgames].name, names[b]);
+            games[numgames].mission = missions[b];
+            numgames++;
+            found++;
         }
     }
     if (found < 3 && numgames < 31)
     {
         wcscpy(games[numgames].path, L"");
-        wcscpy(games[numgames].name, L"Doom alphas: add one (doom0_x.zip)");
+        wcscpy(games[numgames].name, found ? L"Doom alphas: add more (doom0_x.zip)"
+                                           : L"Doom alphas: add one (doom0_x.zip)");
         games[numgames].mission = M_ALPHAS;
         numgames++;
     }
@@ -1463,66 +1513,48 @@ static void FillGames(const wchar_t *want);
 static void GameChanged(const wchar_t *want_version, const char *want_level);
 static void FindGames(void);
 
-// Pick doom0_x.zip (unpacked into alphas\0.x here) or an alpha's DOOM.WAD.
-static void AddAlpha(void)
+// An alpha's zip (unpacked into alphas\0.x here) or DOOM.WAD: remembered.
+// Returns its version, or ALPHA_NONE with *err set.
+static int ImportAlpha(const wchar_t *file, const char **err)
 {
-    wchar_t file[MAX_PATH] = L"", wad[MAX_PATH], key[16];
-    OPENFILENAMEW ofn;
-    const wchar_t *ext;
+    wchar_t wad[MAX_PATH], key[16];
+    const wchar_t *ext = wcsrchr(file, L'.');
     char maps[64][9];
     int nm, ver;
 
-    memset(&ofn, 0, sizeof(ofn));
-    ofn.lStructSize = sizeof(ofn);
-    ofn.hwndOwner = wnd;
-    ofn.lpstrFilter = L"Doom alpha (doom0_*.zip, DOOM.WAD)\0*.zip;*.wad\0";
-    ofn.lpstrFile = file;
-    ofn.nMaxFile = MAX_PATH;
-    ofn.lpstrTitle = L"Pick doom0_3.zip, doom0_4.zip or doom0_5.zip (or an alpha's DOOM.WAD)";
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    if (!GetOpenFileNameW(&ofn))
-    {
-        return;
-    }
-    ext = wcsrchr(file, L'.');
+    *err = NULL;
     if (ext != NULL && !_wcsicmp(ext, L".zip"))
     {
         DWORD n;
         unsigned char *z = ReadAll(file, &n);
         unzip_t u;
-        const char *err;
 
         if (z == NULL)
         {
-            MessageBoxW(wnd, L"Could not read that file.", L"Daniel DOOM Launcher",
-                        MB_ICONERROR);
-            return;
+            *err = "Could not read that file.";
+            return ALPHA_NONE;
         }
         memset(&u, 0, sizeof(u));
-        err = zip_each(z, n, UnzipFile, &u);
+        *err = zip_each(z, n, UnzipFile, &u);
         ver = u.wad != NULL ? alpha_detect(u.wad, u.wadn, maps, 64, &nm) : ALPHA_NONE;
         free(u.wad);
-        if (err == NULL && ver == ALPHA_NONE)
+        if (*err == NULL && ver == ALPHA_NONE)
         {
-            err = "That zip has no Doom 0.3, 0.4 or 0.5 alpha DOOM.WAD in it.";
+            *err = "That zip has no Doom 0.3, 0.4 or 0.5 alpha DOOM.WAD in it.";
         }
-        if (err == NULL)
+        if (*err == NULL)
         {
             _snwprintf(u.dir, MAX_PATH, L"%s\\alphas", exedir);
             CreateDirectoryW(u.dir, NULL);
             _snwprintf(u.dir, MAX_PATH, L"%s\\alphas\\0.%d", exedir, ver);
             CreateDirectoryW(u.dir, NULL);
             u.pass = 1;
-            err = zip_each(z, n, UnzipFile, &u);
+            *err = zip_each(z, n, UnzipFile, &u);
         }
         free(z);
-        if (err != NULL)
+        if (*err != NULL)
         {
-            wchar_t msg[400];
-
-            _snwprintf(msg, 400, L"%S", err);
-            MessageBoxW(wnd, msg, L"Daniel DOOM Launcher", MB_ICONERROR);
-            return;
+            return ALPHA_NONE;
         }
         _snwprintf(wad, MAX_PATH, L"%s\\DOOM.WAD", u.dir);
     }
@@ -1532,15 +1564,124 @@ static void AddAlpha(void)
         ver = AlphaVersionOf(wad, maps, &nm);
         if (ver == ALPHA_NONE)
         {
-            MessageBoxW(wnd, L"That is not a Doom 0.3, 0.4 or 0.5 alpha DOOM.WAD.",
-                        L"Daniel DOOM Launcher", MB_ICONERROR);
-            return;
+            *err = "That is not a Doom 0.3, 0.4 or 0.5 alpha DOOM.WAD.";
+            return ALPHA_NONE;
         }
     }
     _snwprintf(key, 16, L"alpha%d", ver);
     IniSet(key, wad);
+    return ver;
+}
+
+// The other alphas beside one just picked: doom0_x.zip, or doom0_x
+// folders, in the same folder (or the one above a doom0_x folder).
+static void ImportAlphaSiblings(const wchar_t *file)
+{
+    wchar_t dirs[2][MAX_PATH], path[MAX_PATH], key[16], have[MAX_PATH];
+    int d, v;
+
+    DirOf(file, dirs[0]);
+    DirOf(dirs[0], dirs[1]);
+    for (v = 3; v <= 5; v++)
+    {
+        _snwprintf(key, 16, L"alpha%d", v);
+        IniGet(key, have, MAX_PATH, L"");
+        if (have[0] && FileExists(have))
+        {
+            continue;
+        }
+        for (d = 0; d < 2; d++)
+        {
+            const char *err;
+
+            _snwprintf(path, MAX_PATH, L"%s\\doom0_%d.zip", dirs[d], v);
+            if (FileExists(path) && ImportAlpha(path, &err) == v)
+            {
+                break;
+            }
+            if (FindAlphaIn(dirs[d], v, path) && ImportAlpha(path, &err) == v)
+            {
+                break;
+            }
+        }
+    }
+}
+
+// Pick one or more of doom0_3.zip, doom0_4.zip, doom0_5.zip (or an
+// alpha's DOOM.WAD); the others beside it come along.
+static void AddAlpha(void)
+{
+    wchar_t files[8192] = L"", path[MAX_PATH], first[MAX_PATH] = L"";
+    OPENFILENAMEW ofn;
+    const wchar_t *p;
+    const char *err = NULL;
+    int added = 0;
+
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = wnd;
+    ofn.lpstrFilter = L"Doom alphas (doom0_*.zip, DOOM.WAD)\0*.zip;*.wad\0";
+    ofn.lpstrFile = files;
+    ofn.nMaxFile = 8192;
+    ofn.lpstrTitle = L"Pick doom0_3.zip, doom0_4.zip and doom0_5.zip (or an alpha's DOOM.WAD)";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR
+              | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
+    if (!GetOpenFileNameW(&ofn))
+    {
+        return;
+    }
+    // one file: its path; several: the folder, then each name
+    p = files + wcslen(files) + 1;
+    if (*p == 0)
+    {
+        if (ImportAlpha(files, &err) != ALPHA_NONE)
+        {
+            wcscpy(first, files);
+            added++;
+        }
+    }
+    for (; *p; p += wcslen(p) + 1)
+    {
+        const char *e;
+
+        _snwprintf(path, MAX_PATH, L"%s\\%s", files, p);
+        if (ImportAlpha(path, &e) != ALPHA_NONE)
+        {
+            if (!first[0])
+            {
+                wcscpy(first, path);
+            }
+            added++;
+        }
+        else
+        {
+            err = e;
+        }
+    }
+    if (added == 0)
+    {
+        wchar_t msg[400];
+
+        _snwprintf(msg, 400, L"%S", err != NULL ? err : "Nothing was added.");
+        MessageBoxW(wnd, msg, L"Daniel DOOM Launcher", MB_ICONERROR);
+        return;
+    }
+    ImportAlphaSiblings(first);
     FindGames();
-    FillGames(wad);
+    FillGames(NULL);
+    {
+        int i;
+
+        // show the first alpha in the list
+        for (i = 0; i < numgames; i++)
+        {
+            if (IS_ALPHA(games[i].mission))
+            {
+                SendMessageW(w_game, CB_SETCURSEL, i, 0);
+                break;
+            }
+        }
+    }
     GameChanged(NULL, NULL);
 }
 
