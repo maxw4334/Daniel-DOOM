@@ -17,7 +17,7 @@ cmake -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw64-toolchain.cmake -DCMAKE_
   "-DCMAKE_CXX_STANDARD_LIBRARIES=-Wl,-Bstatic -lstdc++ -lwinpthread -Wl,-Bdynamic -lkernel32 -luser32 -lgdi32 -lwinspool -lshell32 -lole32 -loleaut32 -luuid -lcomdlg32 -ladvapi32" \
   -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON \
   -DCMAKE_DISABLE_FIND_PACKAGE_SampleRate=ON -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
-cmake --build build-win -j8 --target daniel-doom daniel-doom-alpha05
+cmake --build build-win -j8 --target daniel-doom daniel-doom-alpha05 daniel-heretic daniel-hexen daniel-strife
 launcher/build.sh
 cp win-deps/bin/SDL2.dll win-deps/bin/SDL2_mixer.dll build-win/src/
 # Doom 1.0/1.2 emulation patch (CC-BY 4.0, Michael Day) goes next to the exe.
