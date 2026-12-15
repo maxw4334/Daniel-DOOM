@@ -19,6 +19,17 @@ cmake -B build-win -DCMAKE_TOOLCHAIN_FILE=cmake/mingw64-toolchain.cmake -DCMAKE_
   -DCMAKE_DISABLE_FIND_PACKAGE_SampleRate=ON -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
 cmake --build build-win -j8 --target daniel-doom daniel-doom-alpha05 daniel-heretic daniel-hexen daniel-strife
 launcher/build.sh
+# The alphas: 0.5 is built above; 0.4 and 0.3 come from the recompiler,
+# whose generated code (from id's executables) stays outside this repo.
+cp build-win/src/alpha05/daniel-doom-alpha05.exe build-win/src/
+if [ -d ../recomp ] && [ -d ../rc04/gen ] && [ -d ../rc03/gen ]; then
+  make -s -C ../recomp GEN=../rc04/gen build/daniel-doom-alpha04.exe
+  make -s -C ../recomp GEN=../rc03/gen build/daniel-doom-alpha03.exe
+  x86_64-w64-mingw32-strip -o build-win/src/daniel-doom-alpha04.exe ../recomp/build/daniel-doom-alpha04.exe
+  x86_64-w64-mingw32-strip -o build-win/src/daniel-doom-alpha03.exe ../recomp/build/daniel-doom-alpha03.exe
+else
+  echo "build-windows.sh: ../recomp not found, the 0.3 and 0.4 alphas are not built" >&2
+fi
 cp win-deps/bin/SDL2.dll win-deps/bin/SDL2_mixer.dll build-win/src/
 # Doom 1.0/1.2 emulation patch (CC-BY 4.0, Michael Day) goes next to the exe.
 cp data/doom12/doom12.deh data/doom12/doom12.txt build-win/src/
