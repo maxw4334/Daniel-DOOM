@@ -1650,12 +1650,40 @@ static void ChangeSettingEnum(int *setting, int option, int num_values)
     *setting %= num_values;
 }
 
-// [Daniel DOOM] lines rendered: 200, 400, 800 or 1600 (crispy->hires 0-3)
+// [Daniel DOOM] lines rendered (crispy_resolution), as in Doom: Heretic's
+// and Hexen's pixels stay 20% taller than wide, so 900 fill 1080p and
+// 1800 fill 4K.
+static const int res_lines[] = {200, 400, 600, 800, 900, 1200, 1600, 1800};
+static const char *const res_names[] = {
+    "200 (ORIGINAL)", "400", "600 (720P)", "800", "900 (1080P)",
+    "1200 (1440P)", "1600 (1920P)", "1800 (4K)"
+};
+#define NUM_RES_LINES (int) (sizeof(res_lines) / sizeof(res_lines[0]))
+
+static int ResolutionIndex(void)
+{
+    int i;
+
+    for (i = NUM_RES_LINES - 1; i > 0; i--)
+    {
+        if (crispy->resolution >= res_lines[i])
+        {
+            break;
+        }
+    }
+    return i;
+}
+
 static int hireshookdir;
 static void CrispyHiresHook(void)
 {
-    crispy->hires = (crispy->hires + (hireshookdir == LEFT_DIR ? MAXHIRES : 1))
-                    % (MAXHIRES + 1);
+    const int i = (ResolutionIndex()
+                   + (hireshookdir == LEFT_DIR ? NUM_RES_LINES - 1 : 1))
+                  % NUM_RES_LINES;
+
+    crispy->resolution = res_lines[i];
+    // the nearest old-style shift, for code and configs that still use it
+    crispy->hires = i == 0 ? 0 : i < 3 ? 1 : i < 6 ? 2 : 3;
     // [crispy] re-initialize framebuffers, textures and renderer
     I_ReInitGraphics(REINIT_FRAMEBUFFERS | REINIT_TEXTURES | REINIT_ASPECTRATIO);
     // [crispy] re-calculate framebuffer coordinates
@@ -3109,11 +3137,8 @@ static void DrawCrispness1(void)
 
     // Hires rendering
     {
-        static const char *const lines[MAXHIRES + 1] =
-            { "200 (ORIGINAL)", "400", "800", "1600 (4K)" };
-
-        dp_translation = crispy->hires ? cr[CR_GREEN] : cr[CR_DARK];
-        MN_DrTextA(lines[crispy->hires], 254 - MN_TextAWidth("HIGH RESOLUTION RENDERING:")
+        dp_translation = crispy->resolution > ORIGHEIGHT ? cr[CR_GREEN] : cr[CR_DARK];
+        MN_DrTextA(res_names[ResolutionIndex()], 254 - MN_TextAWidth("HIGH RESOLUTION RENDERING:")
                                              + MN_TextAWidth("RESOLUTION:"), 35);
         dp_translation = NULL;
     }

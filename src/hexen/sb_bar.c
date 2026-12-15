@@ -848,7 +848,7 @@ static void RefreshBackground(void)
 {
     V_UseBuffer(st_backing_screen);
 
-    if ((SCREENWIDTH >> crispy->hires) != ORIGWIDTH)
+    if (SCREENWIDTH != NONWIDEWIDTH)
     {
         byte *src;
         pixel_t *dest;
@@ -873,8 +873,14 @@ static void RefreshBackground(void)
     }
 
     V_RestoreBuffer();
-    V_CopyRect(0, 0, st_backing_screen, SCREENWIDTH >> crispy->hires,
-                   ORIGSBARHEIGHT, 0, ORIGHEIGHT - ORIGSBARHEIGHT);
+    // [Daniel DOOM] whole rows, so every screen column is covered at any
+    // resolution
+    {
+        const int y0 = HIRES(ORIGHEIGHT - ORIGSBARHEIGHT);
+
+        memcpy(I_VideoBuffer + y0 * SCREENWIDTH, st_backing_screen,
+               (SCREENHEIGHT - y0) * SCREENWIDTH * sizeof(*I_VideoBuffer));
+    }
 }
 
 extern int right_widget_w; // [crispy]
@@ -969,6 +975,23 @@ void SB_Drawer(void)
 // DrawAnimatedIcons
 //
 //==========================================================================
+
+// [Daniel DOOM] black out one row of a mana vial (three columns from x,
+// row y in 320x200 units) at any resolution
+static void ClearVialRow(int x, int y)
+{
+    const int x0 = HIRESX(x), x1 = HIRESX(x + 3);
+    const int y0 = HIRES(y), y1 = HIRES(y + 1);
+    int xx, yy;
+
+    for (yy = y0; yy < y1; yy++)
+    {
+        for (xx = x0; xx < x1; xx++)
+        {
+            I_VideoBuffer[SCREENWIDTH * yy + xx] = 0;
+        }
+    }
+}
 
 static void DrawAnimatedIcons(void)
 {
@@ -1200,7 +1223,7 @@ void DrawCommonBar(void)
 
 void DrawMainBar(void)
 {
-    int i, j, k;
+    int i;
     int temp;
     patch_t *manaPatch1, *manaPatch2;
     patch_t *manaVialPatch1, *manaVialPatch2;
@@ -1364,30 +1387,12 @@ void DrawMainBar(void)
         V_DrawPatch(94, 164, manaVialPatch1);
         for (i = 165; i < 187 - (22 * CPlayer->mana[0]) / MAX_MANA; i++)
         {
-         for (j = 0; j <= crispy->hires; j++)
-          for (k = 0; k <= crispy->hires; k++)
-          {
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((95 + WIDESCREENDELTA) << crispy->hires) + k] = 0;
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((96 + WIDESCREENDELTA) << crispy->hires) + k] = 0;
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((97 + WIDESCREENDELTA) << crispy->hires) + k] = 0;
-          }
+         ClearVialRow(95 + WIDESCREENDELTA, i);
         }
         V_DrawPatch(102, 164, manaVialPatch2);
         for (i = 165; i < 187 - (22 * CPlayer->mana[1]) / MAX_MANA; i++)
         {
-         for (j = 0; j <= crispy->hires; j++)
-          for (k = 0; k <= crispy->hires; k++)
-          {
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((103 + WIDESCREENDELTA) << crispy->hires) + k] = 0;
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((104 + WIDESCREENDELTA) << crispy->hires) + k] = 0;
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((105 + WIDESCREENDELTA) << crispy->hires) + k] = 0;
-          }
+         ClearVialRow(103 + WIDESCREENDELTA, i);
         }
         oldweapon = CPlayer->readyweapon;
         UpdateState |= I_STATBAR;
@@ -1590,7 +1595,7 @@ void DrawFullScreenStuff(void)
     // [crispy] Crispy Hud
     if(screenblocks >= 13)
     {
-        int j, k;
+
         patch_t *manaPatch1, *manaPatch2;
         patch_t *manaVialPatch1, *manaVialPatch2;
 
@@ -1764,30 +1769,12 @@ void DrawFullScreenStuff(void)
         V_DrawSBPatch(59 - sboffset, 170, manaVialPatch1);
         for (i = 171; i < 193 - (22 * CPlayer->mana[0]) / MAX_MANA; i++)
         {
-         for (j = 0; j <= crispy->hires; j++)
-          for (k = 0; k <= crispy->hires; k++)
-          {
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((60 + (sboffset > 0 ? 0 : WIDESCREENDELTA))<< crispy->hires) + k] = 0;
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((61 + (sboffset > 0 ? 0 : WIDESCREENDELTA))<< crispy->hires) + k] = 0;
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((62 + (sboffset > 0 ? 0 : WIDESCREENDELTA))<< crispy->hires) + k] = 0;
-          }
+         ClearVialRow(60 + (sboffset > 0 ? 0 : WIDESCREENDELTA), i);
         }
         V_DrawSBPatch(67 - sboffset, 170, manaVialPatch2);
         for (i = 171; i < 193 - (22 * CPlayer->mana[1]) / MAX_MANA; i++)
         {
-         for (j = 0; j <= crispy->hires; j++)
-          for (k = 0; k <= crispy->hires; k++)
-          {
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((68 + (sboffset > 0 ? 0 : WIDESCREENDELTA))<< crispy->hires) + k] = 0;
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((69 + (sboffset > 0 ? 0 : WIDESCREENDELTA))<< crispy->hires) + k] = 0;
-            I_VideoBuffer[SCREENWIDTH * ((i << crispy->hires) + j)
-                          + ((70 + (sboffset > 0 ? 0 : WIDESCREENDELTA))<< crispy->hires) + k] = 0;
-          }
+         ClearVialRow(68 + (sboffset > 0 ? 0 : WIDESCREENDELTA), i);
         }
         // Weapon Pieces
         if (CPlayer->pieces == 7)
@@ -2509,7 +2496,7 @@ static void HU_DrawCrosshair (void)
     dp_translation = R_CrosshairColor();
     V_DrawSBPatch(ORIGWIDTH / 2 -
             crosshairpatch[crispy->crosshairtype].w + crosshairpatch[crispy->crosshairtype].loffset,
-            ((screenblocks < 11) ? (ORIGHEIGHT - (SBARHEIGHT >> crispy->hires)) / 2 : ORIGHEIGHT / 2) -
+            ((screenblocks < 11) ? (ORIGHEIGHT - LORES(SBARHEIGHT)) / 2 : ORIGHEIGHT / 2) -
             crosshairpatch[crispy->crosshairtype].h + crosshairpatch[crispy->crosshairtype].toffset,
             patch);
     dp_translation = NULL;

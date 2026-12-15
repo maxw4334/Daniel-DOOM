@@ -677,7 +677,7 @@ void R_ProjectSprite(mobj_t * thing)
         vis->colormap[0] = vis->colormap[1] = colormaps;      // full bright
     else
     {                           // diminished light
-        index = xscale >> (LIGHTSCALESHIFT - detailshift + crispy->hires);
+        index = LORES((int64_t) xscale) >> (LIGHTSCALESHIFT - detailshift);
         if (index >= MAXLIGHTSCALE)
             index = MAXLIGHTSCALE - 1;
         // [crispy] brightmaps for select sprites

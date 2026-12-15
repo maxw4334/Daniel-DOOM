@@ -3249,6 +3249,55 @@ boolean M_SetVariable(const char *name, const char *value)
     return true;
 }
 
+// [Daniel DOOM] Heretic and Hexen, the first time they run with a setting
+// for the lines rendered: take the video settings the player already
+// chose for Doom (its default.cfg and daniel-doom.cfg, in the same folder).
+void M_ImportDoomVideoSettings(void)
+{
+    static const char *const names[] = {
+        "crispy_resolution", "crispy_widescreen", "crispy_uncapped",
+        "crispy_vsync", "crispy_fpslimit", "crispy_smoothlight",
+        "crispy_brightmaps", "crispy_translucency", "crispy_freelook",
+        "crispy_mouselook", "crispy_crosshair", "crispy_showfps",
+        "fullscreen", "fullscreen_exclusive", "aspect_ratio_correct",
+        "smooth_pixel_scaling", "integer_scaling", "video_display",
+        "fullscreen_width", "fullscreen_height",
+    };
+    static const char *const files[] = { "default.cfg", PROGRAM_PREFIX "doom.cfg" };
+    int f;
+
+    for (f = 0; f < 2; f++)
+    {
+        char *path = M_StringJoin(configdir, files[f], NULL);
+        FILE *fp = M_fopen(path, "r");
+        char line[512];
+
+        free(path);
+        if (fp == NULL)
+        {
+            continue;
+        }
+        while (fgets(line, sizeof(line), fp) != NULL)
+        {
+            char name[128], value[256];
+            int i;
+
+            if (sscanf(line, "%127s %255[^\r\n]", name, value) != 2)
+            {
+                continue;
+            }
+            for (i = 0; i < (int) arrlen(names); i++)
+            {
+                if (!strcmp(name, names[i]))
+                {
+                    M_SetVariable(name, value);
+                }
+            }
+        }
+        fclose(fp);
+    }
+}
+
 // Get the value of a variable.
 
 int M_GetIntVariable(const char *name)

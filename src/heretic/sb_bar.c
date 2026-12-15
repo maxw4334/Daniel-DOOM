@@ -490,27 +490,22 @@ static void DrSmallNumber(int val, int x, int y)
 
 static void ShadeLine(int x, int y, int height, int shade)
 {
+    // [Daniel DOOM] one column (in 320x200 units) at any resolution
+    const int x0 = HIRESX(x + WIDESCREENDELTA), x1 = HIRESX(x + 1 + WIDESCREENDELTA);
+    const int y0 = HIRES(y), y1 = HIRES(y + height);
     pixel_t *dest;
+    int k;
 #ifndef CRISPY_TRUECOLOR
     byte *shades;
-#endif
 
-    x <<= crispy->hires;
-    y <<= crispy->hires;
-    height <<= crispy->hires;
-
-#ifndef CRISPY_TRUECOLOR
     shades = colormaps + 9 * 256 + shade * 2 * 256;
 #else
     shade = 0xFF - (((9 + shade * 2) << 8) / 32); // [crispy] shade to darkest 32nd COLORMAP row
 #endif
-    dest = I_VideoBuffer + y * SCREENWIDTH + x + (WIDESCREENDELTA << crispy->hires);
-    while (height--)
+    dest = I_VideoBuffer + y0 * SCREENWIDTH + x0;
+    for (y = y0; y < y1; y++)
     {
-        // [Daniel DOOM] one screen pixel per column at any scale
-        int k;
-
-        for (k = (1 << crispy->hires) - 1; k >= 0; k--)
+        for (k = 0; k < x1 - x0; k++)
         {
 #ifndef CRISPY_TRUECOLOR
             dest[k] = shades[dest[k]];
@@ -660,7 +655,7 @@ static void RefreshBackground()
 {
     V_UseBuffer(st_backing_screen);
 
-    if ((SCREENWIDTH >> crispy->hires) != ORIGWIDTH)
+    if (SCREENWIDTH != NONWIDEWIDTH)
     {
         byte *src;
         pixel_t *dest;
@@ -671,7 +666,7 @@ static void RefreshBackground()
         src = W_CacheLumpName(name, PU_CACHE);
         dest = st_backing_screen;
 
-        V_FillFlat(SCREENHEIGHT - (42 << crispy->hires), SCREENHEIGHT, 0, SCREENWIDTH, src, dest);
+        V_FillFlat(SCREENHEIGHT - HIRES(42), SCREENHEIGHT, 0, SCREENWIDTH, src, dest);
 
         // [crispy] preserve bezel bottom edge
         if (scaledviewwidth == SCREENWIDTH)
@@ -688,7 +683,14 @@ static void RefreshBackground()
     }
 
     V_RestoreBuffer();
-    V_CopyRect(0, 0, st_backing_screen, SCREENWIDTH >> crispy->hires, 42, 0, 158);
+    // [Daniel DOOM] whole rows, so every screen column is covered at any
+    // resolution
+    {
+        const int y0 = HIRES(158);
+
+        memcpy(I_VideoBuffer + y0 * SCREENWIDTH, st_backing_screen,
+               (SCREENHEIGHT - y0) * SCREENWIDTH * sizeof(*I_VideoBuffer));
+    }
 }
 
 extern int left_widget_w, right_widget_w; // [crispy]
@@ -1986,7 +1988,7 @@ static void HU_DrawCrosshair (void)
     dp_translation = R_CrosshairColor();
     V_DrawSBPatch(ORIGWIDTH / 2 -
             crosshairpatch[crispy->crosshairtype].w + crosshairpatch[crispy->crosshairtype].loffset,
-            ((screenblocks < 11) ? (ORIGHEIGHT - (SBARHEIGHT >> crispy->hires)) / 2 : ORIGHEIGHT / 2) -
+            ((screenblocks < 11) ? (ORIGHEIGHT - LORES(SBARHEIGHT)) / 2 : ORIGHEIGHT / 2) -
             crosshairpatch[crispy->crosshairtype].h + crosshairpatch[crispy->crosshairtype].toffset,
             patch);
     dp_translation = NULL;

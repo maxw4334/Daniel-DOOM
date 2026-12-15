@@ -600,7 +600,7 @@ typedef struct player_s
 #define CF_SHOWFPS      8       // [crispy] "Cheat" to show FPS
 
 #define ORIGSBARHEIGHT          39 // [crispy]
-#define	SBARHEIGHT	(ORIGSBARHEIGHT << crispy->hires)      // status bar height at bottom of screen
+#define	SBARHEIGHT	HIRES(ORIGSBARHEIGHT)      // status bar height at bottom of screen
 
 void NET_SendFrags(player_t * player);
 

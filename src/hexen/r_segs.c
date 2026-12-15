@@ -227,7 +227,7 @@ void R_RenderMaskedSegRange(drawseg_t * ds, int x1, int x2)
         {
             if (!fixedcolormap)
             {
-                index = spryscale >> (LIGHTSCALESHIFT + crispy->hires);
+                index = LORES((int64_t) spryscale) >> LIGHTSCALESHIFT;
                 if (index >= MAXLIGHTSCALE)
                     index = MAXLIGHTSCALE - 1;
                 // [crispy] brightmaps for mid-textures
@@ -354,7 +354,7 @@ void R_RenderSegLoop(void)
                 rw_offset - FixedMul(finetangent[angle], rw_distance);
             texturecolumn >>= FRACBITS;
             // calculate lighting
-            index = rw_scale >> (LIGHTSCALESHIFT + crispy->hires);
+            index = LORES((int64_t) rw_scale) >> LIGHTSCALESHIFT;
             if (index >= MAXLIGHTSCALE)
                 index = MAXLIGHTSCALE - 1;
             // [crispy] optional brightmaps

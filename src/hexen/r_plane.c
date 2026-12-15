@@ -427,7 +427,7 @@ void R_DrawPlanes(void)
     int skyTexture2;
     int scrollOffset;
     int frac;
-    int fracstep = FRACUNIT >> crispy->hires;
+    int fracstep = FRACUNIT * ORIGHEIGHT / SCREENHEIGHT;
     static int interpfactor; // [crispy]
     int heightmask; // [crispy]
     static int prev_skyTexture, prev_skyTexture2, skyheight; // [crispy]

@@ -31,6 +31,7 @@ void M_BindIntVariable(const char *name, int *variable);
 void M_BindFloatVariable(const char *name, float *variable);
 void M_BindStringVariable(const char *name, char **variable);
 boolean M_SetVariable(const char *name, const char *value);
+void M_ImportDoomVideoSettings(void); // [Daniel DOOM]
 int M_GetIntVariable(const char *name);
 const char *M_GetStringVariable(const char *name);
 float M_GetFloatVariable(const char *name);

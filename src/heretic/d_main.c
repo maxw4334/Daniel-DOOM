@@ -329,7 +329,7 @@ void D_Display(void)
     {
         if (!netgame)
         {
-            V_DrawPatch(160, (viewwindowy >> crispy->hires) + 5, W_CacheLumpName(DEH_String("PAUSED"),
+            V_DrawPatch(160, LORES(viewwindowy) + 5, W_CacheLumpName(DEH_String("PAUSED"),
                                                               PU_CACHE));
         }
         else
@@ -900,6 +900,7 @@ void D_BindVariables(void)
 
     // [crispy] bind "crispness" config variables
     M_BindIntVariable("crispy_hires",           &crispy->hires);
+    M_BindIntVariable("crispy_resolution",      &crispy->resolution); // [Daniel DOOM]
     M_BindIntVariable("crispy_smoothscaling",   &smooth_pixel_scaling);
     M_BindIntVariable("crispy_automapoverlay",  &crispy->automapoverlay);
     M_BindIntVariable("crispy_automaprotate",   &crispy->automaprotate);
@@ -1102,6 +1103,24 @@ void D_DoomMain(void)
     D_BindVariables();
     M_SetConfigFilenames("heretic.cfg", PROGRAM_PREFIX "heretic.cfg");
     M_LoadDefaults();
+
+    // [Daniel DOOM] crispy_resolution is the number of lines rendered, as
+    // in Doom; a config without it carries over the old crispy_hires shift.
+    if (crispy->hires < 0 || crispy->hires > MAXHIRES)
+    {
+        crispy->hires = crispy->hires < 0 ? 0 : MAXHIRES;
+    }
+    if (crispy->resolution <= 0)
+    {
+        // first run with this setting: start from Doom's video settings
+        M_ImportDoomVideoSettings();
+    }
+    if (crispy->resolution <= 0)
+    {
+        crispy->resolution = ORIGHEIGHT << crispy->hires;
+    }
+    crispy->resolution = BETWEEN(ORIGHEIGHT, MAXHEIGHT, crispy->resolution) & ~1;
+    crispy->squarepixels = 0;
 
     I_AtExit(M_SaveDefaults, false);
 

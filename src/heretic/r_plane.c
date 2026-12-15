@@ -91,7 +91,9 @@ void R_InitSkyMap(void)
 {
     skyflatnum = R_FlatNumForName(DEH_String("F_SKY1"));
     skytexturemid = 200 * FRACUNIT;
-    skyiscale = FRACUNIT >> crispy->hires;
+    // [Daniel DOOM] before the screen is set up, the configured lines
+    skyiscale = FRACUNIT * ORIGHEIGHT
+              / (SCREENHEIGHT > 0 ? SCREENHEIGHT : MAX(ORIGHEIGHT, crispy->resolution));
 }
 
 

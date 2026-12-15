@@ -611,31 +611,31 @@ void R_DrawViewBorder(void)
     // [crispy] use unified flat filling function
     V_FillFlat(0, SCREENHEIGHT - SBARHEIGHT, 0, SCREENWIDTH, src, dest);
 
-    for (x = (viewwindowx >> crispy->hires); x < (viewwindowx + viewwidth) >> crispy->hires; x += 16)
+    for (x = LORESX(viewwindowx); x < LORESX(viewwindowx + viewwidth); x += 16)
     {
-        V_DrawPatch(x - WIDESCREENDELTA, (viewwindowy >> crispy->hires) - 4,
+        V_DrawPatch(x - WIDESCREENDELTA, LORES(viewwindowy) - 4,
                     W_CacheLumpName("bordt", PU_CACHE));
-        V_DrawPatch(x - WIDESCREENDELTA, (viewwindowy + viewheight) >> crispy->hires,
+        V_DrawPatch(x - WIDESCREENDELTA, LORES(viewwindowy + viewheight),
                     W_CacheLumpName("bordb", PU_CACHE));
     }
-    for (y = (viewwindowy >> crispy->hires); y < (viewwindowy + viewheight) >> crispy->hires; y += 16)
+    for (y = LORES(viewwindowy); y < LORES(viewwindowy + viewheight); y += 16)
     {
-        V_DrawPatch((viewwindowx >> crispy->hires) - 4 - WIDESCREENDELTA, y,
+        V_DrawPatch(LORESX(viewwindowx) - 4 - WIDESCREENDELTA, y,
                      W_CacheLumpName("bordl", PU_CACHE));
-        V_DrawPatch(((viewwindowx + viewwidth) >> crispy->hires) - WIDESCREENDELTA, y,
+        V_DrawPatch((LORESX(viewwindowx + viewwidth)) - WIDESCREENDELTA, y,
                       W_CacheLumpName("bordr", PU_CACHE));
     }
-    V_DrawPatch((viewwindowx >> crispy->hires) - 4 - WIDESCREENDELTA,
-                (viewwindowy >> crispy->hires) - 4,
+    V_DrawPatch(LORESX(viewwindowx) - 4 - WIDESCREENDELTA,
+                LORES(viewwindowy) - 4,
                  W_CacheLumpName("bordtl", PU_CACHE));
-    V_DrawPatch(((viewwindowx + viewwidth) >> crispy->hires) - WIDESCREENDELTA,
-                (viewwindowy >> crispy->hires) - 4,
+    V_DrawPatch((LORESX(viewwindowx + viewwidth)) - WIDESCREENDELTA,
+                LORES(viewwindowy) - 4,
                 W_CacheLumpName("bordtr", PU_CACHE));
-    V_DrawPatch(((viewwindowx + viewwidth) >> crispy->hires) - WIDESCREENDELTA,
-                (viewwindowy + viewheight) >> crispy->hires,
+    V_DrawPatch((LORESX(viewwindowx + viewwidth)) - WIDESCREENDELTA,
+                LORES(viewwindowy + viewheight),
                 W_CacheLumpName("bordbr", PU_CACHE));
-    V_DrawPatch((viewwindowx >> crispy->hires) - 4 - WIDESCREENDELTA,
-                (viewwindowy + viewheight) >> crispy->hires,
+    V_DrawPatch(LORESX(viewwindowx) - 4 - WIDESCREENDELTA,
+                LORES(viewwindowy + viewheight),
                 W_CacheLumpName("bordbl", PU_CACHE));
 }
 
@@ -671,35 +671,35 @@ void R_DrawTopBorder(void)
     dest = I_VideoBuffer;
 
     // [crispy] use unified flat filling function
-    V_FillFlat(0, 34 << crispy->hires, 0, SCREENWIDTH, src, dest);
+    V_FillFlat(0, HIRES(34), 0, SCREENWIDTH, src, dest);
 
-    if ((viewwindowy >> crispy->hires) < 35)
+    if (LORES(viewwindowy) < 35)
     {
         int x;
 
-        for (x = (viewwindowx >> crispy->hires); x < (viewwindowx + viewwidth) >> crispy->hires; x += 16)
+        for (x = LORESX(viewwindowx); x < LORESX(viewwindowx + viewwidth); x += 16)
         {
-            V_DrawPatch(x - WIDESCREENDELTA, (viewwindowy >> crispy->hires) - 4,
+            V_DrawPatch(x - WIDESCREENDELTA, LORES(viewwindowy) - 4,
                         W_CacheLumpName("bordt", PU_CACHE));
         }
-        V_DrawPatch((viewwindowx >> crispy->hires) - 4 - WIDESCREENDELTA,
-                    viewwindowy >> crispy->hires,
+        V_DrawPatch(LORESX(viewwindowx) - 4 - WIDESCREENDELTA,
+                    LORES(viewwindowy),
                     W_CacheLumpName("bordl", PU_CACHE));
-        V_DrawPatch(((viewwindowx + viewwidth) >> crispy->hires) - WIDESCREENDELTA,
-                    viewwindowy >> crispy->hires,
+        V_DrawPatch((LORESX(viewwindowx + viewwidth)) - WIDESCREENDELTA,
+                    LORES(viewwindowy),
                     W_CacheLumpName("bordr", PU_CACHE));
-        V_DrawPatch((viewwindowx >> crispy->hires) - 4 - WIDESCREENDELTA,
-                    (viewwindowy >> crispy->hires) + 16,
+        V_DrawPatch(LORESX(viewwindowx) - 4 - WIDESCREENDELTA,
+                    LORES(viewwindowy) + 16,
                     W_CacheLumpName("bordl", PU_CACHE));
-        V_DrawPatch(((viewwindowx + viewwidth) >> crispy->hires) - WIDESCREENDELTA,
-                    (viewwindowy >> crispy->hires) + 16,
+        V_DrawPatch((LORESX(viewwindowx + viewwidth)) - WIDESCREENDELTA,
+                    LORES(viewwindowy) + 16,
                     W_CacheLumpName("bordr", PU_CACHE));
 
-        V_DrawPatch((viewwindowx >> crispy->hires) - 4 - WIDESCREENDELTA,
-                    (viewwindowy >> crispy->hires) - 4,
+        V_DrawPatch(LORESX(viewwindowx) - 4 - WIDESCREENDELTA,
+                    LORES(viewwindowy) - 4,
                     W_CacheLumpName("bordtl", PU_CACHE));
-        V_DrawPatch(((viewwindowx + viewwidth) >> crispy->hires) - WIDESCREENDELTA,
-                    (viewwindowy >> crispy->hires) - 4,
+        V_DrawPatch((LORESX(viewwindowx + viewwidth)) - WIDESCREENDELTA,
+                    LORES(viewwindowy) - 4,
                     W_CacheLumpName("bordtr", PU_CACHE));
     }
 }

@@ -501,7 +501,7 @@ typedef struct player_s
 #define CF_SHOWFPS      8       // [crispy] "Cheat" to show FPS
 #define CF_NOTARGET     16      // [crispy] toggle notarget mode: monsters don't target player
 
-#define	SBARHEIGHT	(42 << crispy->hires)      // status bar height at bottom of screen
+#define	SBARHEIGHT	HIRES(42)      // status bar height at bottom of screen
 
 
 /*

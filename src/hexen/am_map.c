@@ -295,14 +295,14 @@ void AM_changeWindowLocTick(void)
     }
 
     // [crispy] Change background tile dimensions for hi-res
-    if(next_mapxstart >= MAPBGROUNDWIDTH << crispy->hires)
-        next_mapxstart -= MAPBGROUNDWIDTH << crispy->hires;
+    if(next_mapxstart >= HIRESX(MAPBGROUNDWIDTH))
+        next_mapxstart -= HIRESX(MAPBGROUNDWIDTH);
     if(next_mapxstart < 0)
-        next_mapxstart += MAPBGROUNDWIDTH << crispy->hires;
-    if(next_mapystart >= MAPBGROUNDHEIGHT >> crispy->hires)
-        next_mapystart -= MAPBGROUNDHEIGHT >> crispy->hires;
+        next_mapxstart += HIRESX(MAPBGROUNDWIDTH);
+    if(next_mapystart >= HIRES(MAPBGROUNDHEIGHT))
+        next_mapystart -= HIRES(MAPBGROUNDHEIGHT);
     if(next_mapystart < 0)
-        next_mapystart += MAPBGROUNDHEIGHT >> crispy->hires;
+        next_mapystart += HIRES(MAPBGROUNDHEIGHT);
 }
 
 void AM_changeWindowLoc(void)
@@ -367,14 +367,14 @@ void AM_changeWindowLoc(void)
     // in AM_clearFB).
 
     // [crispy] Change background tile dimensions for hi-res
-    if(mapxstart >= MAPBGROUNDWIDTH << crispy->hires)
-        mapxstart -= MAPBGROUNDWIDTH << crispy->hires;
+    if(mapxstart >= HIRESX(MAPBGROUNDWIDTH))
+        mapxstart -= HIRESX(MAPBGROUNDWIDTH);
     if(mapxstart < 0)
-        mapxstart += MAPBGROUNDWIDTH << crispy->hires;
-    if(mapystart >= MAPBGROUNDHEIGHT >> crispy->hires)
-        mapystart -= MAPBGROUNDHEIGHT >> crispy->hires;
+        mapxstart += HIRESX(MAPBGROUNDWIDTH);
+    if(mapystart >= HIRES(MAPBGROUNDHEIGHT))
+        mapystart -= HIRES(MAPBGROUNDHEIGHT);
     if(mapystart < 0)
-        mapystart += MAPBGROUNDHEIGHT >> crispy->hires;
+        mapystart += HIRES(MAPBGROUNDHEIGHT);
     // - end of code that was commented-out
 
     m_x2 = m_x + m_w;
@@ -488,7 +488,7 @@ void AM_LevelInit(boolean reinit)
     static int f_h_old;
 
     finit_width = SCREENWIDTH;
-    finit_height = SCREENHEIGHT - ((ORIGSBARHEIGHT + 3) << crispy->hires);
+    finit_height = SCREENHEIGHT - HIRES(ORIGSBARHEIGHT + 3);
 
     f_x = f_y = 0;
     f_w = finit_width;
@@ -677,8 +677,8 @@ boolean AM_Responder(event_t * ev)
         else if (!followplayer && (ev->data2 || ev->data3))
         {
             // [crispy] mouse sensitivity for strafe
-            m_paninc2.x = FTOM(ev->data2*(mouseSensitivity_x2+5)/(160 >> crispy->hires));
-            m_paninc2.y = FTOM(ev->data3*(mouseSensitivity_x2+5)/(160 >> crispy->hires));
+            m_paninc2.x = FTOM(ev->data2*(mouseSensitivity_x2+5)/MAX(1, LORES(160 * ORIGHEIGHT) / ORIGHEIGHT));
+            m_paninc2.y = FTOM(ev->data3*(mouseSensitivity_x2+5)/MAX(1, LORES(160 * ORIGHEIGHT) / ORIGHEIGHT));
             rc = true;
         }
     }
@@ -689,28 +689,28 @@ boolean AM_Responder(event_t * ev)
         if (key == key_map_east)                 // pan right
         {
             if (!followplayer)
-                m_paninc.x = FTOM(f_paninc << crispy->hires);
+                m_paninc.x = FTOM(HIRES(f_paninc));
             else
                 rc = false;
         }
         else if (key == key_map_west)                   // pan left
         {
             if (!followplayer)
-                m_paninc.x = -FTOM(f_paninc << crispy->hires);
+                m_paninc.x = -FTOM(HIRES(f_paninc));
             else
                 rc = false;
         }
         else if (key == key_map_north)             // pan up
         {
             if (!followplayer)
-                m_paninc.y = FTOM(f_paninc << crispy->hires);
+                m_paninc.y = FTOM(HIRES(f_paninc));
             else
                 rc = false;
         }
         else if (key == key_map_south)                   // pan down
         {
             if (!followplayer)
-                m_paninc.y = -FTOM(f_paninc << crispy->hires);
+                m_paninc.y = -FTOM(HIRES(f_paninc));
             else
                 rc = false;
         }
@@ -875,7 +875,7 @@ void AM_changeWindowScale(void)
 void AM_doFollowPlayer(void)
 {
     // [crispy] FTOM(MTOF()) is needed to fix map line jitter in follow mode.
-    if (crispy->hires)
+    if (SCREENHEIGHT > ORIGHEIGHT)
     {
         m_x = (viewx >> FRACTOMAPBITS) - m_w/2;
         m_y = (viewy >> FRACTOMAPBITS) - m_h/2;
@@ -989,14 +989,14 @@ void AM_clearFB(int color)
         }
 
         // [crispy] Change background tile dimensions for hi-res
-        while (mapxstart >= MAPBGROUNDWIDTH << crispy->hires)
-            mapxstart -= MAPBGROUNDWIDTH << crispy->hires;
+        while (mapxstart >= HIRESX(MAPBGROUNDWIDTH))
+            mapxstart -= HIRESX(MAPBGROUNDWIDTH);
         while (mapxstart < 0)
-            mapxstart += MAPBGROUNDWIDTH << crispy->hires;
-        while (mapystart >= MAPBGROUNDHEIGHT >> crispy->hires)
-            mapystart -= MAPBGROUNDHEIGHT >> crispy->hires;
+            mapxstart += HIRESX(MAPBGROUNDWIDTH);
+        while (mapystart >= HIRES(MAPBGROUNDHEIGHT))
+            mapystart -= HIRES(MAPBGROUNDHEIGHT);
         while (mapystart < 0)
-            mapystart += MAPBGROUNDHEIGHT >> crispy->hires;
+            mapystart += HIRES(MAPBGROUNDHEIGHT);
 
         // [crispy] Follow mode interpolation does not need the special
         // treatment that non-follow mode gets.
@@ -1027,55 +1027,28 @@ void AM_clearFB(int color)
     // [crispy] To support widescreen, increase the number of possible
     // background tiles from 2 to 3. To support rendering at 2x resolution,
     // treat original 320 x 158 tile image as 640 x 79.
-    j = mapystart * (MAPBGROUNDWIDTH << crispy->hires);
-
-    x1 = mapxstart;
-    x2 = finit_width - x1;
-
-    if (x2 > MAPBGROUNDWIDTH << crispy->hires)
-        x2 = MAPBGROUNDWIDTH << crispy->hires;
-
-    x3 = finit_width - x2 - x1;
-
-    for (i = 0; i < SCREENHEIGHT - SBARHEIGHT; i++)
+    // [Daniel DOOM] the 320x158 background, scaled to the screen at any
+    // resolution (mapxstart/mapystart are in screen pixels)
     {
+        int x, y;
+
+        for (y = 0; y < finit_height; y++)
+        {
+            const byte *row = maplump
+                + (LORES(y + mapystart) % MAPBGROUNDHEIGHT) * MAPBGROUNDWIDTH;
+            pixel_t *dest = I_VideoBuffer + y * finit_width;
+
+            for (x = 0; x < finit_width; x++)
+            {
+                const byte c = row[LORESX(x + mapxstart) % MAPBGROUNDWIDTH];
 #ifndef CRISPY_TRUECOLOR
-        memcpy(I_VideoBuffer + i * finit_width,
-               maplump + j + (MAPBGROUNDWIDTH << crispy->hires) - x3, x3);
-
-        memcpy(I_VideoBuffer + i * finit_width + x3,
-               maplump + j + (MAPBGROUNDWIDTH << crispy->hires) - x2, x2);
-
-        memcpy(I_VideoBuffer + i * finit_width + x2 + x3,
-               maplump + j, x1);
+                dest[x] = c;
 #else
-        int z;
-        pixel_t *dest = I_VideoBuffer + i * finit_width;
-        byte *src = maplump + j + (MAPBGROUNDWIDTH << crispy->hires) - x3;
-
-        for (z = 0; z < x3; z++)
-        {
-            dest[z] = pal_color[src[z]];
-        }
-
-        dest += x3;
-        src += x3 - x2;
-        for (z = 0; z < x2; z++)
-        {
-            dest[z] = pal_color[src[z]];
-        }
-
-        dest += x2;
-        src = maplump + j;
-        for (z = 0; z < x1; z++)
-        {
-            dest[z] = pal_color[src[z]];
-        }
+                dest[x] = pal_color[c];
 #endif
-
-        j += MAPBGROUNDWIDTH << crispy->hires;
-        if (j >= MAPBGROUNDHEIGHT * MAPBGROUNDWIDTH)
-            j = 0;
+            }
+        }
+        (void) i; (void) j; (void) x1; (void) x2; (void) x3;
     }
 
 //       memcpy(I_VideoBuffer, maplump, finit_width*finit_height);
@@ -1830,9 +1803,9 @@ void AM_drawMarks(void)
             {
                 AM_rotatePoint(&pt);
             }
-            fx = (CXMTOF(pt.x) >> crispy->hires) - 1;
-            fy = (CYMTOF(pt.y) >> crispy->hires) - 2;
-            if (fx >= f_x && fx <= (f_w >> crispy->hires) - w && fy >= f_y && fy <= (f_h >> crispy->hires) - h)
+            fx = LORESX(CXMTOF(pt.x)) - 1;
+            fy = LORES(CYMTOF(pt.y)) - 2;
+            if (fx >= f_x && fx <= LORESX(f_w) - w && fy >= f_y && fy <= LORES(f_h) - h)
                 V_DrawPatch(fx - WIDESCREENDELTA, fy, marknums[i]);
         }
     }
