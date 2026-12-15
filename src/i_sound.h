@@ -256,6 +256,8 @@ void I_SetSoundDirection(int channel, boolean directional, float azimuth,
                          float elevation);
 boolean I_OpenMixer(int chunksize);
 void I_RestartSound(GameMission_t mission);
+void I_SetSoundDirectionFrom(int channel, boolean directional, double dx,
+                             double dy, double dz, unsigned int viewangle);
 extern int snd_winfix;
 extern int snd_cachesize;
 extern int snd_maxslicetime_ms;

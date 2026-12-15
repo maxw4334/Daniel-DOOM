@@ -47,6 +47,8 @@ void R_GL_DrawPatchInto(const patch_t *patch, int x, int y,
 // Build wall texture texnum into an index+alpha image of
 // texturewidth x textureheight (r_data.c).
 void R_GL_CompositeTexture(int texnum, byte *out);
+void R_GL_CompositeTextureRows(int texnum, byte *out, int h);
+int R_GL_TextureFullHeight(int texnum);
 
 void R_GL_UpdateTexture(int texnum, const byte *pixels);
 

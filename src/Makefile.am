@@ -83,6 +83,7 @@ i_sdlmusic.c                               \
 i_sdlsound.c                               \
 i_sound.c            i_sound.h             \
 i_musicsel.c         i_musicsel.h          \
+m_audiomenu.c        m_audiomenu.h         \
 i_timer.c            i_timer.h             \
 i_truecolor.c        i_truecolor.h         \
 i_video.c            i_video.h             \

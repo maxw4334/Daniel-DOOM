@@ -31,6 +31,11 @@
 #include "i_timer.h" // [crispy] TICRATE
 #include "m_controls.h"
 #include "m_misc.h"
+#include "m_audiomenu.h"
+#include "i_musicsel.h"
+#include "i_sound.h"
+#include "i_video.h"
+#include "i_glvideo.h"
 #include "p_local.h"
 #include "r_local.h"
 #include "s_sound.h"
@@ -78,6 +83,9 @@ typedef enum
     MENU_CRISPNESS1,
     MENU_CRISPNESS2,
     MENU_CRISPNESS3,
+    MENU_CRISPNESS4,
+    MENU_CRISPNESS5,
+    MENU_CRISPNESS6,
     MENU_NONE
 } MenuType_t;
 
@@ -170,6 +178,32 @@ static void DrawCrispness(void);
 static void DrawCrispness1(void);
 static void DrawCrispness2(void);
 static void DrawCrispness3(void);
+// [Daniel DOOM] pages shared with Doom: hardware renderer, music, audio
+static boolean CrispyShowFps(int option);
+static boolean CrispyAlwaysRun(int option);
+static boolean CrispyRenderer(int option);
+static boolean CrispyRenderScale(int option);
+static boolean CrispyGLColor(int option);
+static boolean CrispyGLFilter(int option);
+static boolean CrispyGLAniso(int option);
+static boolean CrispyGLLight(int option);
+static boolean CrispyGLPitch(int option);
+static boolean CrispyGLSky(int option);
+static boolean CrispyMusicDevice(int option);
+static boolean CrispySoundFont(int option);
+static boolean CrispySoundFontFx(int option);
+static boolean CrispyMidiOut(int option);
+static boolean CrispyMidiReset(int option);
+static boolean CrispyOPLChip(int option);
+static boolean CrispySampleRate(int option);
+static boolean CrispyOutputDevice(int option);
+static boolean CrispyAudioBuffer(int option);
+static boolean CrispyAudioDriver(int option);
+static boolean CrispyHRTF(int option);
+static void DrawCrispness4(void);
+static void DrawCrispness5(void);
+static void DrawCrispness6(void);
+
 void MN_LoadSlotText(void);
 
 // External Functions
@@ -366,7 +400,7 @@ static Menu_t Options2Menu = {
 
 static int crispnessmenupage;
 
-#define NUM_CRISPNESS_MENUS 3
+#define NUM_CRISPNESS_MENUS 6
 
 static MenuItem_t Crispness1Items[] = {
     {ITT_LRFUNC2, "RESOLUTION:", CrispyHires, 0, MENU_NONE},
@@ -375,7 +409,7 @@ static MenuItem_t Crispness1Items[] = {
     {ITT_LRFUNC2, "UNCAPPED FRAMERATE:", CrispyUncapped, 0, MENU_NONE},
     {ITT_NUMFUNC, "FRAMERATE LIMIT:", CrispyFpsLimit, 0, MENU_NONE},
     {ITT_LRFUNC2, "ENABLE VSYNC:", CrispyVsync, 0, MENU_NONE},
-    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_LRFUNC2, "SHOW FPS COUNTER:", CrispyShowFps, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_LRFUNC2, "APPLY BRIGHTMAPS TO:", CrispyBrightmaps, 0, MENU_NONE},
     {ITT_LRFUNC2, "SMOOTH DIMINISHING LIGHTING:", CrispySmoothLighting, 0, MENU_NONE},
@@ -424,14 +458,14 @@ static MenuItem_t Crispness3Items[] = {
     {ITT_LRFUNC2, "PLAYER VIEW/WEAPON BOBBING:", CrispyBobfactor, 0, MENU_NONE},
     {ITT_LRFUNC2, "WEAPON ATTACK ALIGNMENT:", CrispyCenterWeapon, 0, MENU_NONE},
     {ITT_LRFUNC2, "DEFAULT DIFFICULTY:", CrispyDefaultskill, 0, MENU_NONE},
-    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_LRFUNC2, "ALWAYS RUN:", CrispyAlwaysRun, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_LRFUNC2, "DRAW CROSSHAIR:", CrispyCrosshair, 0, MENU_NONE},
     {ITT_LRFUNC2, "CROSSHAIR SHAPE:", CrispyCrosshairShape, 0, MENU_NONE},
     {ITT_LRFUNC2, "CROSSHAIR COLOR:", CrispyCrosshairColor, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
-    {ITT_EFUNC, "FIRST PAGE", CrispyNextPage, 0, MENU_NONE},
+    {ITT_EFUNC, "NEXT PAGE", CrispyNextPage, 0, MENU_NONE},
     {ITT_EFUNC, "PREV PAGE", CrispyPrevPage, 0, MENU_NONE},
 };
 
@@ -443,16 +477,97 @@ static Menu_t Crispness3Menu = {
     MENU_OPTIONS
 };
 
+static MenuItem_t Crispness4Items[] = {
+    {ITT_LRFUNC2, "RENDERER:", CrispyRenderer, 0, MENU_NONE},
+    {ITT_LRFUNC2, "3D RESOLUTION:", CrispyRenderScale, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_LRFUNC2, "COLORS:", CrispyGLColor, 0, MENU_NONE},
+    {ITT_LRFUNC2, "TEXTURE FILTER:", CrispyGLFilter, 0, MENU_NONE},
+    {ITT_LRFUNC2, "ANISOTROPIC FILTER:", CrispyGLAniso, 0, MENU_NONE},
+    {ITT_LRFUNC2, "LIGHT FALLOFF:", CrispyGLLight, 0, MENU_NONE},
+    {ITT_LRFUNC2, "LOOK UP/DOWN:", CrispyGLPitch, 0, MENU_NONE},
+    {ITT_LRFUNC2, "SKY:", CrispyGLSky, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EFUNC, "NEXT PAGE", CrispyNextPage, 0, MENU_NONE},
+    {ITT_EFUNC, "PREV PAGE", CrispyPrevPage, 0, MENU_NONE},
+};
+
+static Menu_t Crispness4Menu = {
+    68, 35,
+    DrawCrispness,
+    14, Crispness4Items,
+    0,
+    MENU_OPTIONS
+};
+
+static MenuItem_t Crispness5Items[] = {
+    {ITT_LRFUNC2, "MUSIC DEVICE:", CrispyMusicDevice, 0, MENU_NONE},
+    {ITT_LRFUNC2, "SOUNDFONT:", CrispySoundFont, 0, MENU_NONE},
+    {ITT_LRFUNC2, "REVERB AND CHORUS:", CrispySoundFontFx, 0, MENU_NONE},
+    {ITT_LRFUNC2, "MIDI OUT:", CrispyMidiOut, 0, MENU_NONE},
+    {ITT_LRFUNC2, "MIDI RESET:", CrispyMidiReset, 0, MENU_NONE},
+    {ITT_LRFUNC2, "OPL CHIP:", CrispyOPLChip, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EFUNC, "NEXT PAGE", CrispyNextPage, 0, MENU_NONE},
+    {ITT_EFUNC, "PREV PAGE", CrispyPrevPage, 0, MENU_NONE},
+};
+
+static Menu_t Crispness5Menu = {
+    68, 35,
+    DrawCrispness,
+    14, Crispness5Items,
+    0,
+    MENU_OPTIONS
+};
+
+static MenuItem_t Crispness6Items[] = {
+    {ITT_LRFUNC2, "SAMPLE RATE:", CrispySampleRate, 0, MENU_NONE},
+    {ITT_LRFUNC2, "DEVICE:", CrispyOutputDevice, 0, MENU_NONE},
+    {ITT_LRFUNC2, "BUFFER:", CrispyAudioBuffer, 0, MENU_NONE},
+    {ITT_LRFUNC2, "AUDIO API:", CrispyAudioDriver, 0, MENU_NONE},
+    {ITT_LRFUNC2, "3D SOUND (HRTF):", CrispyHRTF, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EFUNC, "FIRST PAGE", CrispyNextPage, 0, MENU_NONE},
+    {ITT_EFUNC, "PREV PAGE", CrispyPrevPage, 0, MENU_NONE},
+};
+
+static Menu_t Crispness6Menu = {
+    68, 35,
+    DrawCrispness,
+    14, Crispness6Items,
+    0,
+    MENU_OPTIONS
+};
+
 static void (*CrispnessMenuDrawers[])(void) = {
     &DrawCrispness1,
     &DrawCrispness2,
     &DrawCrispness3,
+    &DrawCrispness4,
+    &DrawCrispness5,
+    &DrawCrispness6,
 };
 
 static MenuType_t CrispnessMenus[] = {
     MENU_CRISPNESS1,
     MENU_CRISPNESS2,
     MENU_CRISPNESS3,
+    MENU_CRISPNESS4,
+    MENU_CRISPNESS5,
+    MENU_CRISPNESS6,
 };
 
 static const multiitem_t multiitem_bobfactor[NUM_BOBFACTORS] =
@@ -571,6 +686,9 @@ static Menu_t *Menus[] = {
     &Crispness1Menu,
     &Crispness2Menu,
     &Crispness3Menu,
+    &Crispness4Menu,
+    &Crispness5Menu,
+    &Crispness6Menu,
 };
 
 // [crispy] gamma correction messages
@@ -1648,6 +1766,169 @@ static void ChangeSettingEnum(int *setting, int option, int num_values)
     }
 
     *setting %= num_values;
+}
+
+// [Daniel DOOM] Settings shared with Doom's Crispness pages.
+
+static boolean CrispyShowFps(int option)
+{
+    crispy->showfps = !crispy->showfps;
+    return true;
+}
+
+static boolean CrispyAlwaysRun(int option)
+{
+    alwaysrun = !alwaysrun;
+    return true;
+}
+
+// Takes effect the next time the game starts.
+static boolean CrispyRenderer(int option)
+{
+    ChangeSettingEnum(&vid_hardware, option, 2);
+    return true;
+}
+
+extern int gl_render_scale; // i_video.c
+static const int render_scales[] = {50, 75, 100, 150, 200};
+
+static int RenderScaleIndex(void)
+{
+    int i;
+
+    for (i = arrlen(render_scales) - 1; i > 0; --i)
+    {
+        if (gl_render_scale >= render_scales[i])
+        {
+            break;
+        }
+    }
+    return i;
+}
+
+static boolean CrispyRenderScale(int option)
+{
+    int index = RenderScaleIndex();
+
+    ChangeSettingEnum(&index, option, arrlen(render_scales));
+    gl_render_scale = render_scales[index];
+    I_GL_SetRenderScale(gl_render_scale);
+    return true;
+}
+
+static const int aniso_levels[] = {1, 2, 4, 8, 16};
+
+static int AnisoIndex(void)
+{
+    int i;
+
+    for (i = 4; i > 0 && gl_anisotropy < aniso_levels[i]; --i);
+    return i;
+}
+
+static boolean CrispyGLColor(int option)
+{
+    ChangeSettingEnum(&gl_true_color, option, 2);
+    return true;
+}
+
+static boolean CrispyGLFilter(int option)
+{
+    ChangeSettingEnum(&gl_texture_filter, option, 4);
+    return true;
+}
+
+static boolean CrispyGLAniso(int option)
+{
+    int index = AnisoIndex();
+
+    ChangeSettingEnum(&index, option, 5);
+    gl_anisotropy = aniso_levels[index];
+    return true;
+}
+
+static boolean CrispyGLLight(int option)
+{
+    ChangeSettingEnum(&gl_smooth_light, option, 2);
+    return true;
+}
+
+static boolean CrispyGLPitch(int option)
+{
+    ChangeSettingEnum(&gl_true_pitch, option, 2);
+    return true;
+}
+
+static boolean CrispyGLSky(int option)
+{
+    ChangeSettingEnum(&gl_sky_dome, option, 2);
+    return true;
+}
+
+static boolean CrispyMusicDevice(int option)
+{
+    M_CrispyToggleMusicDevice(option);
+    return true;
+}
+
+static boolean CrispySoundFont(int option)
+{
+    M_CrispyToggleSoundFont(option);
+    return true;
+}
+
+static boolean CrispySoundFontFx(int option)
+{
+    M_CrispyToggleSoundFontFx(option);
+    return true;
+}
+
+static boolean CrispyMidiOut(int option)
+{
+    M_CrispyToggleMidiOut(option);
+    return true;
+}
+
+static boolean CrispyMidiReset(int option)
+{
+    M_CrispyToggleMidiReset(option);
+    return true;
+}
+
+static boolean CrispyOPLChip(int option)
+{
+    M_CrispyToggleOPLChip(option);
+    return true;
+}
+
+static boolean CrispySampleRate(int option)
+{
+    M_CrispyToggleSampleRate(option);
+    return true;
+}
+
+static boolean CrispyOutputDevice(int option)
+{
+    M_CrispyToggleOutputDevice(option);
+    return true;
+}
+
+static boolean CrispyAudioBuffer(int option)
+{
+    M_CrispyToggleAudioBuffer(option);
+    return true;
+}
+
+static boolean CrispyAudioDriver(int option)
+{
+    M_CrispyToggleAudioDriver(option);
+    return true;
+}
+
+static boolean CrispyHRTF(int option)
+{
+    M_CrispyToggleHRTF(option);
+    return true;
 }
 
 // [Daniel DOOM] lines rendered (crispy_resolution), as in Doom: Heretic's
@@ -3136,7 +3417,7 @@ static void DrawCrispnessNumericItem(int item, int x, int y, const char *zero,
 
 static void DrawCrispness1(void)
 {
-    DrawCrispnessHeader("CRISPNESS 1/3");
+    DrawCrispnessHeader("CRISPNESS 1/6");
 
     DrawCrispnessSubheader("RENDERING", 25);
 
@@ -3163,6 +3444,9 @@ static void DrawCrispness1(void)
     // Vsync
     DrawCrispnessItem(crispy->vsync, 167, 85);
 
+    // [Daniel DOOM] FPS counter
+    DrawCrispnessItem(crispy->showfps, 68 + MN_TextAWidth("SHOW FPS COUNTER:") + 4, 95);
+
     DrawCrispnessSubheader("VISUAL", 105);
 
     // Brightmaps
@@ -3177,7 +3461,7 @@ static void DrawCrispness1(void)
 
 static void DrawCrispness2(void)
 {
-    DrawCrispnessHeader("CRISPNESS 2/3");
+    DrawCrispnessHeader("CRISPNESS 2/6");
 
     DrawCrispnessSubheader("AUDIBLE", 25);
 
@@ -3206,7 +3490,7 @@ static void DrawCrispness2(void)
 
 static void DrawCrispness3(void)
 {
-    DrawCrispnessHeader("CRISPNESS 3/3");
+    DrawCrispnessHeader("CRISPNESS 3/6");
 
     DrawCrispnessSubheader("TACTICAL", 25);
 
@@ -3226,6 +3510,9 @@ static void DrawCrispness3(void)
     // Default difficulty
     DrawCrispnessMultiItem(crispy->defaultskill, 200, 75, multiitem_difficulties, false);
 
+    // [Daniel DOOM] Always run
+    DrawCrispnessItem(alwaysrun, 68 + MN_TextAWidth("ALWAYS RUN:") + 4, 85);
+
     DrawCrispnessSubheader("CROSSHAIR", 95);
 
     // Crosshair
@@ -3236,4 +3523,141 @@ static void DrawCrispness3(void)
 
     // Crosshair Color
     DrawCrispnessMultiItem(crispy->crosshaircolor+1, 185, 125, multiitem_he_crosshaircolor, !crispy->crosshair);
+}
+
+// [Daniel DOOM] A value drawn after its label, in capitals as the small
+// font has them, and cut to fit the screen.
+static void DrawCrispnessValue(const char *label, int y, const char *value,
+                               boolean on, boolean usable)
+{
+    char text[48];
+    const int x = 68 + MN_TextAWidth(label) + 4;
+    int i;
+
+    for (i = 0; value[i] != '\0' && i < (int) sizeof(text) - 1; i++)
+    {
+        const unsigned char c = (unsigned char) value[i];
+
+        text[i] = c >= 128 ? '?' : toupper(c);
+    }
+    text[i] = '\0';
+    while (i > 0 && x + MN_TextAWidth(text) > ORIGWIDTH + WIDESCREENDELTA - 2)
+    {
+        text[--i] = '\0';
+    }
+
+    dp_translation = !usable ? NULL : on ? cr[CR_GREEN] : cr[CR_DARK];
+    MN_DrTextA(text, x, y);
+    dp_translation = NULL;
+}
+
+static void DrawCrispness4(void)
+{
+    const boolean hw = vid_hardware != 0;
+    const boolean tc = hw && gl_true_color;
+    static const char *const filters[] =
+        {"SHARP", "SHARP, MIPMAPPED", "BILINEAR", "TRILINEAR"};
+    static const char *const anisos[] = {"OFF", "2X", "4X", "8X", "16X"};
+    char scale[16];
+
+    DrawCrispnessHeader("CRISPNESS 4/6");
+
+    DrawCrispnessSubheader("HARDWARE RENDERER", 25);
+
+    DrawCrispnessValue("RENDERER:", 35,
+                       I_GL_Active() == hw ? (hw ? "HARDWARE" : "SOFTWARE")
+                       : (hw ? "HARDWARE (ON RESTART)" : "SOFTWARE (ON RESTART)"),
+                       hw, true);
+    M_snprintf(scale, sizeof(scale), "%d%%", render_scales[RenderScaleIndex()]);
+    DrawCrispnessValue("3D RESOLUTION:", 45, scale, true, hw);
+
+    DrawCrispnessSubheader("HARDWARE LOOK", 55);
+
+    DrawCrispnessValue("COLORS:", 65, gl_true_color ? "TRUE COLOR" : "HERETIC PALETTE",
+                       gl_true_color, hw);
+    DrawCrispnessValue("TEXTURE FILTER:", 75,
+                       filters[BETWEEN(0, 3, gl_texture_filter)],
+                       gl_texture_filter > 0, tc);
+    DrawCrispnessValue("ANISOTROPIC FILTER:", 85, anisos[AnisoIndex()],
+                       AnisoIndex() > 0, tc && gl_texture_filter > 0);
+    DrawCrispnessValue("LIGHT FALLOFF:", 95, gl_smooth_light ? "SMOOTH" : "BANDED",
+                       gl_smooth_light, tc);
+    DrawCrispnessValue("LOOK UP/DOWN:", 105, gl_true_pitch ? "TRUE 3D" : "SHEARED",
+                       gl_true_pitch, hw);
+    DrawCrispnessValue("SKY:", 115, gl_sky_dome ? "DOME" : "TILED", gl_sky_dome, hw);
+}
+
+static void DrawCrispness5(void)
+{
+    const char *sf = "NONE FOUND";
+    const char *out = "NOT ON THIS SYSTEM";
+    boolean have_sf = false, fx = false, have_out = false;
+    const boolean midiout = snd_musicdevice == SNDDEVICE_GENMIDI;
+    const boolean opl = snd_musicdevice == SNDDEVICE_SB
+                     || snd_musicdevice == SNDDEVICE_ADLIB;
+
+#ifdef HAVE_FLUIDSYNTH
+    if (fsynth_sf_path != NULL && *fsynth_sf_path)
+    {
+        const char *slash = strrchr(fsynth_sf_path, '/');
+        const char *bslash = strrchr(fsynth_sf_path, '\\');
+
+        sf = fsynth_sf_path;
+        if (slash != NULL && slash + 1 > sf)
+        {
+            sf = slash + 1;
+        }
+        if (bslash != NULL && bslash + 1 > sf)
+        {
+            sf = bslash + 1;
+        }
+    }
+    have_sf = I_NumSoundFonts() > 0;
+    fx = fsynth_reverb_active || fsynth_chorus_active;
+#endif
+#ifdef _WIN32
+    out = winmm_midi_device != NULL && *winmm_midi_device ? winmm_midi_device
+                                                          : "MIDI MAPPER";
+    if (!strcasecmp(out, "Microsoft MIDI Mapper"))
+    {
+        out = "MIDI MAPPER";
+    }
+    have_out = true;
+#endif
+
+    DrawCrispnessHeader("CRISPNESS 5/6");
+
+    DrawCrispnessSubheader("MUSIC", 25);
+
+    DrawCrispnessValue("MUSIC DEVICE:", 35, M_MusicDeviceName(), true, true);
+    DrawCrispnessValue("SOUNDFONT:", 45, sf, true,
+                       have_sf && snd_musicdevice == SNDDEVICE_FSYNTH);
+    DrawCrispnessValue("REVERB AND CHORUS:", 55, fx ? "ON" : "OFF", fx,
+                       have_sf && snd_musicdevice == SNDDEVICE_FSYNTH);
+    DrawCrispnessValue("MIDI OUT:", 65, out, true, have_out && midiout);
+    DrawCrispnessValue("MIDI RESET:", 75, M_MidiResetName(), true,
+                       have_out && midiout);
+    DrawCrispnessValue("OPL CHIP:", 85, M_OPL3Enabled() ? "OPL3" : "OPL2 (AS DOS)",
+                       true, opl);
+}
+
+static void DrawCrispness6(void)
+{
+    DrawCrispnessHeader("CRISPNESS 6/6");
+
+    DrawCrispnessSubheader("AUDIO OUTPUT", 25);
+
+    DrawCrispnessValue("SAMPLE RATE:", 35, M_SampleRateName(), true, true);
+    DrawCrispnessValue("DEVICE:", 45, M_OutputDeviceName(), true, true);
+    DrawCrispnessValue("BUFFER:", 55, M_AudioBufferName(), true, true);
+    DrawCrispnessValue("AUDIO API:", 65, M_AudioDriverName(), true, true);
+    DrawCrispnessValue("3D SOUND (HRTF):", 75, snd_hrtf ? "HEADPHONES" : "OFF",
+                       snd_hrtf, true);
+
+    DrawCrispnessSubheader("SOUND CARD", 95);
+
+    MN_DrTextA("RUNS AT:", 68, 105);
+    DrawCrispnessValue("RUNS AT:", 105, M_AudioDeviceFormat(), true, true);
+    MN_DrTextA("SOUND AND MUSIC ARE MIXED AT THE", 68, 125);
+    MN_DrTextA("SAMPLE RATE, THEN SENT TO THE CARD.", 68, 135);
 }

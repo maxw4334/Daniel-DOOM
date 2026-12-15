@@ -1319,6 +1319,7 @@ static default_t extra_defaults_list[] =
     //
 
     CONFIG_VARIABLE_INT(daniel_controls_version),
+    CONFIG_VARIABLE_INT(daniel_raven_look),
     CONFIG_VARIABLE_INT(always_run),
 
     //!

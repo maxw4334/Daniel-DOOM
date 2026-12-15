@@ -182,6 +182,7 @@ extern int joybstrafe;
 extern int joybuse;
 extern int joybspeed;
 extern int alwaysrun;
+extern int daniel_raven_look;
 
 extern int joybjump;
 extern int joybcrouch;

@@ -29,6 +29,7 @@
 
 #include "sounds.h"
 #include "s_sound.h"
+#include "m_audiomenu.h"
 #include "s_musinfo.h" // [crispy] struct musinfo
 
 #include "m_misc.h"
@@ -245,6 +246,9 @@ static void S_RegisterAltMusic()
 void S_Init(int sfxVolume, int musicVolume)
 {
     int i;
+
+    // [Daniel DOOM] the audio menu restarts sound through these
+    M_AudioSetHooks(S_RestartAudio, S_ChangeMusicDevice);
 
     if (gameversion == exe_doom_1_666)
     {

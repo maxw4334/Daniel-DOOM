@@ -1100,10 +1100,36 @@ void R_PrecacheLevel(void)
 // hardware renderer.  Like the software composite, a column covered by a
 // single patch is read from the top of that patch (its originy is
 // ignored), as vanilla does.
-void R_GL_CompositeTexture(int texnum, byte *out)
+// [Daniel DOOM] The rows a texture's patches reach: Heretic's original
+// skies (SKY1-3) are declared 128 rows tall, but their pictures are 200
+// and the software renderer draws all of them.
+int R_GL_TextureFullHeight(int texnum)
 {
     const texture_t *texture = textures[texnum];
-    const int w = texture->width, h = texture->height;
+    const texpatch_t *patch;
+    int i, h = texture->height;
+
+    for (i = 0, patch = texture->patches; i < texture->patchcount;
+         i++, patch++)
+    {
+        const patch_t *realpatch = W_CacheLumpNum(patch->patch, PU_CACHE);
+        const int bottom = (texture->patchcount > 1 ? patch->originy : 0)
+                         + SHORT(realpatch->height);
+
+        h = MAX(h, bottom);
+    }
+    return h;
+}
+
+void R_GL_CompositeTexture(int texnum, byte *out)
+{
+    R_GL_CompositeTextureRows(texnum, out, textures[texnum]->height);
+}
+
+void R_GL_CompositeTextureRows(int texnum, byte *out, int h)
+{
+    const texture_t *texture = textures[texnum];
+    const int w = texture->width;
     byte *count = calloc(w, 1);
     const texpatch_t *patch;
     int i, x;

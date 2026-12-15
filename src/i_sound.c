@@ -16,6 +16,7 @@
 //
 
 #include <stdio.h>
+#include <math.h>
 #include <stdlib.h>
 
 #include "config.h"
@@ -60,6 +61,36 @@ void I_SetSoundDirection(int channel, boolean directional, float azimuth,
         snd_direction[channel].elevation = elevation;
         snd_direction[channel].directional = directional;
     }
+}
+
+// [Daniel DOOM] The same, worked out from where the source is relative
+// to the listener (map units) and the way the listener faces (a BAM
+// angle), for games whose sound code has no direction of its own.
+void I_SetSoundDirectionFrom(int channel, boolean directional, double dx,
+                             double dy, double dz, unsigned int viewangle)
+{
+    double az = 0.0, el = 0.0;
+
+    if (directional)
+    {
+        const double flat = sqrt(dx * dx + dy * dy);
+
+        az = atan2(dy, dx) * 180.0 / 3.14159265358979
+           - (double) viewangle * 360.0 / 4294967296.0;
+        // Doom's angles turn anticlockwise: left is positive there,
+        // right is positive here.
+        az = -az;
+        while (az < -180.0)
+        {
+            az += 360.0;
+        }
+        while (az > 180.0)
+        {
+            az -= 360.0;
+        }
+        el = atan2(dz, flat > 1.0 ? flat : 1.0) * 180.0 / 3.14159265358979;
+    }
+    I_SetSoundDirection(channel, directional, (float) az, (float) el);
 }
 
 // [Daniel DOOM] Windows: unmute this program in the volume mixer if needed

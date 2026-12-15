@@ -440,7 +440,9 @@ static const char world_rgb_fs[] =
     "    a = u_sky.x - atan(side, f) / 6.28318530718;\n" \
     "    float el = atan(up, length(vec2(f, side)));\n" \
     "    h = float(textureSize(u_tex, 0).y);\n" \
-    "    mid = mod(u_sky.y, h);\n" \
+    /* in (0, h]: Heretic puts the sky's bottom row (200 of 200) on \
+       the horizon, which a plain mod would move to the top */ \
+    "    mid = u_sky.y - h * floor((u_sky.y - 0.001) / h);\n" \
     "    float k = u_skydome != 0 ? max(u_proj.y * u_sky.z, mid / 1.13)" \
     " : u_proj.y * u_sky.z;\n" \
     "    v = mid - k * el;\n" \

@@ -38,4 +38,7 @@ void S_SetMaxVolume(boolean fullprocess);
 void S_SetMusicVolume(void);
 void S_UpdateSndChannels(int option); // [crispy]
 
+void S_RestartAudio(void);
+int S_ChangeMusicDevice(int device);
+
 #endif

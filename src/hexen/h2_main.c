@@ -30,6 +30,7 @@
 #include "d_pwad.h" // [crispy] D_LoadHEXDD()
 #include "d_mode.h"
 #include "m_misc.h"
+#include "i_video.h"
 #include "s_sound.h"
 #include "i_input.h"
 #include "i_joystick.h"
@@ -219,6 +220,9 @@ void D_BindVariables(void)
     M_BindIntVariable("crispy_hires",           &crispy->hires);
     M_BindIntVariable("crispy_resolution",      &crispy->resolution); // [Daniel DOOM]
     M_BindIntVariable("crispy_mouselook",       &crispy->mouselook);
+    M_BindIntVariable("crispy_showfps",         &crispy->showfps);
+    M_BindIntVariable("always_run",             &alwaysrun); // [Daniel DOOM]
+    M_BindIntVariable("daniel_raven_look",      &daniel_raven_look);
     M_BindIntVariable("crispy_playercoords",    &crispy->playercoords);
     M_BindIntVariable("crispy_soundmono",       &crispy->soundmono);
     M_BindIntVariable("crispy_translucency",    &crispy->translucency);
@@ -538,6 +542,13 @@ void D_DoomMain(void)
     {
         I_SetRavenGamepadDefaults(true);
         printf("Controls set to the Daniel DOOM layout (WASD, mouse, gamepad).\n");
+    }
+    // [Daniel DOOM] true free look with the mouse, as in Doom, once
+    if (daniel_raven_look < 1)
+    {
+        crispy->mouselook = 1;
+        crispy->freelook_hh = FREELOOK_HH_LOCK;
+        daniel_raven_look = 1;
     }
     if (crispy->resolution <= 0)
     {
@@ -1274,6 +1285,40 @@ static void DrawMessage(void)
 
 int right_widget_w, right_widget_h; // [crispy]
 
+// [Daniel DOOM] The FPS counter as in Doom: frames per second against the
+// display's refresh rate, the mean and longest frame time over the last
+// second, and how the time splits between making the frame and showing it.
+static int DrawFpsCounter(int right, int y, int height)
+{
+    char str[64];
+    int w, widest = 0;
+
+    if (i_refresh_hz > 0)
+    {
+        M_snprintf(str, sizeof(str), "%d FPS / %d HZ", crispy->fps, i_refresh_hz);
+    }
+    else
+    {
+        M_snprintf(str, sizeof(str), "%d FPS", crispy->fps);
+    }
+    w = MN_TextAWidth(str);
+    widest = MAX(widest, w);
+    MN_DrTextA(str, right - w, y);
+
+    M_snprintf(str, sizeof(str), "%.1f MS  MAX %.1f", i_frame_ms, i_frame_ms_max);
+    w = MN_TextAWidth(str);
+    widest = MAX(widest, w);
+    MN_DrTextA(str, right - w, y + height);
+
+    M_snprintf(str, sizeof(str), "RENDER %.1f  PRESENT %.1f", i_frame_cpu_ms,
+               i_frame_ms - i_frame_cpu_ms);
+    w = MN_TextAWidth(str);
+    widest = MAX(widest, w);
+    MN_DrTextA(str, right - w, y + 2 * height);
+
+    return widest;
+}
+
 static void CrispyDrawStats (void)
 {
     static short height, coord_x, coord_w;
@@ -1309,20 +1354,16 @@ static void CrispyDrawStats (void)
         M_snprintf(str, sizeof(str), "A %-5d", player->mo->angle/ANG1);
         MN_DrTextA(str, right_widget_x, 3*height);
 
-        if (player->cheats & CF_SHOWFPS)
-        {
-            right_widget_h += height + 1;
-            M_snprintf(str, sizeof(str), "%d FPS", crispy->fps);
-            MN_DrTextA(str, right_widget_x, 4*height + 1);
-        }
     }
-    else if (player->cheats & CF_SHOWFPS)
-    {
-        right_widget_w = coord_w;
-        right_widget_h = height + 2;
 
-        M_snprintf(str, sizeof(str), "%d FPS", crispy->fps);
-        MN_DrTextA(str, right_widget_x, 1*height);
+    // [Daniel DOOM] the FPS counter, under the coordinates if they are shown
+    if ((player->cheats & CF_SHOWFPS) || crispy->showfps)
+    {
+        const int top = right_widget_w ? 4 * height + 1 : 1 * height;
+        const int w = DrawFpsCounter(ORIGWIDTH + WIDESCREENDELTA, top, height);
+
+        right_widget_w = MAX(right_widget_w, w);
+        right_widget_h = top + 3 * height + 1;
     }
 }
 

@@ -26,6 +26,7 @@
 #include "p_local.h"            // for P_AproxDistance
 #include "sounds.h"
 #include "s_sound.h"
+#include "m_audiomenu.h"
 
 #define PRIORITY_MAX_ADJUST 10
 #define DIST_ADJUST (MAX_SND_DIST/PRIORITY_MAX_ADJUST)
@@ -70,6 +71,10 @@ static channel_t Channel[MAX_CHANNELS];
 static void *RegisteredSong;      //the current registered song.
 static boolean MusicPaused;
 static int Mus_Song = -1;
+// [Daniel DOOM] the last song lump played and whether it loops, for
+// S_RestartAudio
+static char Mus_LastLump[9];
+static boolean Mus_LastLoop = true;
 static byte *Mus_SndPtr;
 static byte *SoundCurve;
 
@@ -190,6 +195,8 @@ void S_StartSong(int song, boolean loop)
         RegisteredSong = I_RegisterSong(Mus_SndPtr, length);
         I_PlaySong(RegisteredSong, loop);
         Mus_Song = song;
+        M_StringCopy(Mus_LastLump, songLump, sizeof(Mus_LastLump));
+        Mus_LastLoop = loop;
 
         W_ReleaseLumpNum(lumpnum);
     }
@@ -302,6 +309,8 @@ void S_StartSongName(const char *songLump, boolean loop)
         I_PlaySong(RegisteredSong, loop);
         W_ReleaseLumpNum(lumpnum);
         Mus_Song = -1;
+        M_StringCopy(Mus_LastLump, songLump, sizeof(Mus_LastLump));
+        Mus_LastLoop = loop;
     }
 }
 
@@ -355,6 +364,37 @@ static mobj_t *GetSoundListener(void)
 
         return (mobj_t *) &dummy_listener;
     }
+}
+
+// [Daniel DOOM] HRTF: tell the mixer where a channel's sound comes from.
+// Sector sound origins carry only x, y and z, so the source height is a
+// guess at the middle of a creature.
+static void S_SetDirection(int ch, mobj_t *listener, mobj_t *origin)
+{
+    const boolean directional = origin != NULL && listener != NULL
+                             && origin != listener
+                             && (origin->x != listener->x
+                              || origin->y != listener->y);
+    double eye = 0.0;
+
+    if (!directional)
+    {
+        I_SetSoundDirection(ch, false, 0.0f, 0.0f);
+        return;
+    }
+    if (listener == players[consoleplayer].mo)
+    {
+        eye = (double) players[consoleplayer].viewz / FRACUNIT;
+    }
+    else
+    {
+        eye = (double) listener->z / FRACUNIT + 41.0;
+    }
+    I_SetSoundDirectionFrom(ch, true,
+                            (double) (origin->x - listener->x) / FRACUNIT,
+                            (double) (origin->y - listener->y) / FRACUNIT,
+                            (double) origin->z / FRACUNIT + 28.0 - eye,
+                            viewangle);
 }
 
 //==========================================================================
@@ -515,6 +555,7 @@ void S_StartSoundAtVolume(mobj_t * origin, int sound_id, int volume)
         S_sfx[sound_id].lumpnum = I_GetSfxLumpNum(&S_sfx[sound_id]);
     }
 
+    S_SetDirection(i, listener, origin);
     Channel[i].handle = I_StartSound(&S_sfx[sound_id],
                                      i,
                                      vol,
@@ -773,6 +814,7 @@ void S_UpdateSounds(mobj_t * listener)
                 if (sep > 192)
                     sep = 512 - sep;
             }
+            S_SetDirection(i, listener, Channel[i].mo);
             I_UpdateSoundParams(i, vol, sep);
             priority = S_sfx[Channel[i].sound_id].priority;
             priority *= PRIORITY_MAX_ADJUST - (dist / DIST_ADJUST);
@@ -792,6 +834,9 @@ void S_Init(void)
     I_SetOPLDriverVer(opl_doom2_1_666);
     SoundCurve = W_CacheLumpName("SNDCURVE", PU_STATIC);
 //      SoundCurve = Z_Malloc(MAX_SND_DIST, PU_STATIC, NULL);
+
+    // [Daniel DOOM] the audio menu restarts sound through these
+    M_AudioSetHooks(S_RestartAudio, S_ChangeMusicDevice);
 
     // [crispy] snd_Channels must be 8, 16 or 32
     if (snd_Channels > MAX_CHANNELS)
@@ -1050,3 +1095,64 @@ void S_UpdateSndChannels (int option)
     memset(Channel, 0, snd_Channels * sizeof(channel_t));
 }
 
+
+// [Daniel DOOM] Stop every sound and the music, so the audio device can
+// be reopened or the music device changed, then carry on with the song.
+
+static void S_StopAllForRestart(void)
+{
+    int i;
+
+    for (i = 0; i < snd_Channels; i++)
+    {
+        if (Channel[i].handle)
+        {
+            I_StopSound(Channel[i].handle);
+        }
+    }
+    memset(Channel, 0, snd_Channels * sizeof(channel_t));
+
+    if (RegisteredSong)
+    {
+        I_StopSong();
+        I_UnRegisterSong(RegisteredSong);
+        RegisteredSong = NULL;
+    }
+}
+
+static void S_ResumeAfterRestart(void)
+{
+    I_SetMusicVolume(snd_MusicVolume * 8);
+    if (!cdmusic && Mus_LastLump[0] != '\0'
+     && W_CheckNumForName(Mus_LastLump) >= 0)
+    {
+        const int song = Mus_Song;
+        char lump[9];
+
+        M_StringCopy(lump, Mus_LastLump, sizeof(lump));
+        S_StartSongName(lump, Mus_LastLoop);
+        Mus_Song = song;
+        if (paused)
+        {
+            I_PauseSong();
+        }
+    }
+}
+
+void S_RestartAudio(void)
+{
+    S_StopAllForRestart();
+    I_RestartSound(hexen);
+    I_PrecacheSounds(S_sfx, NUMSFX);
+    S_ResumeAfterRestart();
+}
+
+int S_ChangeMusicDevice(int device)
+{
+    int result;
+
+    S_StopAllForRestart();
+    result = I_ChangeMusicDevice(device);
+    S_ResumeAfterRestart();
+    return result;
+}

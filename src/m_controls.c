@@ -44,6 +44,8 @@ int key_alt_straferight = '.';
 int key_fire = KEY_RCTRL;
 int key_use = 'e';
 int daniel_controls_version = 0;
+// [Daniel DOOM] Heretic/Hexen: mouse free look turned on once
+int daniel_raven_look = 0;
 int key_strafe = KEY_RALT;
 int key_speed = KEY_RSHIFT; 
 int key_demospeed = KEYP_PLUS; // [crispy]

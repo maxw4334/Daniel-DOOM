@@ -479,9 +479,13 @@ static const char world_rgb_fs[] =
     "    a = u_sky.x - atan(side, f) / 6.28318530718;\n" \
     "    float el = atan(up, length(vec2(f, side)));\n" \
     "    h = float(textureSize(u_tex, 0).y);\n" \
-    "    mid = mod(u_sky.y, h);\n" \
-    "    float k = u_skydome != 0 ? max(u_proj.y * u_sky.z, mid / 1.13)" \
-    " : u_proj.y * u_sky.z;\n" \
+    /* in (0, h]: Heretic puts the sky's bottom row (200 of 200) on \
+       the horizon, which a plain mod would move to the top */ \
+    "    mid = u_sky.y - h * floor((u_sky.y - 0.001) / h);\n" \
+    /* u_sky.w: keep the software renderer's scale (Heretic's tall \
+       skies), fading into the cap above the top row */ \
+    "    float k = (u_skydome != 0 && u_sky.w == 0.0)" \
+    " ? max(u_proj.y * u_sky.z, mid / 1.13) : u_proj.y * u_sky.z;\n" \
     "    v = mid - k * el;\n" \
     "}\n" \
     /* the top rows blend into a cap of the top row's average colour, the \
@@ -1010,10 +1014,12 @@ static gltex_t *WallTexture(int texnum)
     if (t->tex == 0)
     {
         const int w = texturewidth[texnum];
-        const int h = textureheight[texnum] >> FRACBITS;
+        // the sky in full, however tall its picture is
+        const int h = texnum == skytexture ? R_GL_TextureFullHeight(texnum)
+                    : textureheight[texnum] >> FRACBITS;
         byte *texels = malloc((size_t) w * h * 2);
 
-        R_GL_CompositeTexture(texnum, texels);
+        R_GL_CompositeTextureRows(texnum, texels, h);
         Upload(t, texels, w, h, true);
         free(texels);
     }
@@ -2811,7 +2817,7 @@ void R_GL_RenderView(player_t *player)
         qglUniform1i(suni->fixedrow, fixedrow);
         qglUniform1i(suni->skydome, gl_sky_dome != 0);
         qglUniform4f(suni->sky, (float) (viewangle / 4294967296.0),
-                     mid, iscale * viewheight / 2.0f, 0.0f);
+                     mid, iscale * viewheight / 2.0f, 1.0f);
         qglUniform3f(suni->skytop, sky->top[0], sky->top[1], sky->top[2]);
         qglUniform3f(suni->skybot, sky->bottom[0], sky->bottom[1],
                      sky->bottom[2]);

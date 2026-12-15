@@ -92,4 +92,7 @@ boolean S_StartCustomCDTrack(int tracknum);
 int S_GetCurrentCDTrack(void);
 void S_UpdateSndChannels (int option); // [crispy]
 
+void S_RestartAudio(void);
+int S_ChangeMusicDevice(int device);
+
 #endif

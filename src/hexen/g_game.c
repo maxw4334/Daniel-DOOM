@@ -327,7 +327,8 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
     // Allow joybspeed hack.
 
     speed = (key_speed >= NUMKEYS
-        || joybspeed >= MAX_JOY_BUTTONS);
+        || joybspeed >= MAX_JOY_BUTTONS
+         || alwaysrun); // [Daniel DOOM] menu option
     speed ^= speedkeydown();
 
     // haleyjd: removed externdriver crap
@@ -376,19 +377,18 @@ void G_BuildTiccmd(ticcmd_t *cmd, int maketic)
     // [crispy] toggle "always run"
     if (gamekeydown[key_toggleautorun])
     {
-        static int joybspeed_old = 2;
-
+        // [Daniel DOOM] the same setting as the menu's ALWAYS RUN
         if (joybspeed >= MAX_JOY_BUTTONS)
         {
-            joybspeed = joybspeed_old;
+            joybspeed = 2;
+            alwaysrun = 0;
         }
         else
         {
-            joybspeed_old = joybspeed;
-            joybspeed = 29;
+            alwaysrun = !alwaysrun;
         }
 
-        P_SetMessage(&players[consoleplayer], (joybspeed >= MAX_JOY_BUTTONS) ?
+        P_SetMessage(&players[consoleplayer], alwaysrun ?
                      "ALWAYS RUN ON" :
                      "ALWAYS RUN OFF", false);
 
