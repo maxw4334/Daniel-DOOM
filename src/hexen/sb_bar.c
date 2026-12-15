@@ -362,7 +362,7 @@ void SB_Init(void)
         crosshairpatch[i].toffset = SHORT(patch->topoffset); 
     }
 
-    st_backing_screen = (pixel_t *) Z_Malloc(MAXWIDTH * (ORIGSBARHEIGHT << 1) * sizeof(*st_backing_screen), PU_STATIC, 0);
+    st_backing_screen = (pixel_t *) Z_Malloc(MAXWIDTH * (ORIGSBARHEIGHT << MAXHIRES) * sizeof(*st_backing_screen), PU_STATIC, 0);
     if (deathmatch)
     {
         PatchKILLS = W_CacheLumpName("KILLS", PU_STATIC);

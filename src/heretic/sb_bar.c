@@ -317,7 +317,7 @@ void SB_Init(void)
         crosshairpatch[i].toffset = SHORT(patch->topoffset);
     }
 
-    st_backing_screen = (pixel_t *) Z_Malloc(MAXWIDTH * (42 << 1) * sizeof(*st_backing_screen), PU_STATIC, 0);
+    st_backing_screen = (pixel_t *) Z_Malloc(MAXWIDTH * (42 << MAXHIRES) * sizeof(*st_backing_screen), PU_STATIC, 0);
 }
 
 //---------------------------------------------------------------------------
@@ -507,14 +507,17 @@ static void ShadeLine(int x, int y, int height, int shade)
     dest = I_VideoBuffer + y * SCREENWIDTH + x + (WIDESCREENDELTA << crispy->hires);
     while (height--)
     {
-        if (crispy->hires)
+        // [Daniel DOOM] one screen pixel per column at any scale
+        int k;
+
+        for (k = (1 << crispy->hires) - 1; k >= 0; k--)
+        {
 #ifndef CRISPY_TRUECOLOR
-            *(dest + 1) = *(shades + *dest);
-        *(dest) = *(shades + *dest);
+            dest[k] = shades[dest[k]];
 #else
-            *(dest + 1) = I_BlendDark(*dest, shade);
-        *(dest) = I_BlendDark(*dest, shade);
+            dest[k] = I_BlendDark(dest[k], shade);
 #endif
+        }
         dest += SCREENWIDTH;
     }
 }

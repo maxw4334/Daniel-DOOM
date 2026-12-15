@@ -385,7 +385,7 @@ static int crispnessmenupage;
 #define NUM_CRISPNESS_MENUS 3
 
 static MenuItem_t Crispness1Items[] = {
-    {ITT_LRFUNC2, "HIGH RESOLUTION RENDERING:", CrispyHires, 0, MENU_NONE},
+    {ITT_LRFUNC2, "RESOLUTION:", CrispyHires, 0, MENU_NONE},
     {ITT_LRFUNC2, "ASPECT RATIO:", CrispyToggleWidescreen, 0, MENU_NONE},
     {ITT_LRFUNC2, "SMOOTH PIXEL SCALING:", CrispySmoothing, 0, MENU_NONE},
     {ITT_LRFUNC2, "UNCAPPED FRAMERATE:", CrispyUncapped, 0, MENU_NONE},
@@ -1781,9 +1781,12 @@ static void ChangeSettingEnum(int *setting, int option, int num_values)
     *setting %= num_values;
 }
 
+// [Daniel DOOM] lines rendered: 200, 400, 800 or 1600 (crispy->hires 0-3)
+static int hireshookdir;
 static void CrispyHiresHook(void)
 {
-    crispy->hires = !crispy->hires;
+    crispy->hires = (crispy->hires + (hireshookdir == LEFT_DIR ? MAXHIRES : 1))
+                    % (MAXHIRES + 1);
     // [crispy] re-initialize framebuffers, textures and renderer
     I_ReInitGraphics(REINIT_FRAMEBUFFERS | REINIT_TEXTURES | REINIT_ASPECTRATIO);
     // [crispy] re-calculate framebuffer coordinates
@@ -1801,6 +1804,7 @@ static void CrispyHiresHook(void)
 
 static void CrispyHires(int option)
 {
+    hireshookdir = option;
     crispy->post_rendering_hook = CrispyHiresHook;
 }
 
@@ -3193,7 +3197,15 @@ static void DrawCrispness1(void)
     DrawCrispnessSubheader("RENDERING", 25);
 
     // Hires rendering
-    DrawCrispnessItem(crispy->hires, 254, 35);
+    {
+        static const char *const lines[MAXHIRES + 1] =
+            { "200 (ORIGINAL)", "400", "800", "1600 (4K)" };
+
+        dp_translation = crispy->hires ? cr[CR_GREEN] : cr[CR_DARK];
+        MN_DrTextA(lines[crispy->hires], 254 - MN_TextAWidth("HIGH RESOLUTION RENDERING:")
+                                             + MN_TextAWidth("RESOLUTION:"), 35);
+        dp_translation = NULL;
+    }
 
     // Widescreen
     DrawCrispnessMultiItem(crispy->widescreen, 164, 45, multiitem_widescreen, false);
