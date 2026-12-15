@@ -1022,6 +1022,8 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
 //
 // G_DoLoadLevel 
 //
+extern boolean beta_missing_texture2;
+
 void G_DoLoadLevel (void) 
 { 
     int             i; 
@@ -1230,6 +1232,12 @@ void G_DoLoadLevel (void)
         // Daniel DOOM: say so instead of failing silently.
         players[consoleplayer].message =
             "NO SOUND DEVICE OPENED - SEE DANIEL-DOOM.LOG";
+    }
+    else if (gamebeta && beta_missing_texture2 && !demoplayback)
+    {
+        // Daniel DOOM: the beta's walls in TEXTURE2.LMP are missing.
+        players[consoleplayer].message =
+            "TEXTURE2.LMP MISSING: PUT IT BESIDE DOOMPRES.WAD";
     }
 } 
 

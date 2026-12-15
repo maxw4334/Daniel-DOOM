@@ -1877,6 +1877,9 @@ static int TouchTyping(void)
     return consoleactive;
 }
 
+// [Daniel DOOM] press release beta started without its TEXTURE2.LMP
+boolean beta_missing_texture2 = false;
+
 void D_DoomMain (void)
 {
     int p;
@@ -2441,9 +2444,25 @@ void D_DoomMain (void)
             char *path = M_StringJoin(dir, DIR_SEPARATOR_S, beta_lumps[k], NULL);
             char *found = M_FileCaseExists(path);
 
+            // [Daniel DOOM] or wherever WADs are looked for (beside the
+            // game, DOOMWADDIR ...), when the WAD was copied on its own
+            if (found == NULL)
+            {
+                found = D_FindWADByName(beta_lumps[k]);
+            }
             if (found != NULL)
             {
                 D_AddFile(found);
+            }
+            else if (k == 1)
+            {
+                // Most of episode 3's walls are in it: without it they
+                // are drawn black.
+                beta_missing_texture2 = true;
+                printf(" Press release beta: TEXTURE2.LMP not found beside %s;"
+                       " many walls (most of E3M2) will be missing.\n"
+                       " Copy TEXTURE2.LMP from the beta's files next to"
+                       " DOOMPRES.WAD.\n", iwadfile);
             }
             free(path);
         }
