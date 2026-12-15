@@ -988,6 +988,41 @@ void I_SetModernGamepadDefaults(void)
     }
 }
 
+// [Daniel DOOM] The same twin-stick layout for Heretic and Hexen, with
+// their own actions: B uses the selected artifact, the d-pad picks it
+// (left/right) and flies (up/down); X jumps in Hexen.
+void I_SetRavenGamepadDefaults(boolean hexen)
+{
+    int i, n = 0;
+
+    I_SetModernGamepadDefaults();
+
+    // Doom's crouch and (in Heretic) jump buttons go to Raven's actions.
+    joybcrouch = -1;
+    if (!hexen)
+    {
+        joybjump = -1;
+    }
+    {
+        static const struct { int *var; int physical; } raven[] =
+        {
+            { &joybuseartifact, SDL_CONTROLLER_BUTTON_B },
+            { &joybinvleft,     SDL_CONTROLLER_BUTTON_DPAD_LEFT },
+            { &joybinvright,    SDL_CONTROLLER_BUTTON_DPAD_RIGHT },
+            { &joybflyup,       SDL_CONTROLLER_BUTTON_DPAD_UP },
+            { &joybflydown,     SDL_CONTROLLER_BUTTON_DPAD_DOWN },
+            { &joybflycenter,   SDL_CONTROLLER_BUTTON_RIGHTSTICK },
+        };
+        // virtual buttons after Doom's nine
+        n = 9;
+        for (i = 0; i < (int) arrlen(raven) && n < NUM_VIRTUAL_BUTTONS; ++i, ++n)
+        {
+            *raven[i].var = n;
+            joystick_physical_buttons[n] = raven[i].physical;
+        }
+    }
+}
+
 // Daniel DOOM: haptic feedback.  Effects that overlap are merged: the
 // stronger motor speeds win and the longer effect keeps running.
 

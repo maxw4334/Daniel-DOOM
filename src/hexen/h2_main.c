@@ -533,6 +533,12 @@ void D_DoomMain(void)
     {
         crispy->hires = crispy->hires < 0 ? 0 : MAXHIRES;
     }
+    // [Daniel DOOM] WASD, mouse look and the gamepad, as in Doom, once
+    if (M_UpgradeControls())
+    {
+        I_SetRavenGamepadDefaults(true);
+        printf("Controls set to the Daniel DOOM layout (WASD, mouse, gamepad).\n");
+    }
     if (crispy->resolution <= 0)
     {
         // first run with this setting: start from Doom's video settings

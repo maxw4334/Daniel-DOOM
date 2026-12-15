@@ -119,6 +119,7 @@ boolean I_ReadJoystickTurn(int *value);
 void I_BindJoystickVariables(void);
 void I_SetModernGamepadDefaults(void);
 void I_SetGamepadLookDefaults(void);
+void I_SetRavenGamepadDefaults(boolean hexen); // [Daniel DOOM]
 void I_AddGamepadJumpCrouch(void);
 void I_ForceGamepadJumpCrouch(void);
 
