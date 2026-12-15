@@ -76,6 +76,7 @@
 
 
 #include "g_game.h"
+#include "alpha_conv.h" // [Daniel DOOM]
 #include "i_touch.h" // [Daniel DOOM] touch controls
 #include "c_console.h" // [Daniel DOOM] pauses like the menu
 #include "v_trans.h" // [crispy] colored "always run" message
@@ -2363,6 +2364,10 @@ static void G_WriteLevelStat(void)
     fclose(fstream);
 }
  
+// [Daniel DOOM] the alphas' maps: where the next one is
+static boolean alpha_has_next;
+static int alpha_next_episode = 1;
+
 void G_DoCompleted (void) 
 { 
     int             i; 
@@ -2453,6 +2458,17 @@ void G_DoCompleted (void)
     wminfo.last = gamemap -1;
     
     // wminfo.next is 0 biased, unlike gamemap
+    // [Daniel DOOM] the alphas' maps go in their own order, across
+    // episodes; after the last one the game ends
+    if (alphamaps)
+    {
+	int nextmap = gamemap;
+
+	alpha_has_next = ALPHA_NextMap(gameepisode, gamemap,
+	                               &alpha_next_episode, &nextmap);
+	wminfo.next = nextmap - 1;
+    }
+    else
     // [Daniel DOOM] PlayStation Doom: secret exits name their map
     if (psxmode)
     {
@@ -2686,6 +2702,12 @@ void G_WorldDone (void)
       if (!crispy->havee1m10 || gameepisode != 1 || gamemap != 1)
 	players[consoleplayer].didsecret = true; 
 
+    if (alphamaps)
+    {
+	if (!alpha_has_next)
+	    F_StartFinale ();
+    }
+    else
     if (psxmode)
     {
 	if (PSX_FinaleAfter(gamemap, wminfo.next + 1))
@@ -2759,6 +2781,10 @@ void G_DoWorldDone (void)
     if (gamebeta)
     {
         gameepisode++;
+    }
+    if (alphamaps && alpha_has_next)
+    {
+        gameepisode = alpha_next_episode;
     }
     gamemap = wminfo.next+1; 
     G_DoLoadLevel (); 

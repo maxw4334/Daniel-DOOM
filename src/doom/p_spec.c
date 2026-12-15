@@ -39,6 +39,7 @@
 
 #include "r_local.h"
 #include "p_local.h"
+#include "alpha_conv.h" // [Daniel DOOM]
 #include "p_beta.h"
 
 #include "g_game.h"
@@ -1664,6 +1665,19 @@ void P_SpawnSpecials (void)
     {
 	if (!sector->special)
 	    continue;
+
+	// [Daniel DOOM] the alphas' lifts that run by themselves: the
+	// converter gave each its own tag
+	if (alphamaps && sector->special == 4)
+	{
+	    line_t starter;
+
+	    memset(&starter, 0, sizeof(starter));
+	    starter.tag = sector->tag;
+	    sector->special = 0;
+	    EV_DoPlat(&starter, perpetualRaise, 0);
+	    continue;
+	}
 	
 	switch (sector->special)
 	{

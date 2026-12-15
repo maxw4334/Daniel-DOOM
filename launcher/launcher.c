@@ -38,8 +38,9 @@
 
 #include "levelnames.h"
 
+#include "../src/launcher/alphadata.h"
+
 #define GAME_EXE   L"daniel-doom.exe"
-#define ALPHAS_EXE L"daniel-doom-alphas.exe"
 #define HERETIC_EXE L"daniel-heretic.exe"
 #define HEXEN_EXE  L"daniel-hexen.exe"
 #define INI_NAME   L"daniel-doom-launcher.ini"
@@ -54,12 +55,17 @@ enum { M_DOOM, M_DOOM2, M_TNT, M_PLUT, M_CHEX, M_HACX,
        M_JAG = 2002,      // Jaguar Doom (.j64/.jag)
        M_32X = 2003,      // 32X Doom (.32x)
        M_GBA = 2004,      // GBA Doom (.gba)
-       M_HEXDD = 2010 };  // Hexen: Deathkings (hexdd.wad, with HEXEN.WAD)
+       M_HEXDD = 2010,    // Hexen: Deathkings (hexdd.wad, with HEXEN.WAD)
+       M_ALPHA3 = 2030,   // the 1993 alphas' maps: their DOOM.WAD, played
+       M_ALPHA4 = 2040,   // with -alpha over DOOM.WAD
+       M_ALPHA5 = 2050 };
 
 // Heretic and Hexen run in their own programs.
 #define IS_RAVEN(m) ((m) == M_HERETIC || (m) == M_HEXEN || (m) == M_HEXDD)
 
 #define IS_CART(m) ((m) == M_JAG || (m) == M_32X || (m) == M_GBA)
+
+#define IS_ALPHA(m) ((m) == M_ALPHA3 || (m) == M_ALPHA4 || (m) == M_ALPHA5)
 
 enum
 {
@@ -911,6 +917,7 @@ static void ScanZipMaps(const wchar_t *path)
 }
 
 static int HexenGame(void);
+static int AlphaVersionOf(const wchar_t *wad, char maps[][9], int *nmaps);
 
 static void ScanLevels(void)
 {
@@ -933,6 +940,24 @@ static void ScanLevels(void)
     }
     if (g < 0 || games[g].mission == M_ALPHAS)
     {
+        have_picture = FALSE;
+        return;
+    }
+    // the alphas: their maps in the slots -alpha plays them in
+    if (IS_ALPHA(games[g].mission))
+    {
+        char maps[64][9];
+        int nm, k;
+
+        AlphaVersionOf(games[g].path, maps, &nm);
+        for (k = 0; k < nm && k < 36; k++)
+        {
+            char slot[9];
+
+            snprintf(slot, sizeof(slot), "E%dM%d", 1 + k / 9, 1 + k % 9);
+            AddLevel(slot, FALSE);
+            Utf8ToWide(maps[k], levels[numlevels - 1].title, 96);
+        }
         have_picture = FALSE;
         return;
     }
@@ -1311,6 +1336,214 @@ static void AddIpk3Games(const wchar_t *dir)
     }
 }
 
+// --- the 1993 alphas ------------------------------------------------------
+// Their DOOM.WAD is found in alphas\0.x beside the launcher (where Browse
+// unpacks doom0_x.zip), doom0_x beside it, or where it was picked before.
+
+static int AlphaVersionOf(const wchar_t *wad, char maps[][9], int *nmaps)
+{
+    DWORD size;
+    unsigned char *w = ReadAll(wad, &size);
+    int v = ALPHA_NONE;
+
+    *nmaps = 0;
+    if (w != NULL)
+    {
+        v = alpha_detect(w, size, maps, 64, nmaps);
+        free(w);
+    }
+    return v;
+}
+
+static void AddAlphaGames(void)
+{
+    static const wchar_t *const names[] = {
+        L"Doom 0.5 alpha (May 1993): maps", L"Doom 0.4 alpha (April 1993): maps",
+        L"Doom 0.3 alpha (February 1993): maps" };
+    static const int vers[] = { ALPHA_05, ALPHA_04, ALPHA_03 };
+    static const int missions[] = { M_ALPHA5, M_ALPHA4, M_ALPHA3 };
+    int b, found = 0;
+
+    for (b = 0; b < 3 && numgames < 31; b++)
+    {
+        wchar_t cand[4][MAX_PATH], key[16];
+        int c;
+
+        _snwprintf(key, 16, L"alpha%d", vers[b]);
+        IniGet(key, cand[0], MAX_PATH, L"");
+        _snwprintf(cand[1], MAX_PATH, L"%s\\alphas\\0.%d\\DOOM.WAD", exedir, vers[b]);
+        _snwprintf(cand[2], MAX_PATH, L"%s\\doom0_%d\\DOOM.WAD", exedir, vers[b]);
+        // the old alpha launcher's folders
+        {
+            wchar_t ini[MAX_PATH], dir[MAX_PATH], k[16];
+
+            _snwprintf(ini, MAX_PATH, L"%s\\daniel-doom-alphas.ini", exedir);
+            _snwprintf(k, 16, L"path0%d", vers[b]);
+            GetPrivateProfileStringW(L"launcher", k, L"", dir, MAX_PATH, ini);
+            if (dir[0])
+            {
+                _snwprintf(cand[3], MAX_PATH, L"%s\\DOOM.WAD", dir);
+            }
+            else
+            {
+                cand[3][0] = 0;
+            }
+        }
+        for (c = 0; c < 4; c++)
+        {
+            char maps[64][9];
+            int nm;
+
+            if (cand[c][0] && FileExists(cand[c])
+             && AlphaVersionOf(cand[c], maps, &nm) == vers[b])
+            {
+                wcscpy(games[numgames].path, cand[c]);
+                wcscpy(games[numgames].name, names[b]);
+                games[numgames].mission = missions[b];
+                numgames++;
+                found++;
+                break;
+            }
+        }
+    }
+    if (found < 3 && numgames < 31)
+    {
+        wcscpy(games[numgames].path, L"");
+        wcscpy(games[numgames].name, L"Doom alphas: add one (doom0_x.zip)");
+        games[numgames].mission = M_ALPHAS;
+        numgames++;
+    }
+}
+
+typedef struct
+{
+    wchar_t dir[MAX_PATH];
+    unsigned char *wad;
+    size_t wadn;
+    int pass;
+} unzip_t;
+
+static int UnzipFile(void *c, const char *name, const unsigned char *d, size_t n)
+{
+    unzip_t *u = c;
+    wchar_t p[MAX_PATH];
+    FILE *f;
+    BOOL ok;
+
+    if (u->pass == 0)
+    {
+        // first: the WAD, to see which alpha this is
+        if (!_stricmp(name, "DOOM.WAD"))
+        {
+            u->wad = malloc(n);
+            if (u->wad != NULL)
+            {
+                memcpy(u->wad, d, n);
+                u->wadn = n;
+            }
+            return 1;
+        }
+        return 0;
+    }
+    _snwprintf(p, MAX_PATH, L"%s\\%S", u->dir, name);
+    f = _wfopen(p, L"wb");
+    if (f == NULL)
+    {
+        return -1;
+    }
+    ok = fwrite(d, 1, n, f) == n;
+    if (fclose(f) != 0)
+    {
+        ok = FALSE;
+    }
+    return ok ? 0 : -1;
+}
+
+static void FillGames(const wchar_t *want);
+static void GameChanged(const wchar_t *want_version, const char *want_level);
+static void FindGames(void);
+
+// Pick doom0_x.zip (unpacked into alphas\0.x here) or an alpha's DOOM.WAD.
+static void AddAlpha(void)
+{
+    wchar_t file[MAX_PATH] = L"", wad[MAX_PATH], key[16];
+    OPENFILENAMEW ofn;
+    const wchar_t *ext;
+    char maps[64][9];
+    int nm, ver;
+
+    memset(&ofn, 0, sizeof(ofn));
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = wnd;
+    ofn.lpstrFilter = L"Doom alpha (doom0_*.zip, DOOM.WAD)\0*.zip;*.wad\0";
+    ofn.lpstrFile = file;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrTitle = L"Pick doom0_3.zip, doom0_4.zip or doom0_5.zip (or an alpha's DOOM.WAD)";
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&ofn))
+    {
+        return;
+    }
+    ext = wcsrchr(file, L'.');
+    if (ext != NULL && !_wcsicmp(ext, L".zip"))
+    {
+        DWORD n;
+        unsigned char *z = ReadAll(file, &n);
+        unzip_t u;
+        const char *err;
+
+        if (z == NULL)
+        {
+            MessageBoxW(wnd, L"Could not read that file.", L"Daniel DOOM Launcher",
+                        MB_ICONERROR);
+            return;
+        }
+        memset(&u, 0, sizeof(u));
+        err = zip_each(z, n, UnzipFile, &u);
+        ver = u.wad != NULL ? alpha_detect(u.wad, u.wadn, maps, 64, &nm) : ALPHA_NONE;
+        free(u.wad);
+        if (err == NULL && ver == ALPHA_NONE)
+        {
+            err = "That zip has no Doom 0.3, 0.4 or 0.5 alpha DOOM.WAD in it.";
+        }
+        if (err == NULL)
+        {
+            _snwprintf(u.dir, MAX_PATH, L"%s\\alphas", exedir);
+            CreateDirectoryW(u.dir, NULL);
+            _snwprintf(u.dir, MAX_PATH, L"%s\\alphas\\0.%d", exedir, ver);
+            CreateDirectoryW(u.dir, NULL);
+            u.pass = 1;
+            err = zip_each(z, n, UnzipFile, &u);
+        }
+        free(z);
+        if (err != NULL)
+        {
+            wchar_t msg[400];
+
+            _snwprintf(msg, 400, L"%S", err);
+            MessageBoxW(wnd, msg, L"Daniel DOOM Launcher", MB_ICONERROR);
+            return;
+        }
+        _snwprintf(wad, MAX_PATH, L"%s\\DOOM.WAD", u.dir);
+    }
+    else
+    {
+        wcscpy(wad, file);
+        ver = AlphaVersionOf(wad, maps, &nm);
+        if (ver == ALPHA_NONE)
+        {
+            MessageBoxW(wnd, L"That is not a Doom 0.3, 0.4 or 0.5 alpha DOOM.WAD.",
+                        L"Daniel DOOM Launcher", MB_ICONERROR);
+            return;
+        }
+    }
+    _snwprintf(key, 16, L"alpha%d", ver);
+    IniSet(key, wad);
+    FindGames();
+    FillGames(wad);
+    GameChanged(NULL, NULL);
+}
+
 static void FindGames(void)
 {
     wchar_t tmp[MAX_PATH], list[MAX_PATH], exe[MAX_PATH], cmd[MAX_PATH * 2];
@@ -1540,14 +1773,7 @@ static void FindGames(void)
         }
     }
 
-    _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, ALPHAS_EXE);
-    if (FileExists(exe))
-    {
-        wcscpy(games[numgames].path, exe);
-        wcscpy(games[numgames].name, L"Doom alphas / press beta");
-        games[numgames].mission = M_ALPHAS;
-        numgames++;
-    }
+    AddAlphaGames();
 
     // GZDoom-family games: in the mods folder and beside each engine.
     _snwprintf(exe, MAX_PATH, L"%s\\mods", exedir);
@@ -1870,9 +2096,7 @@ static const wchar_t *BuildCommand(void)
     }
     if (games[g].mission == M_ALPHAS)
     {
-        wcscpy(exe, games[g].path);
-        _snwprintf(command, 8192, L"\"%s\"", exe);
-        return exe;
+        return NULL;
     }
     if (CurrentEngine() > 0)
     {
@@ -1910,6 +2134,14 @@ static const wchar_t *BuildCommand(void)
         Append(L"-iwad", FALSE);
         Append(HexenGame() >= 0 ? games[HexenGame()].path : L"HEXEN.WAD", TRUE);
         Append(L"-file", FALSE);
+        Append(games[g].path, TRUE);
+    }
+    else if (IS_ALPHA(games[g].mission))
+    {
+        // the alpha's maps and look; the game itself is DOOM.WAD's
+        Append(L"-iwad", FALSE);
+        Append(DoomGame() >= 0 ? games[DoomGame()].path : L"DOOM.WAD", TRUE);
+        Append(L"-alpha", FALSE);
         Append(games[g].path, TRUE);
     }
     else if (games[g].mission == M_SNES)
@@ -2110,10 +2342,15 @@ static const wchar_t *Blocked(void)
     {
         return L"SNES Doom only runs in Daniel DOOM: set Engine to Daniel DOOM.";
     }
-    if (ext && games[g].mission == M_ALPHAS)
+    if (IS_ALPHA(games[g].mission) && DoomGame() < 0)
     {
-        return L"The alphas and the press beta only run in Daniel DOOM: "
-               L"set Engine to Daniel DOOM.";
+        return L"The alphas' maps are played with DOOM.WAD (the Ultimate or "
+               L"registered one): put it beside the launcher.";
+    }
+    if (ext && IS_ALPHA(games[g].mission))
+    {
+        return L"The alphas' maps only run in Daniel DOOM: set Engine to "
+               L"Daniel DOOM.";
     }
     if (!ext && games[g].mission == M_IPK3)
     {
@@ -2254,7 +2491,14 @@ static void SaveSettings(void)
 
 static void Play(void)
 {
-    const wchar_t *exe = BuildCommand();
+    const wchar_t *exe;
+
+    if (CurrentGame() >= 0 && games[CurrentGame()].mission == M_ALPHAS)
+    {
+        AddAlpha();
+        return;
+    }
+    exe = BuildCommand();
     STARTUPINFOW si;
     PROCESS_INFORMATION pi;
     wchar_t dir[MAX_PATH];
@@ -2336,7 +2580,7 @@ static void FillGames(const wchar_t *want)
     for (i = 0; i < numgames; i++)
     {
         SendMessageW(w_game, CB_ADDSTRING, 0, (LPARAM) games[i].name);
-        if (want != NULL && !_wcsicmp(games[i].path, want))
+        if (want != NULL && want[0] && !_wcsicmp(games[i].path, want))
         {
             sel = i;
         }
@@ -2446,7 +2690,8 @@ static void MatchEngine(void)
     {
         return;
     }
-    if ((games[g].mission == M_ALPHAS || games[g].mission == M_PSX
+    if ((games[g].mission == M_ALPHAS || IS_ALPHA(games[g].mission)
+      || games[g].mission == M_PSX
       || games[g].mission == M_SNES || IS_CART(games[g].mission))
      && CurrentEngine() > 0)
     {
@@ -2834,8 +3079,8 @@ static void DrawPicture(const DRAWITEMSTRUCT *d)
     {
         const int g = CurrentGame();
         const wchar_t *text = g >= 0 && games[g].mission == M_ALPHAS
-            ? L"The Doom alphas and the press beta\n\nThey have their own "
-              L"launcher: press Play."
+            ? L"The Doom alphas' maps\n\nPress Play and pick doom0_5.zip, "
+              L"doom0_4.zip or doom0_3.zip (or an alpha's DOOM.WAD)."
             : L"No title picture";
 
         FillRect(d->hDC, r, black);

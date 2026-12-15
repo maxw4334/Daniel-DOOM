@@ -30,6 +30,7 @@
 #include "i_video.h"
 
 #include "hu_stuff.h"
+#include "alpha_conv.h" // [Daniel DOOM]
 #include "hu_lib.h"
 #include "m_controls.h"
 #include "m_misc.h"
@@ -774,6 +775,19 @@ void HU_Start(void)
         s = psxtitle;
     }
 
+    // [Daniel DOOM] the alphas' maps: the alpha and its own map name
+    if (alphamaps && ALPHA_MapName(gameepisode, gamemap) != NULL)
+    {
+        static char alphatitle[32];
+
+        M_snprintf(alphatitle, sizeof(alphatitle), "Doom 0.%d: %s",
+                   ALPHA_Version(), ALPHA_MapName(gameepisode, gamemap));
+        s = alphatitle;
+        ptr = M_StringDuplicate(s);
+        while (*ptr)
+            HUlib_addCharToTextLine(&w_map, *(ptr++));
+    }
+    else
     // Daniel DOOM: the press release levels are early layouts that do not
     // match the release maps' names, so show only the map slot.
     if (gamebeta)

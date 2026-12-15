@@ -86,6 +86,8 @@
 #include "d_launch.h" // [Daniel DOOM] Change Game
 #include "p_haptic.h" // [Daniel DOOM] adaptive triggers
 #include "psx_conv.h"
+#include "alpha_conv.h" // [Daniel DOOM] -alpha
+#include "w_merge.h"
 #include "psx_timing.h" // [Daniel DOOM] PlayStation Doom
 #include "psx_gz.h"
 #include "snes_conv.h"
@@ -2406,6 +2408,34 @@ void D_DoomMain (void)
     D_AddFile(iwadfile);
 
     W_CheckCorrectIWAD(doom);
+
+    //!
+    // @arg <file>
+    // @category game
+    //
+    // [Daniel DOOM] Play the 1993 alphas' maps (0.3, 0.4 or 0.5): their
+    // DOOM.WAD is converted into release-format maps and textures, played
+    // over this IWAD.  E1M10 and later go in episode 2's slots.
+    //
+    p = M_CheckParmWithArgs("-alpha", 1);
+    if (p > 0)
+    {
+        char *conv = ALPHA_Convert(myargv[p + 1]);
+
+        if (conv == NULL)
+        {
+            I_Error("The alpha's maps could not be converted (see the log).");
+        }
+        if (gamemode == shareware)
+        {
+            printf(" The alpha maps past the ninth need the registered or"
+                   " Ultimate DOOM.WAD.\n");
+        }
+        // merged, so its flats join the IWAD's
+        printf(" merging %s\n", conv);
+        W_MergeFile(conv);
+        modifiedgame = true;
+    }
 
     if (psxmode)
     {
