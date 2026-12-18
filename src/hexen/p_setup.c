@@ -27,6 +27,7 @@
 #include "i_swap.h"
 #include "s_sound.h"
 #include "p_local.h"
+#include "r_gl.h"
 #include "p_rejectpad.h"
 #include "p_mapformat.h"
 
@@ -986,6 +987,8 @@ void P_SetupLevel(int episode, int map, int playermask, skill_t skill)
 // preload graphics
     if (precache)
         R_PrecacheLevel();
+
+    R_GL_LevelLoaded(); // [Daniel DOOM] hardware renderer
 
     // Check if the level is a lightning level
     P_InitLightning();

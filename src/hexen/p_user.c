@@ -16,6 +16,9 @@
 
 
 #include "h2def.h"
+#include <math.h>
+#include "i_glvideo.h"
+#include "r_gl.h"
 #include "m_random.h"
 #include "i_system.h"
 #include "p_local.h"
@@ -262,8 +265,8 @@ void P_MovePlayer(player_t * player)
         else
         {
             player->lookdir += 5 * look;
-            if (player->lookdir > 90 ||
-                    player->lookdir < -110)
+            if (player->lookdir > (P_TruePitch() ? TRUEPITCH_MAX : 90) ||
+                    player->lookdir < -(P_TruePitch() ? TRUEPITCH_MAX : 110))
             {
                 player->lookdir -= 5 * look;
             }
@@ -272,8 +275,11 @@ void P_MovePlayer(player_t * player)
     // [crispy] Handle mouselook
     if (!demoplayback)
     {
-        player->lookdir = BETWEEN(-110, 90,
-                                    player->lookdir + cmd->lookdir);
+        // [Daniel DOOM] the hardware renderer looks almost straight up
+        // and down
+        player->lookdir = BETWEEN(-(P_TruePitch() ? TRUEPITCH_MAX : 110),
+                                  P_TruePitch() ? TRUEPITCH_MAX : 90,
+                                  player->lookdir + cmd->lookdir);
     }
     if (player->centering)
     {
@@ -1595,8 +1601,8 @@ boolean P_UseArtifact(player_t * player, artitype_t arti)
                     mo->angle =
                         player->mo->angle + (((P_Random() & 7) - 4) << 24);
                     mo->momz =
-                        4 * FRACUNIT + ((player->lookdir) << (FRACBITS - 4));
-                    mo->z += player->lookdir << (FRACBITS - 4);
+                        4 * FRACUNIT + ((P_LookPixels(player)) << (FRACBITS - 4));
+                    mo->z += P_LookPixels(player) << (FRACBITS - 4);
                     P_ThrustMobj(mo, mo->angle, mo->info->speed);
                     mo->momx += player->mo->momx >> 1;
                     mo->momy += player->mo->momy >> 1;
@@ -1686,4 +1692,48 @@ void A_SpeedFade(mobj_t *actor, player_t *player, pspdef_t *psp)
     actor->flags |= MF_SHADOW;
     actor->flags &= ~MF_ALTSHADOW;
     actor->sprite = actor->target->sprite;
+}
+
+
+// [Daniel DOOM] true pitch: the hardware renderer turns the view up and
+// down instead of shearing it.
+boolean P_TruePitch(void)
+{
+    return R_GL_Active() && gl_true_pitch;
+}
+
+fixed_t P_PlayerSlope(const player_t *player)
+{
+    if (P_TruePitch())
+    {
+        const double rad = player->lookdir * TRUEPITCH_DEG * (M_PI / 180.0);
+
+        return (fixed_t) (tan(rad) * FRACUNIT);
+    }
+    return (player->lookdir << FRACBITS) / 173;
+}
+
+int P_LookPixels(const player_t *player)
+{
+    if (P_TruePitch())
+    {
+        return BETWEEN(-110, 90, (int) (((int64_t) P_PlayerSlope(player) * 173)
+                                        >> FRACBITS));
+    }
+    return player->lookdir;
+}
+
+// A missile fired steeply up or down keeps its speed instead of adding
+// the climb to it.
+void P_TruePitchSpeed(mobj_t *mo, fixed_t slope)
+{
+    if (P_TruePitch() && slope != 0)
+    {
+        const double s = slope / (double) FRACUNIT;
+        const double k = 1.0 / sqrt(1.0 + s * s);
+
+        mo->momx = (fixed_t) (mo->momx * k);
+        mo->momy = (fixed_t) (mo->momy * k);
+        mo->momz = (fixed_t) (mo->info->speed * s * k);
+    }
 }

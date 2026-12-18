@@ -429,4 +429,14 @@ boolean PO_Busy(int polyobj);
 
 #include "p_spec.h"
 
+// [Daniel DOOM] true pitch in the hardware renderer: there the player's
+// lookdir is an angle (TRUEPITCH_DEG per unit, up to TRUEPITCH_MAX, about
+// 89 degrees) instead of Hexen's pixels.
+#define TRUEPITCH_DEG	0.30556
+#define TRUEPITCH_MAX	291
+boolean P_TruePitch(void);
+fixed_t P_PlayerSlope(const player_t *player);  // aim slope
+int P_LookPixels(const player_t *player);       // as Hexen's -110..90 pixels
+void P_TruePitchSpeed(mobj_t *mo, fixed_t slope);
+
 #endif // __P_LOCAL__

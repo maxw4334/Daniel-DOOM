@@ -48,6 +48,7 @@ add_library(hexen STATIC
             r_main.c
             r_plane.c
             r_segs.c
+            r_gl.c              r_gl.h
             r_things.c
             s_sound.c           s_sound.h
             sb_bar.c

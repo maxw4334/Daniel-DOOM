@@ -2279,7 +2279,7 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
         // Heretic's shadows (ghosts, the invisible) are see-through, not
         // Doom's fuzz
         ts->shadow = false;
-        ts->alpha = (thing->flags & MF_SHADOW) ? 0.4f : 0.66f;
+        ts->alpha = (thing->flags & MF_SHADOW) ? 0.56f : 0.66f;
         return;
     }
 

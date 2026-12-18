@@ -180,6 +180,7 @@ typedef struct __GLsync *i_gl_sync_t;
     X(void, Uniform1f, (GLint loc, GLfloat v)) \
     X(void, Uniform2f, (GLint loc, GLfloat a, GLfloat b)) \
     X(void, Uniform3f, (GLint loc, GLfloat a, GLfloat b, GLfloat c)) \
+    X(void, Uniform1fv, (GLint loc, GLsizei n, const GLfloat *v)) \
     X(void, Uniform4f, (GLint loc, GLfloat a, GLfloat b, GLfloat c, \
                         GLfloat d)) \
     X(void, GenVertexArrays, (GLsizei n, GLuint *a)) \

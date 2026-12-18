@@ -2373,7 +2373,7 @@ static const wchar_t *BuildCommand(void)
     {
         Append(L"-nomonsters", FALSE);
     }
-    if (CurrentEngine() == 0 && !IS_RAVEN(games[g].mission))
+    if (CurrentEngine() == 0)
     {
         Append(SendMessageW(w_hard, BM_GETCHECK, 0, 0) == BST_CHECKED
                ? L"-hardware" : L"-software", FALSE);
@@ -2528,8 +2528,8 @@ static void UpdateState(void)
     EnableWindow(w_level, doom);
     EnableWindow(w_skill, doom && map[0] != 0);
     // Heretic and Hexen: the software renderer only
-    EnableWindow(w_soft, doom && !ext && !IS_RAVEN(games[g].mission));
-    EnableWindow(w_hard, doom && !ext && !IS_RAVEN(games[g].mission));
+    EnableWindow(w_soft, doom && !ext);
+    EnableWindow(w_hard, doom && !ext);
     EnableWindow(w_fast, doom);
     SetWindowTextW(w_versionlabel, g >= 0 && (games[g].mission == M_HEXEN
                    || games[g].mission == M_HEXDD) ? L"Class" : L"Version");

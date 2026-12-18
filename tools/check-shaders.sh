@@ -8,8 +8,13 @@ command -v glslangValidator >/dev/null || { echo "check-shaders: no glslangValid
 T=$(mktemp -d)
 trap 'rm -rf "${T:?}"' EXIT
 CFLAGS=$(sdl2-config --cflags)
-for SRC in src/doom/r_gl.c src/i_glvideo.c; do
-    gcc -E -P $CFLAGS -Isrc -Isrc/doom -Ibuild "$SRC" > "$T/pre.i"
+# each renderer copy with its game's headers; shaders land in their own folder
+K=0
+for PAIR in src/doom/r_gl.c:doom src/heretic/r_gl.c:heretic src/hexen/r_gl.c:hexen \
+            src/i_glvideo.c:doom; do
+    SRC=${PAIR%%:*}; GAME=${PAIR##*:}
+    K=$((K + 1)); mkdir -p "$T/$K"
+    gcc -E -P $CFLAGS -Isrc -Isrc/$GAME -Ibuild "$SRC" > "$T/pre.i"
     NAMES=$(sed -n 's/^static const char \([a-z_]*_[vf]s\)\[\] =.*/\1/p' "$T/pre.i")
     {
         echo '#include <stdio.h>'
@@ -20,7 +25,7 @@ for SRC in src/doom/r_gl.c src/i_glvideo.c; do
         echo 'int main(void) {'
         for N in $NAMES; do
             case $N in *_vs) E=vert ;; *) E=frag ;; esac
-            echo "    w(\"$T/$N.$E\", $N);"
+            echo "    w(\"$T/$K/$N.$E\", $N);"
         done
         echo '    return 0; }'
     } > "$T/x.c"
@@ -28,10 +33,10 @@ for SRC in src/doom/r_gl.c src/i_glvideo.c; do
     "$T/x"
 done
 FAIL=0
-for F in "$T"/*.vert "$T"/*.frag; do
+for F in "$T"/*/*.vert "$T"/*/*.frag; do
     if ! glslangValidator "$F" > "$T/out" 2>&1; then
-        echo "check-shaders: $(basename "$F") failed:"; grep -i error "$T/out"; FAIL=1
+        echo "check-shaders: $F failed:"; grep -i error "$T/out"; FAIL=1
     fi
 done
-[ $FAIL = 0 ] && echo "check-shaders: all shaders compile"
+[ $FAIL = 0 ] && echo "check-shaders: all $(ls "$T"/*/*.vert "$T"/*/*.frag | wc -l) shaders compile"
 exit $FAIL

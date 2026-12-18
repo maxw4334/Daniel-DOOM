@@ -22,6 +22,7 @@
 #include "m_misc.h"
 #include "r_bmaps.h"
 #include "r_local.h"
+#include "r_gl.h"
 #include "p_local.h"
 #include "v_trans.h" // [crispy] color translation and color string tables
 
@@ -1008,4 +1009,107 @@ void R_PrecacheLevel(void)
     }
 
     Z_Free(spritepresent);
+}
+
+// [Daniel DOOM] Build a wall texture as index+alpha texels for the
+// hardware renderer.  Like the software composite, a column covered by a
+// single patch is read from the top of that patch (its originy is
+// ignored), as vanilla does.
+// [Daniel DOOM] The rows a texture's patches reach: Heretic's original
+// skies (SKY1-3) are declared 128 rows tall, but their pictures are 200
+// and the software renderer draws all of them.
+int R_GL_TextureFullHeight(int texnum)
+{
+    const texture_t *texture = textures[texnum];
+    const texpatch_t *patch;
+    int i, h = texture->height;
+
+    for (i = 0, patch = texture->patches; i < texture->patchcount;
+         i++, patch++)
+    {
+        const patch_t *realpatch = W_CacheLumpNum(patch->patch, PU_CACHE);
+        const int bottom = (texture->patchcount > 1 ? patch->originy : 0)
+                         + SHORT(realpatch->height);
+
+        h = MAX(h, bottom);
+    }
+    return h;
+}
+
+void R_GL_CompositeTexture(int texnum, byte *out)
+{
+    R_GL_CompositeTextureRows(texnum, out, textures[texnum]->height);
+}
+
+void R_GL_CompositeTextureRows(int texnum, byte *out, int h)
+{
+    const texture_t *texture = textures[texnum];
+    const int w = texture->width;
+    byte *count = calloc(w, 1);
+    const texpatch_t *patch;
+    int i, x;
+
+    memset(out, 0, (size_t) w * h * 2);
+
+    for (i = 0, patch = texture->patches; i < texture->patchcount;
+         i++, patch++)
+    {
+        const patch_t *realpatch = W_CacheLumpNum(patch->patch, PU_CACHE);
+        const int x1 = patch->originx;
+        const int x2 = x1 + SHORT(realpatch->width);
+
+        for (x = MAX(x1, 0); x < MIN(x2, w); x++)
+        {
+            if (count[x] < 255)
+            {
+                count[x]++;
+            }
+        }
+    }
+
+    for (i = 0, patch = texture->patches; i < texture->patchcount;
+         i++, patch++)
+    {
+        const patch_t *realpatch = W_CacheLumpNum(patch->patch, PU_CACHE);
+        const int x1 = patch->originx;
+        const int pw = SHORT(realpatch->width);
+
+        for (x = 0; x < pw; x++)
+        {
+            const int tx = x1 + x;
+            const column_t *column;
+            int top = -1;
+            int y0;
+
+            if (tx < 0 || tx >= w)
+            {
+                continue;
+            }
+            y0 = count[tx] > 1 ? patch->originy : 0;
+            column = (const column_t *) ((const byte *) realpatch
+                                         + LONG(realpatch->columnofs[x]));
+            while (column->topdelta != 0xff)
+            {
+                const byte *source = (const byte *) column + 3;
+                int y, n;
+
+                // [crispy] tall patches
+                top = column->topdelta <= top ? top + column->topdelta
+                                              : column->topdelta;
+                for (n = 0; n < column->length; n++)
+                {
+                    y = y0 + top + n;
+                    if (y >= 0 && y < h)
+                    {
+                        out[(y * w + tx) * 2] = source[n];
+                        out[(y * w + tx) * 2 + 1] = 255;
+                    }
+                }
+                column = (const column_t *) ((const byte *) column
+                                             + column->length + 4);
+            }
+        }
+    }
+
+    free(count);
 }

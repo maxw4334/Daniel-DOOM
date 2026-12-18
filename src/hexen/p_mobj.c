@@ -2271,7 +2271,7 @@ mobj_t *P_SpawnPlayerMissile(mobj_t * source, mobjtype_t type)
         if (!linetarget)
         {
             an = source->angle;
-            slope = ((source->player->lookdir) << FRACBITS) / 173;
+            slope = P_PlayerSlope(source->player);
         }
     }
     x = source->x;
@@ -2289,7 +2289,7 @@ mobj_t *P_SpawnPlayerMissile(mobj_t * source, mobjtype_t type)
     else
     {
         z = source->z + 4 * 8 * FRACUNIT +
-            ((source->player->lookdir) << FRACBITS) / 173;
+            (P_LookPixels(source->player) << FRACBITS) / 173;
         z -= source->floorclip;
     }
     MissileMobj = P_SpawnMobj(x, y, z, type);
@@ -2304,6 +2304,7 @@ mobj_t *P_SpawnPlayerMissile(mobj_t * source, mobjtype_t type)
     MissileMobj->momy = FixedMul(MissileMobj->info->speed,
                                  finesine[an >> ANGLETOFINESHIFT]);
     MissileMobj->momz = FixedMul(MissileMobj->info->speed, slope);
+    P_TruePitchSpeed(MissileMobj, slope); // [Daniel DOOM]
     if (MissileMobj->type == MT_MWAND_MISSILE
         || MissileMobj->type == MT_CFLAME_MISSILE)
     {                           // Ultra-fast ripper spawning missile
@@ -2404,13 +2405,13 @@ mobj_t *P_SPMAngle(mobj_t * source, mobjtype_t type, angle_t angle)
         if (!linetarget)
         {
             an = angle;
-            slope = ((source->player->lookdir) << FRACBITS) / 173;
+            slope = P_PlayerSlope(source->player);
         }
     }
     x = source->x;
     y = source->y;
     z = source->z + 4 * 8 * FRACUNIT +
-        ((source->player->lookdir) << FRACBITS) / 173;
+        (P_LookPixels(source->player) << FRACBITS) / 173;
     z -= source->floorclip;
     th = P_SpawnMobj(x, y, z, type);
 //      if(th->info->seesound)
@@ -2422,6 +2423,7 @@ mobj_t *P_SPMAngle(mobj_t * source, mobjtype_t type, angle_t angle)
     th->momx = FixedMul(th->info->speed, finecosine[an >> ANGLETOFINESHIFT]);
     th->momy = FixedMul(th->info->speed, finesine[an >> ANGLETOFINESHIFT]);
     th->momz = FixedMul(th->info->speed, slope);
+    P_TruePitchSpeed(th, slope); // [Daniel DOOM]
     return (P_CheckMissileSpawn(th) ? th : NULL);
 }
 
@@ -2455,10 +2457,10 @@ mobj_t *P_SPMAngleXYZ(mobj_t * source, fixed_t x, fixed_t y,
         if (!linetarget)
         {
             an = angle;
-            slope = ((source->player->lookdir) << FRACBITS) / 173;
+            slope = P_PlayerSlope(source->player);
         }
     }
-    z += 4 * 8 * FRACUNIT + ((source->player->lookdir) << FRACBITS) / 173;
+    z += 4 * 8 * FRACUNIT + (P_LookPixels(source->player) << FRACBITS) / 173;
     z -= source->floorclip;
     th = P_SpawnMobj(x, y, z, type);
 //      if(th->info->seesound)
@@ -2470,6 +2472,7 @@ mobj_t *P_SPMAngleXYZ(mobj_t * source, fixed_t x, fixed_t y,
     th->momx = FixedMul(th->info->speed, finecosine[an >> ANGLETOFINESHIFT]);
     th->momy = FixedMul(th->info->speed, finesine[an >> ANGLETOFINESHIFT]);
     th->momz = FixedMul(th->info->speed, slope);
+    P_TruePitchSpeed(th, slope); // [Daniel DOOM]
     return (P_CheckMissileSpawn(th) ? th : NULL);
 }
 
