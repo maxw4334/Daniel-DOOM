@@ -147,6 +147,7 @@ typedef struct
     glvert_t v[6];
     float depth;
     boolean shadow;
+    float alpha;        // [Daniel DOOM] how opaque a translucent sprite is
     int psxblend;       // PlayStation blend mode 0-3, or -1
 } transsprite_t;
 
@@ -1205,6 +1206,7 @@ static void AddTransWallQuad(gltex_t *t, float x1, float y1, float x2,
               + ((y1 + y2) * 0.5f - view_y) * view_sin;
     ts->psxblend = 0;
     ts->shadow = false;
+    ts->alpha = 0.66f;
 }
 
 // A wall section with no texture (a mapping error the original renderer
@@ -2244,6 +2246,26 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
         SetVert(&quad[5], hx, hy, top, u1, 0, light, mode);
     }
 
+    // [Daniel DOOM] A sprite against a wall (a torch, a hanging body) is a
+    // card through its middle: the wall would hide the half behind it,
+    // where the software renderer draws it whole.  Moved toward the eye
+    // and shrunk by the same amount, it looks the same and clears the
+    // wall.
+    if (!(thing->flags & MF_MISSILE) && depth > 8.0f)
+    {
+        const float pull = MIN(MIN(thing->radius / 65536.0f + 4.0f, 24.0f),
+                               depth - 4.0f);
+        const float k = (depth - pull) / depth;
+        int q;
+
+        for (q = 0; q < 6; q++)
+        {
+            quad[q].x = view_x + (quad[q].x - view_x) * k;
+            quad[q].y = view_y + (quad[q].y - view_y) * k;
+            quad[q].z = view_z + (quad[q].z - view_z) * k;
+        }
+    }
+
     if (psxmode ? PSX_BlendMode(thing) >= 0
                 : ((thing->flags & MF_SHADOW)
                    || (crispy->translucency && (thing->flags & MF_TRANSLUCENT))))
@@ -2254,7 +2276,10 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
         memcpy(ts->v, quad, sizeof(quad));
         ts->depth = depth;
         ts->psxblend = psxmode ? PSX_BlendMode(thing) : -1;
-        ts->shadow = !psxmode && (thing->flags & MF_SHADOW) != 0;
+        // Heretic's shadows (ghosts, the invisible) are see-through, not
+        // Doom's fuzz
+        ts->shadow = false;
+        ts->alpha = (thing->flags & MF_SHADOW) ? 0.4f : 0.66f;
         return;
     }
 
@@ -2901,7 +2926,7 @@ void R_GL_RenderView(player_t *player)
                 continue;
             }
             qglUniform1i(wuni->shadow, trans[i].shadow);
-            qglUniform1f(wuni->alpha, trans[i].shadow ? 0.45f : 0.66f);
+            qglUniform1f(wuni->alpha, trans[i].shadow ? 0.45f : trans[i].alpha);
             qglBindTexture(GL_TEXTURE_2D, trans[i].t->tex);
             qglDrawArrays(GL_TRIANGLES, first + i * 6, 6);
         }

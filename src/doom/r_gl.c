@@ -2201,6 +2201,26 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
         SetVert(&quad[5], hx, hy, top, u1, 0, light, mode);
     }
 
+    // [Daniel DOOM] A sprite against a wall (a torch, a hanging body) is a
+    // card through its middle: the wall would hide the half behind it,
+    // where the software renderer draws it whole.  Moved toward the eye
+    // and shrunk by the same amount, it looks the same and clears the
+    // wall.
+    if (!(thing->flags & MF_MISSILE) && depth > 8.0f)
+    {
+        const float pull = MIN(MIN(thing->radius / 65536.0f + 4.0f, 24.0f),
+                               depth - 4.0f);
+        const float k = (depth - pull) / depth;
+        int q;
+
+        for (q = 0; q < 6; q++)
+        {
+            quad[q].x = view_x + (quad[q].x - view_x) * k;
+            quad[q].y = view_y + (quad[q].y - view_y) * k;
+            quad[q].z = view_z + (quad[q].z - view_z) * k;
+        }
+    }
+
     if (psxmode ? PSX_BlendMode(thing) >= 0
                 : ((thing->flags & MF_SHADOW)
                    || (crispy->translucency && (thing->flags & MF_TRANSLUCENT))))
