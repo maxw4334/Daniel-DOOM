@@ -53,6 +53,14 @@ typedef struct
 // Register callback functions for the main loop code to use.
 void D_RegisterLoopCallbacks(loop_interface_t *i);
 
+// [Daniel DOOM] split screen: players 0 .. d_local_players-1 all play on
+// this machine.  Player 0's ticcmds come from BuildTiccmd, the others'
+// from D_BuildLocalTiccmd.  Takes effect at D_StartNetGame, or at once
+// through D_SetLocalPlayers (not in a network game).
+extern int d_local_players;
+extern void (*D_BuildLocalTiccmd)(ticcmd_t *cmd, int maketic, int player);
+void D_SetLocalPlayers(int n);
+
 // Create any new ticcmds and broadcast to other players.
 void NetUpdate (void);
 

@@ -42,6 +42,7 @@
 #include "a11y.h" // [crispy] A11Y
 
 #include "st_stuff.h"
+#include "hu_stuff.h"
 #include "st_lib.h"
 #include "r_local.h"
 
@@ -2305,6 +2306,89 @@ static void ST_JagDrawer(void)
     M_snprintf(name, sizeof(name), "JFACE%02d",
                st_faceindex >= 0 && st_faceindex < 42 ? st_faceindex : 0);
     V_DrawPatch(142, JST_Y + 4, ST_JagPatch(name));
+}
+
+// [Daniel DOOM] split screen: each view gets health, armor and the ready
+// weapon's ammo in the status bar's big numbers, along its bottom edge.
+static void SplitNumber(int right, int y, int value, boolean percent)
+{
+    int x = right;
+
+    if (percent && tallpercent != NULL)
+    {
+        x -= SHORT(tallpercent->width);
+        V_DrawPatch(x, y, tallpercent);
+    }
+    if (value < 0)
+    {
+        value = 0;
+    }
+    do
+    {
+        patch_t *const d = tallnum[value % 10];
+
+        x -= SHORT(d->width);
+        V_DrawPatch(x, y, d);
+        value /= 10;
+    } while (value > 0);
+}
+
+// The other players' messages (the first player's go through the usual
+// message line at the top of the screen, which is the top of their view).
+static const char *split_message[MAXPLAYERS];
+static int split_message_until[MAXPLAYERS];
+
+static void SplitText(int x, int y, const char *text)
+{
+    for (; *text; text++)
+    {
+        const int c = toupper((unsigned char) *text) - HU_FONTSTART;
+
+        if (c < 0 || c >= HU_FONTSIZE)
+        {
+            x += 4;
+            continue;
+        }
+        V_DrawPatch(x, y, hu_font[c]);
+        x += SHORT(hu_font[c]->width);
+    }
+}
+
+void ST_DrawSplitHUD(int playernum, int view_y, int view_h)
+{
+    player_t *const p = &players[playernum];
+    const int y = LORES(view_y + view_h) - SHORT(tallnum[0]->height) - 3;
+    const int left = -WIDESCREENDELTA;
+    const int right = ORIGWIDTH + WIDESCREENDELTA;
+    const ammotype_t ammo = weaponinfo[p->readyweapon].ammo;
+
+    if (playernum != consoleplayer)
+    {
+        if (p->message != NULL)
+        {
+            split_message[playernum] = p->message;
+            split_message_until[playernum] = gametic + 4 * TICRATE;
+            p->message = NULL;
+        }
+        if (split_message[playernum] != NULL
+         && gametic < split_message_until[playernum])
+        {
+            SplitText(left + 2, LORES(view_y) + 1, split_message[playernum]);
+        }
+    }
+
+    // a line between the views
+    if (view_y > 0)
+    {
+        V_DrawFilledBox(0, view_y, SCREENWIDTH, MAX(1, HIRES(1)) , 0);
+    }
+
+    SplitNumber(left + 62, y, p->health, true);
+    SplitNumber(left + 132, y, p->armorpoints, true);
+    if (ammo != am_noammo)
+    {
+        SplitNumber(right - 6, y, p->ammo[ammo], false);
+    }
 }
 
 void ST_Drawer (boolean fullscreen, boolean refresh)

@@ -31,10 +31,13 @@
 
 #include "m_config.h"
 #include "m_controls.h"
+#include "d_loop.h"
 #include "m_fixed.h"
 #include "m_misc.h"
 
 static SDL_GameController *gamepad = NULL;
+// [Daniel DOOM] split screen: the second player's controller
+static SDL_GameController *gamepad2 = NULL;
 static SDL_Joystick *joystick = NULL;
 static int GetAxisState(int axis, int invert, int dead_zone);
 static boolean gamepad_subsystem = false;
@@ -106,6 +109,12 @@ static void ResetTriggerEffects(void);
 
 void I_ShutdownGamepad(void)
 {
+    if (gamepad2 != NULL)
+    {
+        SDL_GameControllerClose(gamepad2);
+        gamepad2 = NULL;
+    }
+
     if (gamepad != NULL)
     {
         ResetTriggerEffects();   // the pad keeps an effect after we quit
@@ -119,6 +128,21 @@ void I_ShutdownGamepad(void)
     }
 }
 
+static SDL_JoystickID PadID(SDL_GameController *pad)
+{
+    return pad != NULL
+           ? SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad)) : -1;
+}
+
+// [Daniel DOOM] the device is already one of the players' controllers
+static boolean IndexTaken(int index)
+{
+    const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(index);
+
+    return (gamepad != NULL && id == PadID(gamepad))
+        || (gamepad2 != NULL && id == PadID(gamepad2));
+}
+
 static int FindFirstGamepad(void)
 {
     int i;
@@ -126,7 +150,7 @@ static int FindFirstGamepad(void)
 
     for (i = 0; i < SDL_NumJoysticks(); ++i)
     {
-        if (SDL_IsGameController(i))
+        if (SDL_IsGameController(i) && !IndexTaken(i))
         {
             gamepadindex = i;
             break;
@@ -168,7 +192,8 @@ static int DeviceIndexGamepad(void)
         if (joystick_index >= 0 && joystick_index < SDL_NumJoysticks())
         {
             dev_guid = SDL_JoystickGetDeviceGUID(joystick_index);
-            if (!memcmp(&guid, &dev_guid, sizeof(SDL_JoystickGUID)))
+            if (!memcmp(&guid, &dev_guid, sizeof(SDL_JoystickGUID))
+             && !IndexTaken(joystick_index))
             {
                 return joystick_index;
             }
@@ -176,6 +201,10 @@ static int DeviceIndexGamepad(void)
 
         // Maybe the index has moved?
         index = FindSpecificGamepad(guid);
+        if (index >= 0 && IndexTaken(index))
+        {
+            index = -1;
+        }
     }
 
     // If the previous gamepad isn't present, see if a different one is
@@ -485,11 +514,92 @@ static int GetDirectionalInputGamepad(const int *axis_values)
             (rightstick << RSTICK_SHIFT));
 }
 
+// [Daniel DOOM] Split screen: the second player always has a controller.
+// With one controller it is theirs (the first player keeps the keyboard
+// and mouse); a second one goes to the first player.
+static void PollForGamepad2(void)
+{
+    static int countdown = 0;
+    int index;
+
+    if (d_local_players < 2)
+    {
+        // back to one player: the controller goes back to them
+        if (gamepad2 != NULL)
+        {
+            if (gamepad == NULL)
+            {
+                gamepad = gamepad2;
+            }
+            else
+            {
+                SDL_GameControllerClose(gamepad2);
+            }
+            gamepad2 = NULL;
+        }
+        return;
+    }
+    if (gamepad2 != NULL)
+    {
+        if (!SDL_GameControllerGetAttached(gamepad2))
+        {
+            printf("I_UpdateGamepad: player 2's gamepad disconnected\n");
+            SDL_GameControllerClose(gamepad2);
+            gamepad2 = NULL;
+        }
+        return;
+    }
+    if (gamepad != NULL)
+    {
+        gamepad2 = gamepad;
+        gamepad = NULL;
+        printf("I_UpdateGamepad: %s is player 2's\n",
+               SDL_GameControllerName(gamepad2));
+        return;
+    }
+    if (!gamepad_subsystem || --countdown > 0)
+    {
+        return;
+    }
+    countdown = 35;
+    index = FindFirstGamepad();
+    if (index >= 0)
+    {
+        gamepad2 = SDL_GameControllerOpen(index);
+        if (gamepad2 != NULL)
+        {
+            SDL_JoystickEventState(SDL_ENABLE);
+            SDL_GameControllerEventState(SDL_ENABLE);
+            printf("I_UpdateGamepad: %s is player 2's\n",
+                   SDL_GameControllerName(gamepad2));
+        }
+    }
+}
+
+static void PostGamepadEvent(evtype_t type);
+
 void I_UpdateGamepad(void)
 {
+    PollForGamepad2();
     PollForGamepad();
 
     if (gamepad != NULL)
+    {
+        PostGamepadEvent(ev_joystick);
+    }
+    if (gamepad2 != NULL)
+    {
+        SDL_GameController *const first = gamepad;
+
+        // the same reading, from the second controller
+        gamepad = gamepad2;
+        PostGamepadEvent(ev_joystick2);
+        gamepad = first;
+    }
+}
+
+static void PostGamepadEvent(evtype_t type)
+{
     {
         event_t ev;
         int axis_values[SDL_CONTROLLER_AXIS_MAX];
@@ -506,7 +616,7 @@ void I_UpdateGamepad(void)
         axis_values[SDL_CONTROLLER_AXIS_RIGHTY] =
             SDL_GameControllerGetAxis(gamepad, SDL_CONTROLLER_AXIS_RIGHTY);
 
-        ev.type = ev_joystick;
+        ev.type = type;
         ev.data1 = GetButtonsStateGamepad();
         ev.data2 = GetAxisStateGamepad(axis_values, joystick_x_axis,
                                        joystick_x_invert, joystick_x_dead_zone);

@@ -161,6 +161,13 @@ void D_ProcessEvents (void)
 	
     while ((ev = D_PopEvent()) != NULL)
     {
+	// [Daniel DOOM] split screen: the second player's controller goes
+	// straight to their ticcmds, never to the menus
+	if (ev->type == ev_joystick2)
+	{
+	    G_SplitResponder (ev);
+	    continue;
+	}
 	if (C_Responder (ev))
 	    continue;               // [Daniel DOOM] the console ate it
 	if (M_Responder (ev))
@@ -171,6 +178,27 @@ void D_ProcessEvents (void)
 
 
 
+
+// [Daniel DOOM] split screen: each local player's view, top to bottom,
+// each with its own numbers
+static void D_DrawSplitViews (void)
+{
+    int i;
+
+    for (i = 0; i < r_split_views && i < MAXPLAYERS; i++)
+    {
+	if (!playeringame[i])
+	{
+	    continue;
+	}
+	R_SetSplitView (i);
+	displayplayer = i;
+	R_RenderPlayerView (&players[i]);
+	ST_DrawSplitHUD (i, viewwindowy, viewheight);
+    }
+    R_SetSplitView (0);
+    displayplayer = consoleplayer;
+}
 
 //
 // D_Display
@@ -249,7 +277,11 @@ boolean D_Display (void)
 	    redrawsbar = true;
 	if (inhelpscreensstate && !inhelpscreens)
 	    redrawsbar = true;              // just put away the help screen
+	// [Daniel DOOM] split screen: no status bar, each view has its HUD
+	if (r_split_views < 2 || (automapactive && !crispy->automapoverlay))
+	{
 	ST_Drawer (viewheight == SCREENHEIGHT, redrawsbar );
+	}
 	fullscreen = viewheight == SCREENHEIGHT;
 	break;
 
@@ -270,6 +302,12 @@ boolean D_Display (void)
     I_UpdateNoBlit ();
     
     // draw the view directly
+    if (gamestate == GS_LEVEL && (!automapactive || crispy->automapoverlay) && gametic
+     && r_split_views > 1)
+    {
+	D_DrawSplitViews ();
+    }
+    else
     if (gamestate == GS_LEVEL && (!automapactive || crispy->automapoverlay) && gametic)
     {
 	R_RenderPlayerView (&players[displayplayer]);

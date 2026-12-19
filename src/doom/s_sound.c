@@ -16,6 +16,7 @@
 //
 
 #include <stdio.h>
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 
@@ -29,6 +30,7 @@
 
 #include "sounds.h"
 #include "s_sound.h"
+#include "r_main.h"
 #include "m_audiomenu.h"
 #include "s_musinfo.h" // [crispy] struct musinfo
 
@@ -767,8 +769,43 @@ static int Clamp(int x)
     return x;
 }
 
+// [Daniel DOOM] Split screen: a sound is heard by the player nearest to
+// it, so each player hears what happens around them.
+static int S_Listener(const mobj_t *origin)
+{
+    int i, best = displayplayer;
+    fixed_t best_dist = INT_MAX;
+
+    if (r_split_views < 2 || origin == NULL)
+    {
+        return displayplayer;
+    }
+    for (i = 0; i < r_split_views && i < MAXPLAYERS; i++)
+    {
+        const mobj_t *mo = players[i].mo;
+        fixed_t d;
+
+        if (!playeringame[i] || mo == NULL)
+        {
+            continue;
+        }
+        if (origin == mo || origin == players[i].so)
+        {
+            return i;
+        }
+        d = P_AproxDistance(mo->x - origin->x, mo->y - origin->y);
+        if (d < best_dist)
+        {
+            best_dist = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
 void S_StartSound(void *origin_p, int sfx_id)
 {
+    int listener;
     sfxinfo_t *sfx;
     mobj_t *origin;
     int rc;
@@ -814,15 +851,16 @@ void S_StartSound(void *origin_p, int sfx_id)
 
     // Check to see if it is audible,
     //  and if not, modify the params
-    if (origin && origin != players[displayplayer].mo && origin != players[displayplayer].so) // [crispy] weapon sound source
+    listener = S_Listener(origin);
+    if (origin && origin != players[listener].mo && origin != players[listener].so) // [crispy] weapon sound source
     {
-        rc = S_AdjustSoundParams(players[displayplayer].mo,
+        rc = S_AdjustSoundParams(players[listener].mo,
                                  origin,
                                  &volume,
                                  &sep);
 
-        if (origin->x == players[displayplayer].mo->x
-         && origin->y == players[displayplayer].mo->y)
+        if (origin->x == players[listener].mo->x
+         && origin->y == players[listener].mo->y)
         {
             sep = NORM_SEP;
             rc = -rc;
@@ -976,6 +1014,11 @@ void S_UpdateSounds(mobj_t *listener)
 
                 // check non-local sounds for distance clipping
                 //  or modify their params
+                // [Daniel DOOM] split screen: the nearest player hears it
+                if (r_split_views > 1 && c->origin)
+                {
+                    listener = players[S_Listener(c->origin)].mo;
+                }
                 if (c->origin && listener != c->origin && c->origin != players[displayplayer].so) // [crispy] weapon sound source
                 {
                     audible = S_AdjustSoundParams(listener,

@@ -1455,6 +1455,178 @@ boolean G_Responder (event_t* ev)
     return false; 
 } 
  
+// [Daniel DOOM] Split screen: the other players' controllers.  Each
+// sends ev_joystick2 (player 2); its state is kept here and turned into a
+// ticcmd by G_BuildSplitTiccmd with the same controller bindings and
+// sensitivities as the first player's.
+typedef struct
+{
+    int buttons, prev_buttons;
+    int x, y, strafe, look;
+} splitpad_t;
+
+static splitpad_t splitpads[MAXPLAYERS];
+
+void G_SplitResponder(const event_t *ev)
+{
+    splitpad_t *pad = &splitpads[1];
+
+    pad->buttons = ev->data1;
+    pad->x = ev->data2;
+    pad->y = ev->data3;
+    pad->strafe = ev->data4;
+    pad->look = ev->data5;
+}
+
+static boolean SplitButton(const splitpad_t *pad, int button)
+{
+    return button >= 0 && button < MAX_JOY_BUTTONS
+        && (pad->buttons & (1 << button)) != 0;
+}
+
+static boolean SplitPressed(const splitpad_t *pad, int button)
+{
+    return SplitButton(pad, button)
+        && !(button < MAX_JOY_BUTTONS && (pad->prev_buttons & (1 << button)));
+}
+
+// 0 off, 1 co-op, 2 deathmatch, 3 altdeath: for the next New Game (not
+// saved; -splitscreen sets it too)
+int g_split_mode = 0;
+
+// Start (n > 1) or end (n = 1) split screen: the players, their ticcmds
+// and their views.
+void G_StartSplitScreen(int n)
+{
+    int i;
+
+    D_BuildLocalTiccmd = G_BuildSplitTiccmd;
+    D_SetLocalPlayers(n);
+    R_SetSplitViews(n);
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        memset(&splitpads[i], 0, sizeof(splitpads[i]));
+    }
+    printf("G_StartSplitScreen: %d player%s on this machine\n", n,
+           n == 1 ? "" : "s");
+}
+
+void G_BuildSplitTiccmd(ticcmd_t *cmd, int maketic, int p)
+{
+    splitpad_t *const pad = &splitpads[p];
+    player_t *const player = &players[p];
+    int speed, forward = 0, side = 0, look = 0, angle = 0;
+    boolean strafe;
+    int x = pad->x;
+
+    cmd->consistancy = consistancy[p][maketic % BACKUPTICS];
+
+    if (gamestate != GS_LEVEL || menuactive || paused)
+    {
+        pad->prev_buttons = pad->buttons;
+        return;
+    }
+
+    strafe = SplitButton(pad, joybstrafe);
+    speed = joybspeed >= MAX_JOY_BUTTONS || alwaysrun;
+    if (SplitButton(pad, joybspeed))
+    {
+        speed ^= 1;
+    }
+
+    // turning, or strafing with the strafe button held
+    if (strafe)
+    {
+        side += FixedMul(sidemove[speed], BETWEEN(-FRACUNIT, FRACUNIT,
+                         x * joystick_move_sensitivity / 10));
+    }
+    else if (x)
+    {
+        int t = FixedMul(FixedMul(x, x), x);
+
+        t = t * joystick_turn_sensitivity / 10;
+        angle -= FixedMul(angleturn[1], t);
+    }
+
+    forward -= FixedMul(forwardmove[speed], BETWEEN(-FRACUNIT, FRACUNIT,
+                        pad->y * joystick_move_sensitivity / 10));
+    side += FixedMul(sidemove[speed], BETWEEN(-FRACUNIT, FRACUNIT,
+                     pad->strafe * joystick_move_sensitivity / 10));
+    if (SplitButton(pad, joybstrafeleft))
+    {
+        side -= sidemove[speed];
+    }
+    if (SplitButton(pad, joybstraferight))
+    {
+        side += sidemove[speed];
+    }
+
+    // right-stick look, as for the first player
+    if (pad->look && joystick_look_sensitivity
+     && (crispy->mouselook || crispy->freelook))
+    {
+        double v = (double) BETWEEN(-FRACUNIT, FRACUNIT, pad->look) / FRACUNIT;
+
+        v = v * fabs(v) * joystick_look_sensitivity / 10.0;
+        cmd->lookdir += (int) (-v * 64.0 * ticdup);
+    }
+    else if (crispy->freelook == FREELOOK_SPRING && player->lookdir != 0)
+    {
+        look = TOCENTER;
+    }
+
+    if (critical->jump && SplitButton(pad, joybjump))
+    {
+        cmd->arti |= AFLAG_JUMP;
+    }
+
+    if (SplitButton(pad, joybfire))
+    {
+        cmd->buttons |= BT_ATTACK;
+    }
+    if (SplitButton(pad, joybuse))
+    {
+        cmd->buttons |= BT_USE;
+    }
+
+    // weapons: next / previous, on the press
+    if (SplitPressed(pad, joybnextweapon) || SplitPressed(pad, joybprevweapon))
+    {
+        const int saved = consoleplayer;
+        int w;
+
+        consoleplayer = p;
+        w = G_NextWeapon(SplitPressed(pad, joybnextweapon) ? 1 : -1);
+        consoleplayer = saved;
+        cmd->buttons |= BT_CHANGE | (w << BT_WEAPONSHIFT);
+    }
+    pad->prev_buttons = pad->buttons;
+
+    cmd->angleturn += angle;
+    forward = BETWEEN(-MAXPLMOVE, MAXPLMOVE, forward);
+    side = BETWEEN(-MAXPLMOVE, MAXPLMOVE, side);
+    cmd->forwardmove += forward;
+    cmd->sidemove += side;
+
+    if (crispy->fliplevels)
+    {
+        cmd->angleturn = -cmd->angleturn;
+        cmd->sidemove = -cmd->sidemove;
+    }
+    if (lowres_turn)
+    {
+        cmd->angleturn = (cmd->angleturn + 128) & 0xff00;
+    }
+    if (player->playerstate == PST_LIVE)
+    {
+        if (look < 0)
+        {
+            look += 16;
+        }
+        cmd->lookfly = look;
+    }
+}
+
 // [crispy] For fast polling.
 void G_FastResponder (void)
 {
@@ -1655,7 +1827,7 @@ void G_Ticker (void)
     }
     
     // [crispy] demo sync of revenant tracers and RNG (from prboom-plus)
-    if (paused & 2 || (!demoplayback && (menuactive || consoleactive) && !netgame))
+    if (paused & 2 || (!demoplayback && (menuactive || consoleactive) && (!netgame || r_split_views > 1)))
     {
         demostarttic++;
     }
@@ -1784,7 +1956,7 @@ void G_Ticker (void)
 
     // [crispy] no pause at intermission screen during demo playback 
     // to avoid desyncs (from prboom-plus)
-    if ((paused & 2 || (!demoplayback && (menuactive || consoleactive) && !netgame)) 
+    if ((paused & 2 || (!demoplayback && (menuactive || consoleactive) && (!netgame || r_split_views > 1))) 
         && gamestate != GS_LEVEL)
     {
     return;
@@ -3066,6 +3238,18 @@ void G_DoNewGame (void)
     // [crispy] reset game speed after demo fast-forward
     singletics = false;
     playeringame[1] = playeringame[2] = playeringame[3] = 0;
+    // [Daniel DOOM] split screen, as chosen in the menu
+    if (g_split_mode > 0)
+    {
+        G_StartSplitScreen(2);
+        netgame = true;
+        deathmatch = g_split_mode - 1;
+        playeringame[1] = true;
+    }
+    else if (r_split_views > 1)
+    {
+        G_StartSplitScreen(1);
+    }
     // [crispy] do not reset -respawn, -fast and -nomonsters parameters
     /*
     respawnparm = false;

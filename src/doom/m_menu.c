@@ -710,13 +710,29 @@ enum
     crispness_demotimerdir,
     crispness_demobar,
     crispness_demousetimer,
-    crispness_sep_demos_,
+
+    crispness_sep_split,
+    crispness_split,
 
     crispness4_next,
     crispness4_prev,
     crispness4_end
 } crispness4_e;
 
+
+// [Daniel DOOM] split screen for the next New Game
+static void M_CrispyToggleSplit(int choice)
+{
+    g_split_mode = (g_split_mode + (choice ? 1 : 3)) % 4;
+}
+
+static const char *M_SplitName(void)
+{
+    static const char *const names[] = {"Off", "Co-op", "Deathmatch",
+                                        "Altdeath"};
+
+    return names[g_split_mode & 3];
+}
 
 static menuitem_t Crispness4Menu[]=
 {
@@ -734,6 +750,7 @@ static menuitem_t Crispness4Menu[]=
     {3,"",	M_CrispyToggleDemoBar,'w'},
     {3,"",	M_CrispyToggleDemoUseTimer,'u'},
     {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleSplit,'s'},
     {1,"",	M_CrispnessNext,'n'},
     {1,"",	M_CrispnessPrev,'p'},
 };
@@ -2321,6 +2338,9 @@ static void M_DrawCrispness4(void)
     M_DrawCrispnessMultiItem(crispness_demotimerdir, "Playback Timer Direction", multiitem_demotimerdir, crispy->demotimerdir + 1, crispy->demotimer & DEMOTIMER_PLAYBACK);
     M_DrawCrispnessItem(crispness_demobar, "Show Demo Progress Bar", crispy->demobar, true);
     M_DrawCrispnessItem(crispness_demousetimer, "\"Use\" Button Timer", crispy->btusetimer, true);
+
+    M_DrawCrispnessSeparator(crispness_sep_split, "Split Screen (2nd player on a controller)");
+    M_DrawCrispnessTextItem(crispness_split, "Next New Game", M_SplitName(), true);
 
     M_DrawCrispnessGoto(crispness4_next, "Next Page >");
     M_DrawCrispnessGoto(crispness4_prev, "< Prev Page");

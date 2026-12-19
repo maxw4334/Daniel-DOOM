@@ -20,6 +20,7 @@
 
 #include "z_zone.h"
 #include "p_local.h"
+#include "r_main.h"
 #include "c_console.h"
 #include "s_musinfo.h" // [crispy] T_MAPMusic()
 
@@ -161,7 +162,8 @@ void P_Ticker (void)
 	return;
 		
     // pause if in menu and at least one tic has been run
-    if ( !netgame
+    // [Daniel DOOM] split screen is on one machine: the menu pauses it
+    if ( (!netgame || r_split_views > 1)
 	 && (menuactive || consoleactive)
 	 && !demoplayback
 	 && players[consoleplayer].viewz != 1)

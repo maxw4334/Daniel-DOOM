@@ -65,7 +65,12 @@ typedef enum
 
     // Quit event. Triggered when the user clicks the "close" button
     // to terminate the application.
-    ev_quit
+    ev_quit,
+
+    // [Daniel DOOM] split screen: the second player's controller, with
+    // the same data as ev_joystick.  Only the game reads it (not the
+    // menus, which belong to the first player).
+    ev_joystick2
 } evtype_t;
 
 // Event structure.

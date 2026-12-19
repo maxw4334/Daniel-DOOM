@@ -59,6 +59,9 @@ void ST_Ticker (void);
 // Called by main loop.
 void ST_Drawer (boolean fullscreen, boolean refresh);
 
+// [Daniel DOOM] split screen: one player's numbers along a view's bottom
+void ST_DrawSplitHUD(int playernum, int view_y, int view_h);
+
 // Called when the console player is spawned on each level.
 void ST_Start (void);
 

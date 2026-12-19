@@ -239,6 +239,20 @@ void D_ConnectNetGame(void)
     {
         netgame = true;
     }
+
+    //!
+    // @category net
+    //
+    // Split screen: two players on this machine, the second on a
+    // controller.  With -deathmatch or -altdeath, against each other.
+    //
+
+    if (!netgame && M_CheckParm("-splitscreen") > 0)
+    {
+        G_StartSplitScreen(2);
+        g_split_mode = 1 + deathmatch;
+        netgame = true;
+    }
 }
 
 //

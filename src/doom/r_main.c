@@ -861,6 +861,34 @@ R_SetViewSize
 //
 // R_ExecuteSetViewSize
 //
+// [Daniel DOOM] split screen: how many views share the screen, top to
+// bottom, and which one is being drawn
+int r_split_views = 1;
+int r_split_view = 0;
+
+void R_SetSplitViews(int n)
+{
+    if (n != r_split_views)
+    {
+	r_split_views = n < 1 ? 1 : n;
+	r_split_view = 0;
+	setsizeneeded = true;
+    }
+}
+
+void R_SetSplitView(int view)
+{
+    extern pixel_t *ylookup[];
+    int i;
+
+    r_split_view = view;
+    viewwindowy = view * viewheight;
+    for (i = 0; i < viewheight; i++)
+    {
+	ylookup[i] = I_VideoBuffer + (i + viewwindowy) * SCREENWIDTH;
+    }
+}
+
 void R_ExecuteSetViewSize (void)
 {
     fixed_t	cosadj;
@@ -872,6 +900,16 @@ void R_ExecuteSetViewSize (void)
 
     setsizeneeded = false;
 
+    // [Daniel DOOM] split screen: each player's view is the screen's
+    // full width and an equal share of its height (the status bar is
+    // replaced by a small HUD in each view)
+    if (r_split_views > 1)
+    {
+	scaledviewwidth_nonwide = NONWIDEWIDTH;
+	scaledviewwidth = SCREENWIDTH;
+	viewheight = (SCREENHEIGHT / r_split_views) & ~1;
+    }
+    else
     if (setblocks >= 11) // [crispy] Crispy HUD
     {
 	scaledviewwidth_nonwide = NONWIDEWIDTH;
@@ -948,6 +986,13 @@ void R_ExecuteSetViewSize (void)
     // psprite scales
     pspritescale = FRACUNIT*viewwidth_nonwide/ORIGWIDTH;
     pspriteiscale = FRACUNIT*ORIGWIDTH/viewwidth_nonwide;
+
+    // [Daniel DOOM] the weapon fits a split view's height
+    if (r_split_views > 1)
+    {
+	pspritescale /= r_split_views;
+	pspriteiscale *= r_split_views;
+    }
     
     // thing clipping
     for (i=0 ; i<viewwidth ; i++)

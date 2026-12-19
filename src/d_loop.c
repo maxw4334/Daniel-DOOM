@@ -114,6 +114,9 @@ static loop_interface_t *loop_interface = NULL;
 
 static boolean local_playeringame[NET_MAXPLAYERS];
 
+int d_local_players = 1;
+void (*D_BuildLocalTiccmd)(ticcmd_t *cmd, int maketic, int player);
+
 // Requested player class "sent" to the server on connect.
 // If we are only doing a single player game then this needs to be remembered
 // and saved in the game settings.
@@ -191,6 +194,20 @@ static boolean BuildNewTic(void)
 
     ticdata[maketic % BACKUPTICS].cmds[localplayer] = cmd;
     ticdata[maketic % BACKUPTICS].ingame[localplayer] = true;
+
+    // [Daniel DOOM] the other players on this machine (split screen)
+    if (!net_client_connected && D_BuildLocalTiccmd != NULL)
+    {
+        int p;
+
+        for (p = 1; p < d_local_players && p < NET_MAXPLAYERS; ++p)
+        {
+            memset(&cmd, 0, sizeof(ticcmd_t));
+            D_BuildLocalTiccmd(&cmd, maketic, p);
+            ticdata[maketic % BACKUPTICS].cmds[p] = cmd;
+            ticdata[maketic % BACKUPTICS].ingame[p] = true;
+        }
+    }
 
     ++maketic;
 
@@ -343,7 +360,7 @@ void D_StartNetGame(net_gamesettings_t *settings,
     recvtic = 0;
 
     settings->consoleplayer = 0;
-    settings->num_players = 1;
+    settings->num_players = d_local_players;
     settings->player_classes[0] = player_class;
 
     //!
@@ -665,10 +682,26 @@ static void SinglePlayerClear(ticcmd_set_t *set)
 
     for (i = 0; i < NET_MAXPLAYERS; ++i)
     {
-        if (i != localplayer)
+        if (i != localplayer && (int) i >= d_local_players)
         {
             set->ingame[i] = false;
         }
+    }
+}
+
+// [Daniel DOOM] start or end split screen without restarting
+void D_SetLocalPlayers(int n)
+{
+    int i;
+
+    if (net_client_connected)
+    {
+        return;
+    }
+    d_local_players = n < 1 ? 1 : n > NET_MAXPLAYERS ? NET_MAXPLAYERS : n;
+    for (i = 0; i < NET_MAXPLAYERS; ++i)
+    {
+        local_playeringame[i] = i < d_local_players;
     }
 }
 
