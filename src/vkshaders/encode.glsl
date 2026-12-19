@@ -7,6 +7,7 @@ layout(push_constant) uniform Params
     float paper_white;  // nits for the palette's white
     float peak;         // brightest nits the display shows
     float gamma;        // the palette's encoding (2.2)
+    float saturation;   // 1 = as is
 } params;
 
 vec3 PQ(vec3 nits)
@@ -18,17 +19,29 @@ vec3 PQ(vec3 nits)
     return pow((c1 + c2 * y) / (1.0 + c3 * y), vec3(m2));
 }
 
+// Saturation in linear light, around the colour's own luminance (BT.709).
+vec3 Saturate(vec3 lin)
+{
+    float y = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+    return max(mix(vec3(y), lin, params.saturation), vec3(0.0));
+}
+
 vec4 Encode(vec3 c)
 {
-    if (params.mode == 0)
-    {
-        return vec4(c, 1.0);
-    }
-
     // Doom's palette was made for CRTs: a plain 2.2 power curve, not the
     // sRGB curve Windows uses for SDR in HDR (which greys out the
     // darkest colours).  Black stays exactly black.
     vec3 lin = pow(max(c, vec3(0.0)), vec3(params.gamma));
+
+    if (params.saturation != 1.0)
+    {
+        lin = Saturate(lin);
+        c = pow(lin, vec3(1.0 / params.gamma));
+    }
+    if (params.mode == 0)
+    {
+        return vec4(c, 1.0);
+    }
 
     if (params.mode == 3)
     {

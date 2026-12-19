@@ -216,6 +216,7 @@ static boolean CrispyVulkan(int option);
 static boolean CrispyHDR(int option);
 static boolean CrispyPaperWhite(int option);
 static boolean CrispyPeak(int option);
+static boolean CrispySaturation(int option);
 
 void MN_LoadSlotText(void);
 
@@ -566,12 +567,12 @@ static Menu_t Crispness6Menu = {
 };
 
 static MenuItem_t Crispness7Items[] = {
-    {ITT_LRFUNC2, "PRESENT WITH:", CrispyVulkan, 0, MENU_NONE},
+    {ITT_LRFUNC2, "GRAPHICS API:", CrispyVulkan, 0, MENU_NONE},
     {ITT_LRFUNC2, "HDR:", CrispyHDR, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_LRFUNC2, "PAPER WHITE:", CrispyPaperWhite, 0, MENU_NONE},
     {ITT_LRFUNC2, "PEAK BRIGHTNESS:", CrispyPeak, 0, MENU_NONE},
-    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_LRFUNC2, "SATURATION:", CrispySaturation, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
@@ -1899,6 +1900,12 @@ static boolean CrispyHDR(int option)
 static boolean CrispyPaperWhite(int option)
 {
     M_GfxTogglePaperWhite(option);
+    return true;
+}
+
+static boolean CrispySaturation(int option)
+{
+    M_GfxToggleSaturation(option);
     return true;
 }
 
@@ -3713,9 +3720,10 @@ static void DrawCrispness7(void)
     DrawCrispnessValue("DISPLAY GETS:", 55, M_GfxDisplayName(), true, true);
     DrawCrispnessValue("PAPER WHITE:", 65, M_GfxPaperWhiteName(), true, vk && vid_hdr);
     DrawCrispnessValue("PEAK BRIGHTNESS:", 75, M_GfxPeakName(), true, vk && vid_hdr);
+    DrawCrispnessValue("SATURATION:", 85, M_GfxSaturationName(), vid_saturation != 100, vk);
 
-    MN_DrTextA("PAPER WHITE: HOW BRIGHT THE GAME'S WHITE IS.", 68, 95);
-    MN_DrTextA("PEAK: YOUR DISPLAY'S BRIGHTEST (ITS HDR", 68, 105);
-    MN_DrTextA("RATING).  THE HARDWARE RENDERER GETS HDR", 68, 115);
-    MN_DrTextA("WITH VULKAN NEXT.", 68, 125);
+    MN_DrTextA("PAPER WHITE: HOW BRIGHT THE GAME'S WHITE IS.", 68, 105);
+    MN_DrTextA("PEAK: YOUR DISPLAY'S BRIGHTEST (ITS HDR", 68, 115);
+    MN_DrTextA("RATING).  SATURATION: COLOUR STRENGTH", 68, 125);
+    MN_DrTextA("(HDR LOOKS DULLER).", 68, 135);
 }

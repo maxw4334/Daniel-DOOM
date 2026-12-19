@@ -2711,7 +2711,12 @@ void I_VKGL_SwapBuffers(GLuint fbo)
     I_VK_PresentImage(fr->cmd, c->view, fr->fence);
     recording = false;
     cur_frame = (cur_frame + 1) % I_VK_FRAMES;
-    // the next frame starts when something is drawn
+    // Wait for the frame before this one now, at the end of the frame,
+    // not when the next one first draws: the game then reads the clock
+    // for its next frame at an even point, which keeps the motion smooth
+    // where the driver cannot pace presents itself.
+    ivk.vkWaitForFences(ivk.device, 1, &frames[cur_frame].fence, VK_TRUE,
+                        UINT64_MAX);
 }
 
 void I_VKGL_Shutdown(void)

@@ -49,5 +49,7 @@ void M_GfxTogglePaperWhite(int dir);
 const char *M_GfxPaperWhiteName(void);
 void M_GfxTogglePeak(int dir);
 const char *M_GfxPeakName(void);
+void M_GfxToggleSaturation(int dir);
+const char *M_GfxSaturationName(void);
 
 #endif

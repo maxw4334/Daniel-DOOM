@@ -268,7 +268,6 @@ const char *M_GfxDisplayName(void)
 }
 
 static const int paper_whites[] = {80, 100, 120, 160, 200, 250, 300, 400, 500};
-static const int peaks[] = {400, 600, 800, 1000, 1500, 2000, 4000};
 
 static void StepList(int *value, const int *list, int n, int dir)
 {
@@ -293,9 +292,15 @@ const char *M_GfxPaperWhiteName(void)
     return name;
 }
 
+// 100-nit steps from 300 to 4000
 void M_GfxTogglePeak(int dir)
 {
-    StepList(&vid_hdr_peak, peaks, arrlen(peaks), dir);
+    int v = (vid_hdr_peak + 50) / 100 * 100;
+
+    v += dir == 1 ? 100 : -100;
+    if (v > 4000) v = 300;
+    if (v < 300) v = 4000;
+    vid_hdr_peak = v;
     I_VK_SettingsChanged();
 }
 
@@ -304,5 +309,24 @@ const char *M_GfxPeakName(void)
     static char name[16];
 
     M_snprintf(name, sizeof(name), "%d nits", vid_hdr_peak);
+    return name;
+}
+
+// colour strength, to make up for HDR's duller look (or to taste)
+void M_GfxToggleSaturation(int dir)
+{
+    int v = (vid_saturation + 2) / 5 * 5;
+
+    v += dir == 1 ? 5 : -5;
+    if (v > 200) v = 50;
+    if (v < 50) v = 200;
+    vid_saturation = v;
+}
+
+const char *M_GfxSaturationName(void)
+{
+    static char name[16];
+
+    M_snprintf(name, sizeof(name), "%d%%", vid_saturation);
     return name;
 }

@@ -43,6 +43,7 @@ int vid_vulkan = 1;
 int vid_hdr = 0;
 int vid_hdr_paperwhite = 200;
 int vid_hdr_peak = 1000;
+int vid_saturation = 100;
 
 #define FRAMES I_VK_FRAMES  // frames the CPU may get ahead of the GPU
 #define MAX_IMAGES 8        // swapchain images
@@ -53,6 +54,13 @@ VK_INSTANCE_FUNCS(DECLARE)
 VK_DEVICE_FUNCS(DECLARE)
 static PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr_;
 static PFN_vkSetHdrMetadataEXT vkSetHdrMetadataEXT_;
+static PFN_vkWaitForPresentKHR vkWaitForPresentKHR_;
+
+// [Daniel DOOM] frame pacing with vsync: each present has an id, and the
+// next frame starts once the one before it is on the screen
+static boolean have_present_wait;
+static uint64_t present_id;         // the last one given
+static uint64_t first_present_id;   // the first on this swapchain
 
 // --- state -----------------------------------------------------------------
 
@@ -129,6 +137,7 @@ typedef struct
     float paper_white;
     float peak;
     float gamma;
+    float saturation;
 } pushconst_t;
 
 static boolean Fail(const char *why, VkResult r)
@@ -287,7 +296,10 @@ static boolean PickDevice(void)
 static boolean CreateDevice(void)
 {
     const float priority = 1.0f;
-    const char *exts[4];
+    const char *exts[8];
+    VkPhysicalDevicePresentIdFeaturesKHR pid_have, pid_want;
+    VkPhysicalDevicePresentWaitFeaturesKHR pw_have, pw_want;
+    PFN_vkGetPhysicalDeviceFeatures2 get_features2;
     uint32_t n = 0, navail = 0;
     VkExtensionProperties *avail;
     VkDeviceQueueCreateInfo qci;
@@ -305,6 +317,32 @@ static boolean CreateDevice(void)
     {
         exts[n++] = VK_EXT_HDR_METADATA_EXTENSION_NAME;
     }
+    // present_wait needs present_id; both, and their features, or neither
+    have_present_wait = false;
+    get_features2 = (PFN_vkGetPhysicalDeviceFeatures2)
+                    vkGetInstanceProcAddr_(instance, "vkGetPhysicalDeviceFeatures2");
+    if (get_features2 != NULL
+     && HasExtension(avail, navail, VK_KHR_PRESENT_ID_EXTENSION_NAME)
+     && HasExtension(avail, navail, VK_KHR_PRESENT_WAIT_EXTENSION_NAME))
+    {
+        VkPhysicalDeviceFeatures2 f2;
+
+        memset(&pid_have, 0, sizeof(pid_have));
+        pid_have.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR;
+        memset(&pw_have, 0, sizeof(pw_have));
+        pw_have.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR;
+        pid_have.pNext = &pw_have;
+        memset(&f2, 0, sizeof(f2));
+        f2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
+        f2.pNext = &pid_have;
+        get_features2(gpu, &f2);
+        if (pid_have.presentId && pw_have.presentWait)
+        {
+            have_present_wait = true;
+            exts[n++] = VK_KHR_PRESENT_ID_EXTENSION_NAME;
+            exts[n++] = VK_KHR_PRESENT_WAIT_EXTENSION_NAME;
+        }
+    }
     free(avail);
 
     memset(&qci, 0, sizeof(qci));
@@ -321,6 +359,17 @@ static boolean CreateDevice(void)
     memset(&ci, 0, sizeof(ci));
     ci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     ci.pEnabledFeatures = &want;
+    if (have_present_wait)
+    {
+        memset(&pid_want, 0, sizeof(pid_want));
+        pid_want.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR;
+        pid_want.presentId = VK_TRUE;
+        memset(&pw_want, 0, sizeof(pw_want));
+        pw_want.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR;
+        pw_want.presentWait = VK_TRUE;
+        pid_want.pNext = &pw_want;
+        ci.pNext = &pid_want;
+    }
     ci.queueCreateInfoCount = 1;
     ci.pQueueCreateInfos = &qci;
     ci.enabledExtensionCount = n;
@@ -338,6 +387,10 @@ static boolean CreateDevice(void)
     vkSetHdrMetadataEXT_ = have_hdr_metadata
         ? (PFN_vkSetHdrMetadataEXT) vkGetDeviceProcAddr(device, "vkSetHdrMetadataEXT")
         : NULL;
+    vkWaitForPresentKHR_ = have_present_wait
+        ? (PFN_vkWaitForPresentKHR) vkGetDeviceProcAddr(device, "vkWaitForPresentKHR")
+        : NULL;
+    have_present_wait = vkWaitForPresentKHR_ != NULL;
 
     vkGetDeviceQueue(device, queue_family, 0, &queue);
 
@@ -880,18 +933,20 @@ static boolean CreateSwapchain(void)
     swap_format = fmt.format;
     swap_colorspace = fmt.colorSpace;
 
-    // vsync: FIFO; without: mailbox (no tearing) or immediate
+    // vsync: FIFO; without: immediate, as fast as it goes (mailbox is
+    // held to the refresh rate by some drivers, NVIDIA's on Windows among
+    // them), else mailbox
     if (!vsync_on)
     {
         vkGetPhysicalDeviceSurfacePresentModesKHR(gpu, surface, &nmodes, modes);
         for (i = 0; i < nmodes; i++)
         {
-            if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR)
+            if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR)
             {
                 mode = modes[i];
             }
-            else if (modes[i] == VK_PRESENT_MODE_IMMEDIATE_KHR
-                  && mode != VK_PRESENT_MODE_MAILBOX_KHR)
+            else if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR
+                  && mode != VK_PRESENT_MODE_IMMEDIATE_KHR)
             {
                 mode = modes[i];
             }
@@ -968,10 +1023,12 @@ static boolean CreateSwapchain(void)
     }
 
     SetHdrMetadata();
+    first_present_id = present_id + 1;
     printf("I_VK: %ux%u %s swapchain (format %d, colour space %d, %s)\n",
            swap_extent.width, swap_extent.height, I_VK_OutputName(),
            (int) swap_format, (int) swap_colorspace,
-           mode == VK_PRESENT_MODE_FIFO_KHR ? "vsync"
+           mode == VK_PRESENT_MODE_FIFO_KHR
+           ? (have_present_wait ? "vsync, paced" : "vsync")
            : mode == VK_PRESENT_MODE_MAILBOX_KHR ? "mailbox" : "immediate");
     rebuild_swapchain = false;
     return true;
@@ -1211,6 +1268,43 @@ static void WriteSet(vkframe_t *f)
     f->set_written = true;
 }
 
+// Show the image, and with vsync wait until the frame before this one is
+// on the screen: the game then starts its next frame one refresh ahead,
+// at an even pace, instead of running ahead until the swapchain blocks
+// at an uneven point in the frame.
+static void QueuePresent(uint32_t image_index)
+{
+    VkPresentInfoKHR pi;
+    VkPresentIdKHR pid;
+    uint64_t id = ++present_id;
+    VkResult r;
+
+    memset(&pi, 0, sizeof(pi));
+    pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+    pi.waitSemaphoreCount = 1;
+    pi.pWaitSemaphores = &rendered[image_index];
+    pi.swapchainCount = 1;
+    pi.pSwapchains = &swapchain;
+    pi.pImageIndices = &image_index;
+    if (have_present_wait)
+    {
+        memset(&pid, 0, sizeof(pid));
+        pid.sType = VK_STRUCTURE_TYPE_PRESENT_ID_KHR;
+        pid.swapchainCount = 1;
+        pid.pPresentIds = &id;
+        pi.pNext = &pid;
+    }
+    r = vkQueuePresentKHR(queue, &pi);
+    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
+    {
+        rebuild_swapchain = true;
+    }
+    if (have_present_wait && vsync_on && r == VK_SUCCESS && id > first_present_id)
+    {
+        vkWaitForPresentKHR_(device, swapchain, id - 1, 100000000ull);   // 100 ms
+    }
+}
+
 void I_VK_Present(const byte *buffer, int w, int h, int display_h,
                   const SDL_Color *palette)
 {
@@ -1225,7 +1319,6 @@ void I_VK_Present(const byte *buffer, int w, int h, int display_h,
     pushconst_t pc;
     VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo si;
-    VkPresentInfoKHR pi;
     VkResult r;
     int i;
 
@@ -1318,6 +1411,7 @@ void I_VK_Present(const byte *buffer, int w, int h, int display_h,
     pc.paper_white = (float) vid_hdr_paperwhite;
     pc.peak = (float) vid_hdr_peak;
     pc.gamma = 2.2f;
+    pc.saturation = vid_saturation / 100.0f;
     vkCmdPushConstants(f->cmd, pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                        0, sizeof(pc), &pc);
     vkCmdDraw(f->cmd, 3, 1, 0, 0);
@@ -1338,18 +1432,7 @@ void I_VK_Present(const byte *buffer, int w, int h, int display_h,
         return;
     }
 
-    memset(&pi, 0, sizeof(pi));
-    pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-    pi.waitSemaphoreCount = 1;
-    pi.pWaitSemaphores = &rendered[image_index];
-    pi.swapchainCount = 1;
-    pi.pSwapchains = &swapchain;
-    pi.pImageIndices = &image_index;
-    r = vkQueuePresentKHR(queue, &pi);
-    if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
-    {
-        rebuild_swapchain = true;
-    }
+    QueuePresent(image_index);
     frame_index = (frame_index + 1) % FRAMES;
 }
 
@@ -1367,7 +1450,6 @@ boolean I_VK_PresentImage(VkCommandBuffer cmd, VkImageView view, VkFence fence)
     pushconst_t pc;
     VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSubmitInfo si;
-    VkPresentInfoKHR pi;
     boolean have_image = false;
     VkResult r;
     int i;
@@ -1439,6 +1521,7 @@ boolean I_VK_PresentImage(VkCommandBuffer cmd, VkImageView view, VkFence fence)
         pc.paper_white = (float) vid_hdr_paperwhite;
         pc.peak = (float) vid_hdr_peak;
         pc.gamma = 2.2f;
+        pc.saturation = vid_saturation / 100.0f;
         vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(pc), &pc);
         vkCmdDraw(cmd, 3, 1, 0, 0);
@@ -1464,18 +1547,7 @@ boolean I_VK_PresentImage(VkCommandBuffer cmd, VkImageView view, VkFence fence)
     }
     if (have_image)
     {
-        memset(&pi, 0, sizeof(pi));
-        pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
-        pi.waitSemaphoreCount = 1;
-        pi.pWaitSemaphores = &rendered[image_index];
-        pi.swapchainCount = 1;
-        pi.pSwapchains = &swapchain;
-        pi.pImageIndices = &image_index;
-        r = vkQueuePresentKHR(queue, &pi);
-        if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
-        {
-            rebuild_swapchain = true;
-        }
+        QueuePresent(image_index);
     }
     return true;
 }

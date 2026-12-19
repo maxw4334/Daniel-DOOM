@@ -27,6 +27,7 @@ extern int vid_vulkan;          // present with Vulkan when it is there
 extern int vid_hdr;             // 0 off, 1 on (HDR10, else scRGB)
 extern int vid_hdr_paperwhite;  // nits for the palette's white
 extern int vid_hdr_peak;        // the display's brightest nits
+extern int vid_saturation;      // colour strength, percent (100 = as is)
 
 int I_VK_WindowFlags(void);
 boolean I_VK_Init(SDL_Window *window, boolean vsync);

@@ -925,7 +925,7 @@ enum
     crispness_displaygets,
     crispness_paperwhite,
     crispness_peak,
-    crispness_sep_display_,
+    crispness_saturation,
     crispness_displaynote1,
     crispness_displaynote2,
     crispness_displaynote3,
@@ -940,6 +940,7 @@ static void M_CrispyToggleVulkan(int choice) { M_GfxToggleVulkan(choice); }
 static void M_CrispyToggleHDR(int choice) { M_GfxToggleHDR(choice); }
 static void M_CrispyTogglePaperWhite(int choice) { M_GfxTogglePaperWhite(choice); }
 static void M_CrispyTogglePeak(int choice) { M_GfxTogglePeak(choice); }
+static void M_CrispyToggleSaturation(int choice) { M_GfxToggleSaturation(choice); }
 
 static menuitem_t Crispness8Menu[]=
 {
@@ -949,7 +950,7 @@ static menuitem_t Crispness8Menu[]=
     {-1,"",0,'\0'},
     {3,"",	M_CrispyTogglePaperWhite,'p'},
     {3,"",	M_CrispyTogglePeak,'b'},
-    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleSaturation,'s'},
     {-1,"",0,'\0'},
     {-1,"",0,'\0'},
     {-1,"",0,'\0'},
@@ -2283,13 +2284,15 @@ static void M_DrawCrispness8(void)
                             vk && vid_hdr);
     M_DrawCrispnessTextItem(crispness_peak, "Peak Brightness", M_GfxPeakName(),
                             vk && vid_hdr);
+    M_DrawCrispnessTextItem(crispness_saturation, "Saturation", M_GfxSaturationName(),
+                            vk);
 
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_displaynote1,
                 "Paper White: how bright the game's white is.");
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_displaynote2,
                 "Peak: your display's brightest (its HDR rating).");
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_displaynote3,
-                "The hardware renderer gets HDR with Vulkan next.");
+                "Saturation: colour strength (HDR looks duller).");
 
     M_DrawCrispnessGoto(crispness8_next, "First Page >");
     M_DrawCrispnessGoto(crispness8_prev, "< Prev Page");
