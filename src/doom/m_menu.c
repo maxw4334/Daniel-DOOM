@@ -64,6 +64,8 @@
 
 #include "m_menu.h"
 #include "i_glvideo.h" // [Daniel DOOM] I_GL_Active()
+#include "i_vkvideo.h" // [Daniel DOOM] Vulkan presenter, HDR
+#include "m_gfxmenu.h"
 #include "i_touch.h" // [Daniel DOOM] touch_look
 #include "i_threads.h" // [Daniel DOOM] render threads
 #include "m_crispy.h"
@@ -914,6 +916,61 @@ static menu_t  Crispness7Def =
     1
 };
 
+// [Daniel DOOM] Display page: the Vulkan presenter and HDR.
+enum
+{
+    crispness_sep_display,
+    crispness_vulkan,
+    crispness_hdr,
+    crispness_displaygets,
+    crispness_paperwhite,
+    crispness_peak,
+    crispness_sep_display_,
+    crispness_displaynote1,
+    crispness_displaynote2,
+    crispness_displaynote3,
+    crispness_sep_display2_,
+    crispness_sep_display3_,
+    crispness8_next,
+    crispness8_prev,
+    crispness8_end
+} crispness8_e;
+
+static void M_CrispyToggleVulkan(int choice) { M_GfxToggleVulkan(choice); }
+static void M_CrispyToggleHDR(int choice) { M_GfxToggleHDR(choice); }
+static void M_CrispyTogglePaperWhite(int choice) { M_GfxTogglePaperWhite(choice); }
+static void M_CrispyTogglePeak(int choice) { M_GfxTogglePeak(choice); }
+
+static menuitem_t Crispness8Menu[]=
+{
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleVulkan,'v'},
+    {3,"",	M_CrispyToggleHDR,'h'},
+    {-1,"",0,'\0'},
+    {3,"",	M_CrispyTogglePaperWhite,'p'},
+    {3,"",	M_CrispyTogglePeak,'b'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {1,"",	M_CrispnessNext,'n'},
+    {1,"",	M_CrispnessPrev,'p'},
+};
+
+static void M_DrawCrispness8(void);
+
+static menu_t  Crispness8Def =
+{
+    crispness8_end,
+    &OptionsDef,
+    Crispness8Menu,
+    M_DrawCrispness8,
+    48,18,
+    1
+};
+
 static menu_t *CrispnessMenus[] =
 {
 	&Crispness1Def,
@@ -923,6 +980,7 @@ static menu_t *CrispnessMenus[] =
 	&Crispness5Def,
 	&Crispness6Def,
 	&Crispness7Def,
+	&Crispness8Def,
 };
 
 static int crispness_cur;
@@ -2005,7 +2063,7 @@ static void M_DrawCrispness5(void)
 
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 5/7");
+    M_DrawCrispnessHeader("Crispness 5/8");
 
     M_DrawCrispnessSeparator(crispness_sep_music, "Music");
     M_DrawCrispnessTextItem(crispness_musicdevice, "Music Device", M_MusicDeviceName(), true);
@@ -2038,7 +2096,7 @@ static void M_DrawCrispness1(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 1/7");
+    M_DrawCrispnessHeader("Crispness 1/8");
 
     M_DrawCrispnessSeparator(crispness_sep_rendering, "Rendering");
     M_DrawCrispnessItem(crispness_showfps, "Show FPS Counter", crispy->showfps, true);
@@ -2089,7 +2147,7 @@ static void M_DrawCrispness2(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 2/7");
+    M_DrawCrispnessHeader("Crispness 2/8");
 
     M_DrawCrispnessSeparator(crispness_sep_audible, "Audible");
     M_DrawCrispnessItem(crispness_soundfull, "Play sounds in full length", crispy->soundfull, true);
@@ -2117,7 +2175,7 @@ static void M_DrawCrispness3(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 3/7");
+    M_DrawCrispnessHeader("Crispness 3/8");
 
     M_DrawCrispnessSeparator(crispness_sep_tactical, "Tactical");
 
@@ -2151,7 +2209,7 @@ static void M_DrawCrispness6(void)
 
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 6/7");
+    M_DrawCrispnessHeader("Crispness 6/8");
 
     M_DrawCrispnessSeparator(crispness_sep_renderer, "Renderer");
     M_DrawCrispnessMultiItem(crispness_renderer,
@@ -2186,7 +2244,7 @@ static void M_DrawCrispness7(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 7/7");
+    M_DrawCrispnessHeader("Crispness 7/8");
 
     M_DrawCrispnessSeparator(crispness_sep_audioout, "Audio Output");
     M_DrawCrispnessTextItem(crispness_samplerate, "Sample Rate", M_SampleRateName(), true);
@@ -2203,8 +2261,38 @@ static void M_DrawCrispness7(void)
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_audionote2,
                 "sample rate, then sent to the card.");
 
-    M_DrawCrispnessGoto(crispness7_next, "First Page >");
+    M_DrawCrispnessGoto(crispness7_next, "Next Page >");
     M_DrawCrispnessGoto(crispness7_prev, "< Prev Page");
+
+    dp_translation = NULL;
+}
+
+static void M_DrawCrispness8(void)
+{
+    const boolean vk = I_VK_Active();
+
+    M_DrawCrispnessBackground();
+
+    M_DrawCrispnessHeader("Crispness 8/8");
+
+    M_DrawCrispnessSeparator(crispness_sep_display, "Display");
+    M_DrawCrispnessTextItem(crispness_vulkan, "Present With", M_GfxVulkanName(), true);
+    M_DrawCrispnessTextItem(crispness_hdr, "HDR", M_GfxHDRName(), vk);
+    M_DrawCrispnessTextItem(crispness_displaygets, "Display Gets", M_GfxDisplayName(), true);
+    M_DrawCrispnessTextItem(crispness_paperwhite, "Paper White", M_GfxPaperWhiteName(),
+                            vk && vid_hdr);
+    M_DrawCrispnessTextItem(crispness_peak, "Peak Brightness", M_GfxPeakName(),
+                            vk && vid_hdr);
+
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_displaynote1,
+                "Paper White: how bright the game's white is.");
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_displaynote2,
+                "Peak: your display's brightest (its HDR rating).");
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_displaynote3,
+                "The hardware renderer gets HDR with Vulkan next.");
+
+    M_DrawCrispnessGoto(crispness8_next, "First Page >");
+    M_DrawCrispnessGoto(crispness8_prev, "< Prev Page");
 
     dp_translation = NULL;
 }
@@ -2213,7 +2301,7 @@ static void M_DrawCrispness4(void)
 {
     M_DrawCrispnessBackground();
 
-    M_DrawCrispnessHeader("Crispness 4/7");
+    M_DrawCrispnessHeader("Crispness 4/8");
 
     M_DrawCrispnessSeparator(crispness_sep_physical, "Physical");
 

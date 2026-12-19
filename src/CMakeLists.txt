@@ -104,6 +104,7 @@ set(GAME_SOURCE_FILES
     i_musicsel.c        i_musicsel.h
     m_audiomenu.c       m_audiomenu.h
     m_gfxmenu.c         m_gfxmenu.h
+    i_vkvideo.c         i_vkvideo.h
     i_timer.c           i_timer.h
     i_truecolor.c       i_truecolor.h
     i_video.c           i_video.h
@@ -152,7 +153,8 @@ set(GAME_SOURCE_FILES
     w_merge.c           w_merge.h
     z_zone.c            z_zone.h)
 
-set(GAME_INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/../")
+set(GAME_INCLUDE_DIRS "${CMAKE_CURRENT_BINARY_DIR}/../"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/vulkan/include")  # [Daniel DOOM] Vulkan headers
 
 if(WIN32)
     list(APPEND GAME_SOURCE_FILES

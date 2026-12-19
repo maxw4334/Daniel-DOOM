@@ -857,6 +857,10 @@ static default_t extra_defaults_list[] =
     // own resolution; 0 uses the software renderer.
     //
     CONFIG_VARIABLE_INT(vid_hardware),
+    CONFIG_VARIABLE_INT(vid_vulkan),
+    CONFIG_VARIABLE_INT(vid_hdr),
+    CONFIG_VARIABLE_INT(vid_hdr_paperwhite),
+    CONFIG_VARIABLE_INT(vid_hdr_peak),
     CONFIG_VARIABLE_INT(fullscreen_exclusive),
 
     //!

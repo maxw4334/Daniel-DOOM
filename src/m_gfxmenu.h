@@ -39,4 +39,15 @@ const char *M_GfxLiftName(void);
 void M_GfxToggleRenderThreads(int dir); // software renderer threads
 const char *M_GfxRenderThreadsName(void);
 
+// the display: Vulkan presenter and HDR
+void M_GfxToggleVulkan(int dir);        // takes effect on restart
+const char *M_GfxVulkanName(void);
+void M_GfxToggleHDR(int dir);
+const char *M_GfxHDRName(void);
+const char *M_GfxDisplayName(void);     // what the display gets now
+void M_GfxTogglePaperWhite(int dir);
+const char *M_GfxPaperWhiteName(void);
+void M_GfxTogglePeak(int dir);
+const char *M_GfxPeakName(void);
+
 #endif

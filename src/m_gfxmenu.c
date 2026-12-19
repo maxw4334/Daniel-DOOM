@@ -24,6 +24,7 @@
 #include "i_video.h"
 #include "m_gfxmenu.h"
 #include "m_misc.h"
+#include "i_vkvideo.h"
 #include "crispy.h"
 #include "i_threads.h"
 #include "SDL.h"
@@ -209,5 +210,93 @@ const char *M_GfxRenderThreadsName(void)
     {
         M_snprintf(name, sizeof(name), "%d", crispy->renderthreads);
     }
+    return name;
+}
+
+// --- the display: Vulkan and HDR -------------------------------------------
+
+// The software renderer's frames through Vulkan (with HDR), or SDL's own
+// renderer.  Takes effect on restart.
+void M_GfxToggleVulkan(int dir)
+{
+    Step(&vid_vulkan, dir, 2);
+}
+
+const char *M_GfxVulkanName(void)
+{
+    if (I_GL_Active())
+    {
+        // the hardware renderer is OpenGL until its Vulkan version
+        return vid_vulkan ? "Vulkan (software renderer)" : "SDL";
+    }
+    if (I_VK_Active() != (vid_vulkan != 0))
+    {
+        return vid_vulkan ? "Vulkan (on restart)" : "SDL (on restart)";
+    }
+    return vid_vulkan ? "Vulkan" : "SDL";
+}
+
+void M_GfxToggleHDR(int dir)
+{
+    Step(&vid_hdr, dir, 2);
+    I_VK_SettingsChanged();
+}
+
+const char *M_GfxHDRName(void)
+{
+    return vid_hdr ? "On" : "Off";
+}
+
+// What the display gets now.
+const char *M_GfxDisplayName(void)
+{
+    if (!I_VK_Active())
+    {
+        return I_GL_Active() ? "SDR (HDR: software renderer)" : "SDR (HDR needs Vulkan)";
+    }
+    if (vid_hdr && !I_VK_HDRAvailable())
+    {
+        return "SDR (Windows HDR is off)";
+    }
+    return I_VK_OutputName();
+}
+
+static const int paper_whites[] = {80, 100, 120, 160, 200, 250, 300, 400, 500};
+static const int peaks[] = {400, 600, 800, 1000, 1500, 2000, 4000};
+
+static void StepList(int *value, const int *list, int n, int dir)
+{
+    int i;
+
+    for (i = 0; i < n - 1 && list[i] < *value; i++);
+    Step(&i, dir, n);
+    *value = list[i];
+}
+
+void M_GfxTogglePaperWhite(int dir)
+{
+    StepList(&vid_hdr_paperwhite, paper_whites, arrlen(paper_whites), dir);
+    I_VK_SettingsChanged();
+}
+
+const char *M_GfxPaperWhiteName(void)
+{
+    static char name[16];
+
+    M_snprintf(name, sizeof(name), "%d nits", vid_hdr_paperwhite);
+    return name;
+}
+
+void M_GfxTogglePeak(int dir)
+{
+    StepList(&vid_hdr_peak, peaks, arrlen(peaks), dir);
+    I_VK_SettingsChanged();
+}
+
+const char *M_GfxPeakName(void)
+{
+    static char name[16];
+
+    M_snprintf(name, sizeof(name), "%d nits", vid_hdr_peak);
     return name;
 }

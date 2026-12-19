@@ -41,6 +41,7 @@
 #include "i_system.h"
 #include "i_timer.h"
 #include "i_glvideo.h" // [Daniel DOOM] hardware renderer
+#include "i_vkvideo.h" // [Daniel DOOM] Vulkan presenter (HDR)
 #include "i_touch.h" // [Daniel DOOM] on-screen touch controls
 #include "i_threads.h"
 #include "i_video.h"
@@ -185,6 +186,19 @@ int force_software_renderer = false;
 int vid_hardware = 1;
 int gl_render_scale = 100;
 static boolean gl_unavailable;
+static boolean vk_unavailable;
+
+// [Daniel DOOM] the software renderer's frame goes to the screen through
+// Vulkan (with HDR) when it can
+static boolean WantVulkan(void)
+{
+    //!
+    // @category video
+    //
+    // Show the software renderer's frames without Vulkan.
+    //
+    return vid_vulkan && !vk_unavailable && !M_ParmExists("-novulkan");
+}
 
 // -hardware / -software override the setting for this run only.
 static boolean WantHardware(void)
@@ -353,6 +367,7 @@ void I_ShutdownGraphics(void)
         SDL_DestroyTexture(texture_upscaled);
         SDL_DestroyTexture(texture);
         SDL_DestroyRenderer(renderer);
+        I_VK_Shutdown();
         SDL_DestroyWindow(screen);
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
 
@@ -1058,9 +1073,13 @@ void I_FinishUpdate (void)
                 AdjustWindowSize();
                 SDL_SetWindowSize(screen, window_width, window_height);
             }
-            if (!I_GL_Active())
+            if (!I_GL_Active() && !I_VK_Active())
             {
                 CreateUpscaledTexture(false);
+            }
+            if (I_VK_Active())
+            {
+                I_VK_SettingsChanged();     // the swapchain follows the window
             }
             need_resize = false;
             palette_to_set = true;
@@ -1139,6 +1158,13 @@ void I_FinishUpdate (void)
     {
         I_GL_Present(I_VideoBuffer, SCREENWIDTH, SCREENHEIGHT, actualheight,
                      palette, palette_to_set);
+        palette_to_set = false;
+    }
+    // [Daniel DOOM] the software renderer's frame through Vulkan
+    else if (I_VK_Active())
+    {
+        I_VK_Present(I_VideoBuffer, SCREENWIDTH, SCREENHEIGHT, actualheight,
+                     palette);
         palette_to_set = false;
     }
     else
@@ -1878,6 +1904,11 @@ static void SetVideoMode(void)
     {
         window_flags |= I_GL_WindowFlags();
     }
+    // [Daniel DOOM] and the software renderer a Vulkan one
+    else if (screen == NULL && WantVulkan())
+    {
+        window_flags |= I_VK_WindowFlags();
+    }
 
     // Create window and renderer contexts. We set the window title
     // later anyway and leave the window position "undefined". If
@@ -1933,9 +1964,40 @@ static void SetVideoMode(void)
                 I_SetRendererLabel(label);
             }
         }
+        // [Daniel DOOM] software, shown through Vulkan (SDR or HDR); if
+        // Vulkan is not there, the window is made again for SDL's renderer
+        else if (window_flags & I_VK_WindowFlags())
+        {
+            char label[256];
+
+            if (I_VK_Init(screen, crispy->vsync && !singletics))
+            {
+                M_snprintf(label, sizeof(label), "Software (%s, %s)",
+                           I_VK_RendererName(), I_VK_OutputName());
+            }
+            else
+            {
+                vk_unavailable = true;
+                M_snprintf(label, sizeof(label), "Software (no Vulkan: %s)",
+                           I_VK_FailReason());
+                SDL_DestroyWindow(screen);
+                screen = SDL_CreateWindow(NULL, x, y, w, h,
+                                          window_flags & ~I_VK_WindowFlags());
+                if (screen == NULL)
+                {
+                    I_Error("Error creating window for video startup: %s",
+                            SDL_GetError());
+                }
+                SDL_SetWindowMinimumSize(screen, LORESX(SCREENWIDTH),
+                                         LORES(actualheight));
+                I_InitWindowTitle();
+                I_InitWindowIcon();
+            }
+            I_SetRendererLabel(label);
+        }
     }
 
-    if (I_GL_Active())
+    if (I_GL_Active() || I_VK_Active())
     {
         SetGLBuffers();
         return;
@@ -2198,6 +2260,11 @@ void I_ToggleVsync (void)
         I_GL_SetVsync(crispy->vsync);
         return;
     }
+    if (I_VK_Active())
+    {
+        I_VK_SetVsync(crispy->vsync);
+        return;
+    }
 #if SDL_VERSION_ATLEAST(2, 0, 18)
     SDL_RenderSetVSync(renderer, crispy->vsync);
 #else
@@ -2373,8 +2440,8 @@ void I_ReInitGraphics (int reinit)
 		SDL_DestroyTexture(texture);
 	}
 
-	// [Daniel DOOM] hardware renderer: no SDL renderer or textures
-	if (I_GL_Active())
+	// [Daniel DOOM] hardware renderer, or Vulkan: no SDL renderer or textures
+	if (I_GL_Active() || I_VK_Active())
 	{
 		if (reinit & REINIT_ASPECTRATIO)
 		{
@@ -2476,6 +2543,25 @@ void I_RenderReadPixels(byte **data, int *w, int *h, int *p)
 		*p = *w * 3;
 		return;
 	}
+	// [Daniel DOOM] Vulkan presenter: the frame itself, through the palette
+	if (I_VK_Active())
+	{
+		const byte *src = (const byte *) I_VideoBuffer;
+		byte *rgb = malloc(SCREENWIDTH * SCREENHEIGHT * 3);
+		int i;
+
+		for (i = 0; i < SCREENWIDTH * SCREENHEIGHT; i++)
+		{
+			rgb[i * 3] = palette[src[i]].r;
+			rgb[i * 3 + 1] = palette[src[i]].g;
+			rgb[i * 3 + 2] = palette[src[i]].b;
+		}
+		*data = rgb;
+		*w = SCREENWIDTH;
+		*h = SCREENHEIGHT;
+		*p = *w * 3;
+		return;
+	}
 
 	// [crispy] adjust cropping rectangle if necessary
 	rect.x = rect.y = 0;
@@ -2557,6 +2643,10 @@ void I_BindVideoVariables(void)
     M_BindIntVariable("fullscreen_height",         &fullscreen_height);
     M_BindIntVariable("force_software_renderer",   &force_software_renderer);
     M_BindIntVariable("vid_hardware",              &vid_hardware);
+    M_BindIntVariable("vid_vulkan",                &vid_vulkan);
+    M_BindIntVariable("vid_hdr",                   &vid_hdr);
+    M_BindIntVariable("vid_hdr_paperwhite",        &vid_hdr_paperwhite);
+    M_BindIntVariable("vid_hdr_peak",              &vid_hdr_peak);
     M_BindIntVariable("gl_render_scale",           &gl_render_scale);
     M_BindIntVariable("gl_texture_filter",         &gl_texture_filter);
     M_BindIntVariable("gl_anisotropy",             &gl_anisotropy);

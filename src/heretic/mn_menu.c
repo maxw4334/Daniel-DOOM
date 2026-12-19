@@ -33,6 +33,7 @@
 #include "m_misc.h"
 #include "m_audiomenu.h"
 #include "m_gfxmenu.h"
+#include "i_vkvideo.h"
 #include "i_threads.h"
 #include "i_musicsel.h"
 #include "i_sound.h"
@@ -88,6 +89,7 @@ typedef enum
     MENU_CRISPNESS4,
     MENU_CRISPNESS5,
     MENU_CRISPNESS6,
+    MENU_CRISPNESS7,
     MENU_NONE
 } MenuType_t;
 
@@ -209,6 +211,11 @@ static void DrawCrispnessValue(const char *label, int y, const char *value,
                                boolean on, boolean usable);
 static void DrawCrispness5(void);
 static void DrawCrispness6(void);
+static void DrawCrispness7(void);
+static boolean CrispyVulkan(int option);
+static boolean CrispyHDR(int option);
+static boolean CrispyPaperWhite(int option);
+static boolean CrispyPeak(int option);
 
 void MN_LoadSlotText(void);
 
@@ -406,7 +413,7 @@ static Menu_t Options2Menu = {
 
 static int crispnessmenupage;
 
-#define NUM_CRISPNESS_MENUS 6
+#define NUM_CRISPNESS_MENUS 7
 
 static MenuItem_t Crispness1Items[] = {
     {ITT_LRFUNC2, "RESOLUTION:", CrispyHires, 0, MENU_NONE},
@@ -546,7 +553,7 @@ static MenuItem_t Crispness6Items[] = {
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
-    {ITT_EFUNC, "FIRST PAGE", CrispyNextPage, 0, MENU_NONE},
+    {ITT_EFUNC, "NEXT PAGE", CrispyNextPage, 0, MENU_NONE},
     {ITT_EFUNC, "PREV PAGE", CrispyPrevPage, 0, MENU_NONE},
 };
 
@@ -558,6 +565,31 @@ static Menu_t Crispness6Menu = {
     MENU_OPTIONS
 };
 
+static MenuItem_t Crispness7Items[] = {
+    {ITT_LRFUNC2, "PRESENT WITH:", CrispyVulkan, 0, MENU_NONE},
+    {ITT_LRFUNC2, "HDR:", CrispyHDR, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_LRFUNC2, "PAPER WHITE:", CrispyPaperWhite, 0, MENU_NONE},
+    {ITT_LRFUNC2, "PEAK BRIGHTNESS:", CrispyPeak, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_EFUNC, "FIRST PAGE", CrispyNextPage, 0, MENU_NONE},
+    {ITT_EFUNC, "PREV PAGE", CrispyPrevPage, 0, MENU_NONE},
+};
+
+static Menu_t Crispness7Menu = {
+    68, 35,
+    DrawCrispness,
+    14, Crispness7Items,
+    0,
+    MENU_OPTIONS
+};
+
 static void (*CrispnessMenuDrawers[])(void) = {
     &DrawCrispness1,
     &DrawCrispness2,
@@ -565,6 +597,7 @@ static void (*CrispnessMenuDrawers[])(void) = {
     &DrawCrispness4,
     &DrawCrispness5,
     &DrawCrispness6,
+    &DrawCrispness7,
 };
 
 static MenuType_t CrispnessMenus[] = {
@@ -574,6 +607,7 @@ static MenuType_t CrispnessMenus[] = {
     MENU_CRISPNESS4,
     MENU_CRISPNESS5,
     MENU_CRISPNESS6,
+    MENU_CRISPNESS7,
 };
 
 static const multiitem_t multiitem_bobfactor[NUM_BOBFACTORS] =
@@ -695,6 +729,7 @@ static Menu_t *Menus[] = {
     &Crispness4Menu,
     &Crispness5Menu,
     &Crispness6Menu,
+    &Crispness7Menu,
 };
 
 // [crispy] gamma correction messages
@@ -1846,6 +1881,30 @@ static boolean CrispyGLSky(int option)
 static boolean CrispyGLLift(int option)
 {
     M_GfxToggleLift(option);
+    return true;
+}
+
+static boolean CrispyVulkan(int option)
+{
+    M_GfxToggleVulkan(option);
+    return true;
+}
+
+static boolean CrispyHDR(int option)
+{
+    M_GfxToggleHDR(option);
+    return true;
+}
+
+static boolean CrispyPaperWhite(int option)
+{
+    M_GfxTogglePaperWhite(option);
+    return true;
+}
+
+static boolean CrispyPeak(int option)
+{
+    M_GfxTogglePeak(option);
     return true;
 }
 
@@ -3401,7 +3460,7 @@ static void DrawCrispnessNumericItem(int item, int x, int y, const char *zero,
 
 static void DrawCrispness1(void)
 {
-    DrawCrispnessHeader("CRISPNESS 1/6");
+    DrawCrispnessHeader("CRISPNESS 1/7");
 
     DrawCrispnessSubheader("RENDERING", 25);
 
@@ -3449,7 +3508,7 @@ static void DrawCrispness1(void)
 
 static void DrawCrispness2(void)
 {
-    DrawCrispnessHeader("CRISPNESS 2/6");
+    DrawCrispnessHeader("CRISPNESS 2/7");
 
     DrawCrispnessSubheader("AUDIBLE", 25);
 
@@ -3478,7 +3537,7 @@ static void DrawCrispness2(void)
 
 static void DrawCrispness3(void)
 {
-    DrawCrispnessHeader("CRISPNESS 3/6");
+    DrawCrispnessHeader("CRISPNESS 3/7");
 
     DrawCrispnessSubheader("TACTICAL", 25);
 
@@ -3544,7 +3603,7 @@ static void DrawCrispness4(void)
     const boolean hw = vid_hardware != 0;
     const boolean tc = hw && gl_true_color;
 
-    DrawCrispnessHeader("CRISPNESS 4/6");
+    DrawCrispnessHeader("CRISPNESS 4/7");
 
     DrawCrispnessSubheader("HARDWARE RENDERER", 25);
 
@@ -3603,7 +3662,7 @@ static void DrawCrispness5(void)
     have_out = true;
 #endif
 
-    DrawCrispnessHeader("CRISPNESS 5/6");
+    DrawCrispnessHeader("CRISPNESS 5/7");
 
     DrawCrispnessSubheader("MUSIC", 25);
 
@@ -3621,7 +3680,7 @@ static void DrawCrispness5(void)
 
 static void DrawCrispness6(void)
 {
-    DrawCrispnessHeader("CRISPNESS 6/6");
+    DrawCrispnessHeader("CRISPNESS 6/7");
 
     DrawCrispnessSubheader("AUDIO OUTPUT", 25);
 
@@ -3638,4 +3697,25 @@ static void DrawCrispness6(void)
     DrawCrispnessValue("RUNS AT:", 105, M_AudioDeviceFormat(), true, true);
     MN_DrTextA("SOUND AND MUSIC ARE MIXED AT THE", 68, 125);
     MN_DrTextA("SAMPLE RATE, THEN SENT TO THE CARD.", 68, 135);
+}
+
+static void DrawCrispness7(void)
+{
+    const boolean vk = I_VK_Active();
+
+    DrawCrispnessHeader("CRISPNESS 7/7");
+
+    DrawCrispnessSubheader("DISPLAY", 25);
+
+    DrawCrispnessValue("PRESENT WITH:", 35, M_GfxVulkanName(), vid_vulkan, true);
+    DrawCrispnessValue("HDR:", 45, M_GfxHDRName(), vid_hdr, vk);
+    MN_DrTextA("DISPLAY GETS:", 68, 55);
+    DrawCrispnessValue("DISPLAY GETS:", 55, M_GfxDisplayName(), true, true);
+    DrawCrispnessValue("PAPER WHITE:", 65, M_GfxPaperWhiteName(), true, vk && vid_hdr);
+    DrawCrispnessValue("PEAK BRIGHTNESS:", 75, M_GfxPeakName(), true, vk && vid_hdr);
+
+    MN_DrTextA("PAPER WHITE: HOW BRIGHT THE GAME'S WHITE IS.", 68, 95);
+    MN_DrTextA("PEAK: YOUR DISPLAY'S BRIGHTEST (ITS HDR", 68, 105);
+    MN_DrTextA("RATING).  THE HARDWARE RENDERER GETS HDR", 68, 115);
+    MN_DrTextA("WITH VULKAN NEXT.", 68, 125);
 }
