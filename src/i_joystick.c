@@ -518,9 +518,8 @@ static int GetDirectionalInputGamepad(const int *axis_values)
             (rightstick << RSTICK_SHIFT));
 }
 
-// [Daniel DOOM] Split screen: the second player always has a controller.
-// With one controller it is theirs (the first player keeps the keyboard
-// and mouse); a second one goes to the first player.
+// [Daniel DOOM] Split screen: the first controller is player 1's (with the
+// keyboard and mouse); the second one connected is player 2's.
 static void PollForGamepad2(void)
 {
     static int countdown = 0;
@@ -553,15 +552,8 @@ static void PollForGamepad2(void)
         }
         return;
     }
-    if (gamepad != NULL)
-    {
-        gamepad2 = gamepad;
-        gamepad = NULL;
-        printf("I_UpdateGamepad: %s is player 2's\n",
-               SDL_GameControllerName(gamepad2));
-        return;
-    }
-    if (!gamepad_subsystem || --countdown > 0)
+    // the first controller stays player 1's; player 2 gets the next one
+    if (gamepad == NULL || !gamepad_subsystem || --countdown > 0)
     {
         return;
     }
