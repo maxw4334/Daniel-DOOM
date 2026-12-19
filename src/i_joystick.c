@@ -38,6 +38,10 @@
 static SDL_GameController *gamepad = NULL;
 // [Daniel DOOM] split screen: the second player's controller
 static SDL_GameController *gamepad2 = NULL;
+
+// [Daniel DOOM] people playing at this PC (bots are not counted): with 2,
+// the second one gets a controller
+int i_pad_players = 1;
 static SDL_Joystick *joystick = NULL;
 static int GetAxisState(int axis, int invert, int dead_zone);
 static boolean gamepad_subsystem = false;
@@ -522,7 +526,7 @@ static void PollForGamepad2(void)
     static int countdown = 0;
     int index;
 
-    if (d_local_players < 2)
+    if (i_pad_players < 2)
     {
         // back to one player: the controller goes back to them
         if (gamepad2 != NULL)

@@ -32,6 +32,7 @@
 #include "doomdef.h"
 #include "doomstat.h"
 #include "g_game.h"
+#include "i_joystick.h"
 #include "m_argv.h"
 #include "m_config.h"
 #include "m_misc.h"
@@ -124,6 +125,7 @@ static void Begin(int n_humans, int n_bots)
         total = MAXPLAYERS;
     }
     humans = n_humans;
+    i_pad_players = humans;
     if (total < 2)
     {
         return;
@@ -151,6 +153,7 @@ static void End(void)
     }
     active = false;
     humans = 1;
+    i_pad_players = 1;
     D_SetLocalPlayers(1);
     R_SetSplitViews(1);
     nomonsters = saved_nomonsters;

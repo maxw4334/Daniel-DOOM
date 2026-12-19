@@ -2257,6 +2257,8 @@ static void M_DrawMultiplayer(void)
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * mp_row_note2,
                 mp_humans > 1 ? "The automap shows the scores."
                               : "help you in co-op.");
+
+    dp_translation = NULL;
 }
 
 static void M_DrawCrispness5(void)
