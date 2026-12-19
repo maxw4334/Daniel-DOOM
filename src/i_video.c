@@ -367,6 +367,7 @@ void I_ShutdownGraphics(void)
         SDL_DestroyTexture(texture_upscaled);
         SDL_DestroyTexture(texture);
         SDL_DestroyRenderer(renderer);
+        I_GL_Shutdown();
         I_VK_Shutdown();
         SDL_DestroyWindow(screen);
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
@@ -1849,6 +1850,7 @@ static void SetVideoMode(void)
     int w, h;
     int x, y;
     int window_flags = 0, renderer_flags = 0;
+    boolean ok;
     SDL_DisplayMode mode;
 
     w = window_width;
@@ -1919,6 +1921,24 @@ static void SetVideoMode(void)
     {
         screen = SDL_CreateWindow(NULL, x, y, w, h, window_flags);
 
+        // [Daniel DOOM] a Vulkan loader without a driver that can draw to
+        // a window: go on without Vulkan
+        if (screen == NULL && (window_flags & I_VK_WindowFlags()))
+        {
+            printf("I_InitGraphics: no Vulkan window (%s)\n", SDL_GetError());
+            window_flags &= ~I_VK_WindowFlags();
+            if (WantHardware())
+            {
+                I_GL_DisableVulkan();
+                window_flags |= I_GL_WindowFlags();
+            }
+            else
+            {
+                vk_unavailable = true;
+            }
+            screen = SDL_CreateWindow(NULL, x, y, w, h, window_flags);
+        }
+
         if (screen == NULL)
         {
             I_Error("Error creating window for video startup: %s",
@@ -1944,7 +1964,30 @@ static void SetVideoMode(void)
         if (WantHardware())
         {
             I_GL_SetRenderScale(gl_render_scale);
-            if (!I_GL_Init(screen, crispy->vsync && !singletics))
+            ok = I_GL_Init(screen, crispy->vsync && !singletics);
+            // [Daniel DOOM] no Vulkan: the same renderer on OpenGL, which
+            // needs a window of its own
+            if (!ok && I_GL_UsingVulkan())
+            {
+                printf("I_InitGraphics: hardware renderer on Vulkan "
+                       "unavailable (%s), trying OpenGL\n", I_GL_FailReason());
+                I_GL_DisableVulkan();
+                SDL_DestroyWindow(screen);
+                window_flags = (window_flags & ~I_VK_WindowFlags())
+                             | I_GL_WindowFlags();
+                screen = SDL_CreateWindow(NULL, x, y, w, h, window_flags);
+                if (screen == NULL)
+                {
+                    I_Error("Error creating window for video startup: %s",
+                            SDL_GetError());
+                }
+                SDL_SetWindowMinimumSize(screen, LORESX(SCREENWIDTH),
+                                         LORES(actualheight));
+                I_InitWindowTitle();
+                I_InitWindowIcon();
+                ok = I_GL_Init(screen, crispy->vsync && !singletics);
+            }
+            if (!ok)
             {
                 char label[256];
 
@@ -1959,8 +2002,16 @@ static void SetVideoMode(void)
             {
                 char label[256];
 
-                M_snprintf(label, sizeof(label), "Hardware (%s)",
-                           I_GL_RendererName());
+                if (I_GL_UsingVulkan())
+                {
+                    M_snprintf(label, sizeof(label), "Hardware (%s, %s)",
+                               I_GL_RendererName(), I_VK_OutputName());
+                }
+                else
+                {
+                    M_snprintf(label, sizeof(label), "Hardware (OpenGL, %s)",
+                               I_GL_RendererName());
+                }
                 I_SetRendererLabel(label);
             }
         }

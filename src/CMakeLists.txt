@@ -105,6 +105,8 @@ set(GAME_SOURCE_FILES
     m_audiomenu.c       m_audiomenu.h
     m_gfxmenu.c         m_gfxmenu.h
     i_vkvideo.c         i_vkvideo.h
+    i_vkgl.c            i_vkgl.h
+    i_vkinternal.h      i_vkglshaders.h
     i_timer.c           i_timer.h
     i_truecolor.c       i_truecolor.h
     i_video.c           i_video.h

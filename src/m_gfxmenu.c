@@ -215,8 +215,9 @@ const char *M_GfxRenderThreadsName(void)
 
 // --- the display: Vulkan and HDR -------------------------------------------
 
-// The software renderer's frames through Vulkan (with HDR), or SDL's own
-// renderer.  Takes effect on restart.
+// Vulkan (with HDR) for either renderer: the hardware renderer runs on it
+// (else OpenGL), the software renderer's frames go through it (else SDL's
+// own renderer).  Takes effect on restart.
 void M_GfxToggleVulkan(int dir)
 {
     Step(&vid_vulkan, dir, 2);
@@ -224,16 +225,21 @@ void M_GfxToggleVulkan(int dir)
 
 const char *M_GfxVulkanName(void)
 {
+    const boolean want = vid_vulkan != 0;
+
     if (I_GL_Active())
     {
-        // the hardware renderer is OpenGL until its Vulkan version
-        return vid_vulkan ? "Vulkan (software renderer)" : "SDL";
+        if (I_GL_UsingVulkan() != want)
+        {
+            return want ? "Vulkan (on restart)" : "OpenGL (on restart)";
+        }
+        return want ? "Vulkan" : "OpenGL";
     }
-    if (I_VK_Active() != (vid_vulkan != 0))
+    if (I_VK_Active() != want)
     {
-        return vid_vulkan ? "Vulkan (on restart)" : "SDL (on restart)";
+        return want ? "Vulkan (on restart)" : "SDL (on restart)";
     }
-    return vid_vulkan ? "Vulkan" : "SDL";
+    return want ? "Vulkan" : "SDL";
 }
 
 void M_GfxToggleHDR(int dir)
@@ -252,7 +258,7 @@ const char *M_GfxDisplayName(void)
 {
     if (!I_VK_Active())
     {
-        return I_GL_Active() ? "SDR (HDR: software renderer)" : "SDR (HDR needs Vulkan)";
+        return "SDR (HDR needs Vulkan)";
     }
     if (vid_hdr && !I_VK_HDRAvailable())
     {

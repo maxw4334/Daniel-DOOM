@@ -2276,7 +2276,7 @@ static void M_DrawCrispness8(void)
     M_DrawCrispnessHeader("Crispness 8/8");
 
     M_DrawCrispnessSeparator(crispness_sep_display, "Display");
-    M_DrawCrispnessTextItem(crispness_vulkan, "Present With", M_GfxVulkanName(), true);
+    M_DrawCrispnessTextItem(crispness_vulkan, "Graphics API", M_GfxVulkanName(), true);
     M_DrawCrispnessTextItem(crispness_hdr, "HDR", M_GfxHDRName(), vk);
     M_DrawCrispnessTextItem(crispness_displaygets, "Display Gets", M_GfxDisplayName(), true);
     M_DrawCrispnessTextItem(crispness_paperwhite, "Paper White", M_GfxPaperWhiteName(),

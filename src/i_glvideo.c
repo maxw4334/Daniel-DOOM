@@ -19,7 +19,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "SDL_vulkan.h"
+
 #include "i_glvideo.h"
+#include "i_vkgl.h"
+#include "i_vkvideo.h"
+#include "m_argv.h"
 #include "m_misc.h"
 
 #define X(ret, name, args) i_gl_##name##_t qgl##name;
@@ -29,6 +34,33 @@ I_GL_FUNCS
 static SDL_Window *gl_window;
 static SDL_GLContext gl_context;
 static boolean gl_active;
+
+// [Daniel DOOM] the same renderer on Vulkan (i_vkgl.c), with HDR; OpenGL
+// when Vulkan is not there
+static boolean gl_use_vulkan;
+static boolean gl_vulkan_failed;
+
+static boolean WantVulkan(void)
+{
+    //!
+    // @category video
+    //
+    // Run the hardware renderer on OpenGL instead of Vulkan.
+    //
+    return vid_vulkan && !gl_vulkan_failed && !M_ParmExists("-novulkan")
+        && !M_ParmExists("-opengl");
+}
+
+boolean I_GL_UsingVulkan(void)
+{
+    return gl_use_vulkan;
+}
+
+void I_GL_DisableVulkan(void)
+{
+    gl_vulkan_failed = true;
+    gl_use_vulkan = false;
+}
 
 static GLuint overlay_program, overlay_vao;
 int gl_texture_filter = 3;
@@ -84,6 +116,11 @@ static const char overlay_fs[] =
 
 int I_GL_WindowFlags(void)
 {
+    gl_use_vulkan = WantVulkan();
+    if (gl_use_vulkan)
+    {
+        return I_VK_WindowFlags();
+    }
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,
@@ -117,12 +154,17 @@ static GLuint Compile(GLenum type, const char *body)
 GLuint I_GL_Program(const char *vs, const char *fs, const char **attribs,
                     int numattribs)
 {
-    GLuint v = Compile(GL_VERTEX_SHADER, vs);
-    GLuint f = Compile(GL_FRAGMENT_SHADER, fs);
+    GLuint v, f;
     GLuint p;
     GLint ok = 0;
     int i;
 
+    if (gl_use_vulkan)
+    {
+        return I_VKGL_Program(vs, fs, attribs, numattribs);
+    }
+    v = Compile(GL_VERTEX_SHADER, vs);
+    f = Compile(GL_FRAGMENT_SHADER, fs);
     if (v == 0 || f == 0)
     {
         return 0;
@@ -195,9 +237,54 @@ void I_GL_SetFailReason(const char *reason)
     M_StringCopy(gl_fail_reason, reason, sizeof(gl_fail_reason));
 }
 
+// [Daniel DOOM] the Vulkan device, and the qgl* functions pointed at it
+static boolean InitVulkan(SDL_Window *window, boolean vsync)
+{
+    if (!I_VK_Init(window, vsync))
+    {
+        M_snprintf(gl_fail_reason, sizeof(gl_fail_reason), "no Vulkan: %s",
+                   I_VK_FailReason());
+        return false;
+    }
+    if (!I_VKGL_Init())
+    {
+        I_VK_Shutdown();
+        I_GL_SetFailReason("Vulkan could not make the renderer's objects");
+        return false;
+    }
+    printf("I_GL: hardware renderer on %s, %s\n", I_VK_RendererName(),
+           I_VK_OutputName());
+    M_StringCopy(gl_renderer_name, I_VK_RendererName(),
+                 sizeof(gl_renderer_name));
+    return true;
+}
+
+static void ShutdownVulkan(void)
+{
+    I_VKGL_Shutdown();
+    I_VK_Shutdown();
+}
+
 boolean I_GL_Init(SDL_Window *window, boolean vsync)
 {
     gl_window = window;
+
+    if (gl_use_vulkan)
+    {
+        if (!InitVulkan(window, vsync))
+        {
+            return false;
+        }
+        overlay_program = I_GL_Program(overlay_vs, overlay_fs, NULL, 0);
+        if (overlay_program == 0)
+        {
+            I_GL_SetFailReason("a shader has no SPIR-V (see the log)");
+            ShutdownVulkan();
+            return false;
+        }
+        goto made;
+    }
+
     gl_context = SDL_GL_CreateContext(window);
 
     if (gl_context == NULL)
@@ -228,6 +315,7 @@ boolean I_GL_Init(SDL_Window *window, boolean vsync)
         gl_context = NULL;
         return false;
     }
+made:
     overlay_u_buffer = qglGetUniformLocation(overlay_program, "buffer");
     overlay_u_palette = qglGetUniformLocation(overlay_program, "palette");
     overlay_u_holes = qglGetUniformLocation(overlay_program, "holes");
@@ -256,6 +344,11 @@ static boolean gl_vsync_on;
 void I_GL_SetVsync(boolean vsync)
 {
     gl_vsync_on = vsync;
+    if (gl_use_vulkan)
+    {
+        I_VK_SetVsync(vsync);
+        return;
+    }
     // Adaptive vsync where the driver has it, plain vsync otherwise.
     if (vsync)
     {
@@ -296,7 +389,14 @@ static void FrameTargetSize(int *w, int *h)
 {
     int dw, dh;
 
-    SDL_GL_GetDrawableSize(gl_window, &dw, &dh);
+    if (gl_use_vulkan)
+    {
+        SDL_Vulkan_GetDrawableSize(gl_window, &dw, &dh);
+    }
+    else
+    {
+        SDL_GL_GetDrawableSize(gl_window, &dw, &dh);
+    }
     *w = (int) ((long long) dw * render_scale / 100);
     *h = (int) ((long long) dh * render_scale / 100);
     if (*w < 1) *w = 1;
@@ -454,6 +554,15 @@ void I_GL_Present(const byte *buffer, int w, int h, int display_h,
 
     holes_this_frame = false;
 
+    // [Daniel DOOM] Vulkan: the frame goes to the swapchain, encoded for
+    // SDR or HDR
+    if (gl_use_vulkan)
+    {
+        I_VKGL_SwapBuffers(fbo);
+        BindFrame();
+        return;
+    }
+
     // Scale the frame to the window.  The frame is not cleared: the 2D
     // layer covers all of it every frame, and the 3D view clears its own
     // depth, so it stays readable for screenshots.
@@ -516,4 +625,14 @@ byte *I_GL_ReadPixels(int *w, int *h)
     *w = disp_w;
     *h = disp_h;
     return rgb;
+}
+
+// [Daniel DOOM] free the renderer's device (Vulkan) before the window goes
+void I_GL_Shutdown(void)
+{
+    if (gl_active && gl_use_vulkan)
+    {
+        ShutdownVulkan();
+    }
+    gl_active = false;
 }

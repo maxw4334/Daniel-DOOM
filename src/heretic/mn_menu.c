@@ -3707,7 +3707,7 @@ static void DrawCrispness7(void)
 
     DrawCrispnessSubheader("DISPLAY", 25);
 
-    DrawCrispnessValue("PRESENT WITH:", 35, M_GfxVulkanName(), vid_vulkan, true);
+    DrawCrispnessValue("GRAPHICS API:", 35, M_GfxVulkanName(), vid_vulkan, true);
     DrawCrispnessValue("HDR:", 45, M_GfxHDRName(), vid_hdr, vk);
     MN_DrTextA("DISPLAY GETS:", 68, 55);
     DrawCrispnessValue("DISPLAY GETS:", 55, M_GfxDisplayName(), true, true);

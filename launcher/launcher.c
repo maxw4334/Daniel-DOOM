@@ -3129,7 +3129,7 @@ static void CreateControls(void)
     Label(L"Renderer", 512, 224, 200);
     w_soft = Make(L"BUTTON", L"Software (Doom's own)", BS_AUTORADIOBUTTON
                   | WS_GROUP | WS_TABSTOP, 512, 244, 190, 22, ID_SOFTWARE, font);
-    w_hard = Make(L"BUTTON", L"Hardware (OpenGL)", BS_AUTORADIOBUTTON,
+    w_hard = Make(L"BUTTON", L"Hardware (Vulkan)", BS_AUTORADIOBUTTON,
                   708, 244, 196, 22, ID_HARDWARE, font);
     w_fast = Make(L"BUTTON", L"Fast monsters", BS_AUTOCHECKBOX | WS_GROUP
                   | WS_TABSTOP, 512, 274, 130, 22, ID_FAST, font);

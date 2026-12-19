@@ -246,9 +246,16 @@ extern int gl_true_pitch;
 extern int gl_sky_dome;
 extern int gl_sprite_lift;
 
-// Ask for an OpenGL window (call before SDL_CreateWindow); returns the
-// extra SDL window flags.
+// Ask for an OpenGL window, or a Vulkan one (call before SDL_CreateWindow);
+// returns the extra SDL window flags.
 int I_GL_WindowFlags(void);
+
+// [Daniel DOOM] The hardware renderer runs on Vulkan (with HDR) when
+// vid_vulkan is on and the GPU has it, else on OpenGL 3.3.
+boolean I_GL_UsingVulkan(void);
+// Vulkan failed: the next I_GL_WindowFlags asks for OpenGL.
+void I_GL_DisableVulkan(void);
+void I_GL_Shutdown(void);
 
 // Create the context for the window.  Returns false (and the game falls
 // back to software output) if OpenGL 3.3 is not available.

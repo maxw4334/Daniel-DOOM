@@ -29,13 +29,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VK_NO_PROTOTYPES
-#include <vulkan/vulkan.h>
 #include "SDL.h"
 #include "SDL_vulkan.h"
 
 #include "doomtype.h"
 #include "i_vkvideo.h"
+#include "i_vkinternal.h"
 #include "m_misc.h"
 
 #include "i_vkshaders.h"
@@ -45,93 +44,8 @@ int vid_hdr = 0;
 int vid_hdr_paperwhite = 200;
 int vid_hdr_peak = 1000;
 
-#define FRAMES 2            // frames the CPU may get ahead of the GPU
+#define FRAMES I_VK_FRAMES  // frames the CPU may get ahead of the GPU
 #define MAX_IMAGES 8        // swapchain images
-
-// --- the functions ---------------------------------------------------------
-
-#define VK_GLOBAL_FUNCS(X) \
-    X(vkCreateInstance) \
-    X(vkEnumerateInstanceExtensionProperties)
-
-#define VK_INSTANCE_FUNCS(X) \
-    X(vkDestroyInstance) \
-    X(vkEnumeratePhysicalDevices) \
-    X(vkGetPhysicalDeviceProperties) \
-    X(vkGetPhysicalDeviceQueueFamilyProperties) \
-    X(vkGetPhysicalDeviceMemoryProperties) \
-    X(vkGetPhysicalDeviceSurfaceSupportKHR) \
-    X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
-    X(vkGetPhysicalDeviceSurfaceFormatsKHR) \
-    X(vkGetPhysicalDeviceSurfacePresentModesKHR) \
-    X(vkEnumerateDeviceExtensionProperties) \
-    X(vkCreateDevice) \
-    X(vkGetDeviceProcAddr) \
-    X(vkDestroySurfaceKHR)
-
-#define VK_DEVICE_FUNCS(X) \
-    X(vkDestroyDevice) \
-    X(vkGetDeviceQueue) \
-    X(vkDeviceWaitIdle) \
-    X(vkCreateSwapchainKHR) \
-    X(vkDestroySwapchainKHR) \
-    X(vkGetSwapchainImagesKHR) \
-    X(vkAcquireNextImageKHR) \
-    X(vkQueuePresentKHR) \
-    X(vkQueueSubmit) \
-    X(vkCreateImageView) \
-    X(vkDestroyImageView) \
-    X(vkCreateRenderPass) \
-    X(vkDestroyRenderPass) \
-    X(vkCreateFramebuffer) \
-    X(vkDestroyFramebuffer) \
-    X(vkCreateShaderModule) \
-    X(vkDestroyShaderModule) \
-    X(vkCreatePipelineLayout) \
-    X(vkDestroyPipelineLayout) \
-    X(vkCreateGraphicsPipelines) \
-    X(vkDestroyPipeline) \
-    X(vkCreateDescriptorSetLayout) \
-    X(vkDestroyDescriptorSetLayout) \
-    X(vkCreateDescriptorPool) \
-    X(vkDestroyDescriptorPool) \
-    X(vkAllocateDescriptorSets) \
-    X(vkUpdateDescriptorSets) \
-    X(vkCreateSampler) \
-    X(vkDestroySampler) \
-    X(vkCreateCommandPool) \
-    X(vkDestroyCommandPool) \
-    X(vkAllocateCommandBuffers) \
-    X(vkBeginCommandBuffer) \
-    X(vkEndCommandBuffer) \
-    X(vkResetCommandBuffer) \
-    X(vkCmdBeginRenderPass) \
-    X(vkCmdEndRenderPass) \
-    X(vkCmdBindPipeline) \
-    X(vkCmdBindDescriptorSets) \
-    X(vkCmdPushConstants) \
-    X(vkCmdDraw) \
-    X(vkCmdSetViewport) \
-    X(vkCmdSetScissor) \
-    X(vkCmdPipelineBarrier) \
-    X(vkCmdCopyBufferToImage) \
-    X(vkCreateFence) \
-    X(vkDestroyFence) \
-    X(vkWaitForFences) \
-    X(vkResetFences) \
-    X(vkCreateSemaphore) \
-    X(vkDestroySemaphore) \
-    X(vkCreateBuffer) \
-    X(vkDestroyBuffer) \
-    X(vkGetBufferMemoryRequirements) \
-    X(vkAllocateMemory) \
-    X(vkFreeMemory) \
-    X(vkBindBufferMemory) \
-    X(vkMapMemory) \
-    X(vkCreateImage) \
-    X(vkDestroyImage) \
-    X(vkGetImageMemoryRequirements) \
-    X(vkBindImageMemory)
 
 #define DECLARE(name) static PFN_##name name;
 VK_GLOBAL_FUNCS(DECLARE)
@@ -163,7 +77,10 @@ typedef struct
     vkimage_t palette;      // 256 x 1 RGBA
     VkDescriptorSet set;
     boolean set_written;
+    VkDescriptorSet blit_set;   // the hardware renderer's frame
 } vkframe_t;
+
+i_vk_t ivk;
 
 static SDL_Window *window;
 static VkInstance instance;
@@ -191,7 +108,9 @@ static VkDescriptorSetLayout set_layout;
 static VkDescriptorPool descriptor_pool;
 static VkPipelineLayout pipeline_layout;
 static VkPipeline pipeline;
+static VkPipeline blit_pipeline;   // the hardware renderer's frame
 static VkSampler sampler;
+static VkSampler linear_sampler;
 static VkCommandPool command_pool;
 static vkframe_t frames[FRAMES];
 static int frame_index;
@@ -373,6 +292,7 @@ static boolean CreateDevice(void)
     VkExtensionProperties *avail;
     VkDeviceQueueCreateInfo qci;
     VkDeviceCreateInfo ci;
+    VkPhysicalDeviceFeatures have, want;
     VkResult r;
 
     vkEnumerateDeviceExtensionProperties(gpu, NULL, &navail, NULL);
@@ -393,8 +313,14 @@ static boolean CreateDevice(void)
     qci.queueCount = 1;
     qci.pQueuePriorities = &priority;
 
+    // the hardware renderer filters textures anisotropically where it can
+    vkGetPhysicalDeviceFeatures(gpu, &have);
+    memset(&want, 0, sizeof(want));
+    want.samplerAnisotropy = have.samplerAnisotropy;
+
     memset(&ci, 0, sizeof(ci));
     ci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+    ci.pEnabledFeatures = &want;
     ci.queueCreateInfoCount = 1;
     ci.pQueueCreateInfos = &qci;
     ci.enabledExtensionCount = n;
@@ -414,6 +340,19 @@ static boolean CreateDevice(void)
         : NULL;
 
     vkGetDeviceQueue(device, queue_family, 0, &queue);
+
+    // what the hardware renderer's backend uses
+#define COPY_FUNC(name) ivk.name = name;
+    VK_INSTANCE_FUNCS(COPY_FUNC)
+    VK_DEVICE_FUNCS(COPY_FUNC)
+    ivk.instance = instance;
+    ivk.gpu = gpu;
+    ivk.device = device;
+    ivk.queue = queue;
+    ivk.queue_family = queue_family;
+    ivk.memprops = memprops;
+    vkGetPhysicalDeviceProperties(gpu, &ivk.props);
+    ivk.anisotropy = want.samplerAnisotropy == VK_TRUE;
     return true;
 }
 
@@ -573,8 +512,10 @@ static boolean CreateRenderPass(VkFormat format)
     {
         vkDestroyRenderPass(device, render_pass, NULL);
         vkDestroyPipeline(device, pipeline, NULL);
+        vkDestroyPipeline(device, blit_pipeline, NULL);
         render_pass = VK_NULL_HANDLE;
         pipeline = VK_NULL_HANDLE;
+        blit_pipeline = VK_NULL_HANDLE;
     }
     memset(&att, 0, sizeof(att));
     att.format = format;
@@ -605,7 +546,8 @@ static boolean CreateRenderPass(VkFormat format)
     return true;
 }
 
-static boolean CreatePipeline(void)
+static boolean CreatePipelineWith(const unsigned int *frag, size_t frag_size,
+                                  VkPipeline *out)
 {
     VkShaderModule vs, fs;
     VkPipelineShaderStageCreateInfo stages[2];
@@ -622,12 +564,12 @@ static boolean CreatePipeline(void)
     VkGraphicsPipelineCreateInfo ci;
     VkResult r;
 
-    if (pipeline)
+    if (*out)
     {
         return true;
     }
     vs = Shader(vk_present_vert, sizeof(vk_present_vert));
-    fs = Shader(vk_present_frag, sizeof(vk_present_frag));
+    fs = Shader(frag, frag_size);
     if (!vs || !fs)
     {
         return false;
@@ -683,10 +625,16 @@ static boolean CreatePipeline(void)
     ci.pDynamicState = &dyn;
     ci.layout = pipeline_layout;
     ci.renderPass = render_pass;
-    r = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &ci, NULL, &pipeline);
+    r = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &ci, NULL, out);
     vkDestroyShaderModule(device, vs, NULL);
     vkDestroyShaderModule(device, fs, NULL);
     return r == VK_SUCCESS;
+}
+
+static boolean CreatePipeline(void)
+{
+    return CreatePipelineWith(vk_present_frag, sizeof(vk_present_frag), &pipeline)
+        && CreatePipelineWith(vk_blit_frag, sizeof(vk_blit_frag), &blit_pipeline);
 }
 
 static boolean CreateStatic(void)
@@ -732,10 +680,10 @@ static boolean CreateStatic(void)
     }
 
     ps.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    ps.descriptorCount = 2 * FRAMES;
+    ps.descriptorCount = 4 * FRAMES;
     memset(&dpci, 0, sizeof(dpci));
     dpci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    dpci.maxSets = FRAMES;
+    dpci.maxSets = 2 * FRAMES;
     dpci.poolSizeCount = 1;
     dpci.pPoolSizes = &ps;
     if (vkCreateDescriptorPool(device, &dpci, NULL, &descriptor_pool) != VK_SUCCESS)
@@ -751,6 +699,12 @@ static boolean CreateStatic(void)
     sci.addressModeU = sci.addressModeV = sci.addressModeW
                      = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     if (vkCreateSampler(device, &sci, NULL, &sampler) != VK_SUCCESS)
+    {
+        return false;
+    }
+    sci.magFilter = VK_FILTER_LINEAR;
+    sci.minFilter = VK_FILTER_LINEAR;
+    if (vkCreateSampler(device, &sci, NULL, &linear_sampler) != VK_SUCCESS)
     {
         return false;
     }
@@ -791,6 +745,7 @@ static boolean CreateStatic(void)
          || vkCreateFence(device, &fci, NULL, &f->done) != VK_SUCCESS
          || vkCreateSemaphore(device, &semci, NULL, &f->acquired) != VK_SUCCESS
          || vkAllocateDescriptorSets(device, &dai, &f->set) != VK_SUCCESS
+         || vkAllocateDescriptorSets(device, &dai, &f->blit_set) != VK_SUCCESS
          || !CreateImage(&f->palette, 256, 1, VK_FORMAT_R8G8B8A8_UNORM))
         {
             return false;
@@ -1085,6 +1040,8 @@ void I_VK_Shutdown(void)
         }
         if (swapchain) vkDestroySwapchainKHR(device, swapchain, NULL);
         if (pipeline) vkDestroyPipeline(device, pipeline, NULL);
+        if (blit_pipeline) vkDestroyPipeline(device, blit_pipeline, NULL);
+        if (linear_sampler) vkDestroySampler(device, linear_sampler, NULL);
         if (render_pass) vkDestroyRenderPass(device, render_pass, NULL);
         if (pipeline_layout) vkDestroyPipelineLayout(device, pipeline_layout, NULL);
         if (set_layout) vkDestroyDescriptorSetLayout(device, set_layout, NULL);
@@ -1103,6 +1060,9 @@ void I_VK_Shutdown(void)
     }
     swapchain = VK_NULL_HANDLE;
     pipeline = VK_NULL_HANDLE;
+    blit_pipeline = VK_NULL_HANDLE;
+    linear_sampler = VK_NULL_HANDLE;
+    memset(&ivk, 0, sizeof(ivk));
     render_pass = VK_NULL_HANDLE;
     pipeline_layout = VK_NULL_HANDLE;
     set_layout = VK_NULL_HANDLE;
@@ -1391,4 +1351,131 @@ void I_VK_Present(const byte *buffer, int w, int h, int display_h,
         rebuild_swapchain = true;
     }
     frame_index = (frame_index + 1) % FRAMES;
+}
+
+// [Daniel DOOM] the hardware renderer's frame: see i_vkinternal.h
+boolean I_VK_PresentImage(VkCommandBuffer cmd, VkImageView view, VkFence fence)
+{
+    vkframe_t *f = &frames[frame_index];
+    uint32_t image_index;
+    VkDescriptorImageInfo info[2];
+    VkWriteDescriptorSet w[2];
+    VkClearValue clear;
+    VkRenderPassBeginInfo rpi;
+    VkViewport vp;
+    VkRect2D scissor;
+    pushconst_t pc;
+    VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    VkSubmitInfo si;
+    VkPresentInfoKHR pi;
+    boolean have_image = false;
+    VkResult r;
+    int i;
+
+    frame_index = (frame_index + 1) % FRAMES;
+
+    if (rebuild_swapchain || swapchain == VK_NULL_HANDLE)
+    {
+        CreateSwapchain();
+    }
+    if (swapchain != VK_NULL_HANDLE)
+    {
+        r = vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, f->acquired,
+                                  VK_NULL_HANDLE, &image_index);
+        if (r == VK_ERROR_OUT_OF_DATE_KHR)
+        {
+            rebuild_swapchain = true;
+        }
+        have_image = r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR;
+    }
+
+    if (have_image)
+    {
+        // The set was last used two frames ago, which the caller waited
+        // for before it started recording this one.
+        for (i = 0; i < 2; i++)
+        {
+            info[i].sampler = linear_sampler;
+            info[i].imageView = view;
+            info[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        }
+        memset(w, 0, sizeof(w));
+        for (i = 0; i < 2; i++)
+        {
+            w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w[i].dstSet = f->blit_set;
+            w[i].dstBinding = i;
+            w[i].descriptorCount = 1;
+            w[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            w[i].pImageInfo = &info[i];
+        }
+        vkUpdateDescriptorSets(device, 2, w, 0, NULL);
+
+        memset(&clear, 0, sizeof(clear));
+        memset(&rpi, 0, sizeof(rpi));
+        rpi.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        rpi.renderPass = render_pass;
+        rpi.framebuffer = framebuffers[image_index];
+        rpi.renderArea.extent = swap_extent;
+        rpi.clearValueCount = 1;
+        rpi.pClearValues = &clear;
+        vkCmdBeginRenderPass(cmd, &rpi, VK_SUBPASS_CONTENTS_INLINE);
+        // the frame already has the window's shape: it fills the window
+        vp.x = 0.0f;
+        vp.y = 0.0f;
+        vp.width = (float) swap_extent.width;
+        vp.height = (float) swap_extent.height;
+        vp.minDepth = 0.0f;
+        vp.maxDepth = 1.0f;
+        scissor.offset.x = 0;
+        scissor.offset.y = 0;
+        scissor.extent = swap_extent;
+        vkCmdSetViewport(cmd, 0, 1, &vp);
+        vkCmdSetScissor(cmd, 0, 1, &scissor);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, blit_pipeline);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                pipeline_layout, 0, 1, &f->blit_set, 0, NULL);
+        pc.mode = output_mode;
+        pc.paper_white = (float) vid_hdr_paperwhite;
+        pc.peak = (float) vid_hdr_peak;
+        pc.gamma = 2.2f;
+        vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof(pc), &pc);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        vkCmdEndRenderPass(cmd);
+    }
+    vkEndCommandBuffer(cmd);
+
+    memset(&si, 0, sizeof(si));
+    si.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    if (have_image)
+    {
+        si.waitSemaphoreCount = 1;
+        si.pWaitSemaphores = &f->acquired;
+        si.pWaitDstStageMask = &wait_stage;
+        si.signalSemaphoreCount = 1;
+        si.pSignalSemaphores = &rendered[image_index];
+    }
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &cmd;
+    if (vkQueueSubmit(queue, 1, &si, fence) != VK_SUCCESS)
+    {
+        return false;
+    }
+    if (have_image)
+    {
+        memset(&pi, 0, sizeof(pi));
+        pi.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+        pi.waitSemaphoreCount = 1;
+        pi.pWaitSemaphores = &rendered[image_index];
+        pi.swapchainCount = 1;
+        pi.pSwapchains = &swapchain;
+        pi.pImageIndices = &image_index;
+        r = vkQueuePresentKHR(queue, &pi);
+        if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR)
+        {
+            rebuild_swapchain = true;
+        }
+    }
+    return true;
 }

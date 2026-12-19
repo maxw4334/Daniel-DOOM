@@ -38,5 +38,9 @@ for F in "$T"/*/*.vert "$T"/*/*.frag; do
         echo "check-shaders: $F failed:"; grep -i error "$T/out"; FAIL=1
     fi
 done
+# the Vulkan backend's SPIR-V must match the GLSL
+if command -v python3 >/dev/null && command -v spirv-dis >/dev/null; then
+    python3 tools/gen-vkgl-shaders.py --check || FAIL=1
+fi
 [ $FAIL = 0 ] && echo "check-shaders: all $(ls "$T"/*/*.vert "$T"/*/*.frag | wc -l) shaders compile"
 exit $FAIL
