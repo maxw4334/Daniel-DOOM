@@ -459,6 +459,9 @@ void R_DrawPlanes(void)
         if (pl->picnum == skyflatnum || pl->picnum & PL_SKYFLAT)
         {
 	    angle_t an = viewangle, flip;
+            // [Daniel DOOM] the sky is drawn here and now: the threads
+            // first draw the spans recorded before it
+            R_MT_Flush();
 	    if (pl->picnum & PL_SKYFLAT)
 	    {
 		const line_t *l = &lines[pl->picnum & ~PL_SKYFLAT];

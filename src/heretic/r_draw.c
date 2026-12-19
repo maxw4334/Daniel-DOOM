@@ -18,6 +18,7 @@
 #include "doomdef.h"
 #include "deh_str.h"
 #include "r_local.h"
+#include "i_system.h"
 #include "i_video.h"
 #include "v_video.h"
 #include "v_trans.h" // [crispy] blending functions
@@ -56,7 +57,8 @@ byte *dc_source;                // first pixel in a column (possibly virtual)
 
 int dccount;                    // just for profiling
 
-void R_DrawColumn(void)
+#include "r_drawargs_on.h"
+static inline void R_DrawColumn_a(drawargs_t *const a)
 {
     int count;
     pixel_t *dest;
@@ -111,8 +113,23 @@ void R_DrawColumn(void)
     while (count--);
   }
 }
+#include "r_drawargs_off.h"
 
-void R_DrawColumnLow(void)
+void R_DrawColumn(void)
+{
+    drawargs_t a;
+
+    R_GetColumnArgs(&a);
+    R_DrawColumn_a(&a);
+}
+
+static void R_DrawColumn_args(drawargs_t *const a)
+{
+    R_DrawColumn_a(a);
+}
+
+#include "r_drawargs_on.h"
+static inline void R_DrawColumnLow_a(drawargs_t *const a)
 {
     int count;
     pixel_t *dest;
@@ -168,10 +185,25 @@ void R_DrawColumnLow(void)
         while (count--);
     }
 }
+#include "r_drawargs_off.h"
+
+void R_DrawColumnLow(void)
+{
+    drawargs_t a;
+
+    R_GetColumnArgs(&a);
+    R_DrawColumnLow_a(&a);
+}
+
+static void R_DrawColumnLow_args(drawargs_t *const a)
+{
+    R_DrawColumnLow_a(a);
+}
 
 // Translucent column draw - blended with background using tinttable.
 
-void R_DrawTLColumn(void)
+#include "r_drawargs_on.h"
+static inline void R_DrawTLColumn_a(drawargs_t *const a)
 {
     int count;
     pixel_t *dest;
@@ -249,6 +281,20 @@ void R_DrawTLColumn(void)
         while (count--);
     }
 }
+#include "r_drawargs_off.h"
+
+void R_DrawTLColumn(void)
+{
+    drawargs_t a;
+
+    R_GetColumnArgs(&a);
+    R_DrawTLColumn_a(&a);
+}
+
+static void R_DrawTLColumn_args(drawargs_t *const a)
+{
+    R_DrawTLColumn_a(a);
+}
 
 /*
 ========================
@@ -261,7 +307,8 @@ void R_DrawTLColumn(void)
 byte *dc_translation;
 byte *translationtables;
 
-void R_DrawTranslatedColumn(void)
+#include "r_drawargs_on.h"
+static inline void R_DrawTranslatedColumn_a(drawargs_t *const a)
 {
     int count;
     pixel_t *dest;
@@ -291,8 +338,23 @@ void R_DrawTranslatedColumn(void)
     }
     while (count--);
 }
+#include "r_drawargs_off.h"
 
-void R_DrawTranslatedTLColumn(void)
+void R_DrawTranslatedColumn(void)
+{
+    drawargs_t a;
+
+    R_GetColumnArgs(&a);
+    R_DrawTranslatedColumn_a(&a);
+}
+
+static void R_DrawTranslatedColumn_args(drawargs_t *const a)
+{
+    R_DrawTranslatedColumn_a(a);
+}
+
+#include "r_drawargs_on.h"
+static inline void R_DrawTranslatedTLColumn_a(drawargs_t *const a)
 {
     int count;
     pixel_t *dest;
@@ -328,6 +390,20 @@ void R_DrawTranslatedTLColumn(void)
         frac += fracstep;
     }
     while (count--);
+}
+#include "r_drawargs_off.h"
+
+void R_DrawTranslatedTLColumn(void)
+{
+    drawargs_t a;
+
+    R_GetColumnArgs(&a);
+    R_DrawTranslatedTLColumn_a(&a);
+}
+
+static void R_DrawTranslatedTLColumn_args(drawargs_t *const a)
+{
+    R_DrawTranslatedTLColumn_a(a);
 }
 
 //--------------------------------------------------------------------------
@@ -387,7 +463,8 @@ const byte *ds_brightmap;       // [crispy] brightmaps
 
 int dscount;                    // just for profiling
 
-void R_DrawSpan(void)
+#include "r_drawargs_on.h"
+static inline void R_DrawSpan_a(drawargs_t *const a)
 {
     fixed_t xfrac, yfrac;
     pixel_t *dest;
@@ -416,8 +493,23 @@ void R_DrawSpan(void)
     }
     while (count--);
 }
+#include "r_drawargs_off.h"
 
-void R_DrawSpanLow(void)
+void R_DrawSpan(void)
+{
+    drawargs_t a;
+
+    R_GetSpanArgs(&a);
+    R_DrawSpan_a(&a);
+}
+
+static void R_DrawSpan_args(drawargs_t *const a)
+{
+    R_DrawSpan_a(a);
+}
+
+#include "r_drawargs_on.h"
+static inline void R_DrawSpanLow_a(drawargs_t *const a)
 {
     fixed_t xfrac, yfrac;
     pixel_t *dest;
@@ -445,6 +537,20 @@ void R_DrawSpanLow(void)
         yfrac += ds_ystep;
     }
     while (count--);
+}
+#include "r_drawargs_off.h"
+
+void R_DrawSpanLow(void)
+{
+    drawargs_t a;
+
+    R_GetSpanArgs(&a);
+    R_DrawSpanLow_a(&a);
+}
+
+static void R_DrawSpanLow_args(drawargs_t *const a)
+{
+    R_DrawSpanLow_a(a);
 }
 
 
@@ -597,4 +703,66 @@ void R_DrawTopBorder(void)
                     LORES(viewwindowy) - 4,
                     W_CacheLumpName(DEH_String("bordtr"), PU_CACHE));
     }
+}
+
+// [Daniel DOOM] The drawers' arguments, gathered from the globals the
+// renderer sets, so a draw can be recorded and done later on any thread
+// (r_mt.c).
+
+void R_GetColumnArgs(drawargs_t *a)
+{
+    a->colormap[0] = dc_colormap[0];
+    a->colormap[1] = dc_colormap[1];
+    a->brightmap = dc_brightmap;
+    a->source = dc_source;
+    a->translation = dc_translation;
+    a->c.iscale = dc_iscale;
+    a->c.texturemid = dc_texturemid;
+    a->c.x = dc_x;
+    a->c.yl = dc_yl;
+    a->c.yh = dc_yh;
+    a->c.texheight = dc_texheight;
+}
+
+void R_GetSpanArgs(drawargs_t *a)
+{
+    a->colormap[0] = ds_colormap[0];
+    a->colormap[1] = ds_colormap[1];
+    a->brightmap = ds_brightmap;
+    a->source = ds_source;
+    a->translation = NULL;
+    a->s.xfrac = ds_xfrac;
+    a->s.yfrac = ds_yfrac;
+    a->s.xstep = ds_xstep;
+    a->s.ystep = ds_ystep;
+    a->s.y = ds_y;
+    a->s.x1 = ds_x1;
+    a->s.x2 = ds_x2;
+}
+
+drawargsfunc_t R_DrawFuncArgs(void (*fn) (void))
+{
+    static const struct
+    {
+        void (*fn) (void);
+        drawargsfunc_t args;
+    } table[] = {
+        { R_DrawColumn, R_DrawColumn_args },
+        { R_DrawColumnLow, R_DrawColumnLow_args },
+        { R_DrawTLColumn, R_DrawTLColumn_args },
+        { R_DrawTranslatedColumn, R_DrawTranslatedColumn_args },
+        { R_DrawTranslatedTLColumn, R_DrawTranslatedTLColumn_args },
+        { R_DrawSpan, R_DrawSpan_args },
+        { R_DrawSpanLow, R_DrawSpanLow_args }
+    };
+    int i;
+
+    for (i = 0; i < (int) arrlen(table); i++)
+    {
+        if (table[i].fn == fn)
+        {
+            return table[i].args;
+        }
+    }
+    return NULL;
 }

@@ -890,43 +890,14 @@ multiitem_t multiitem_midireset[4] =
     {3, "XG"},
 };
 
-// [Daniel DOOM] Threads drawing the software view: Auto (one per core),
-// then a fixed number. Takes effect on the next frame.
-static const int renderthreads[] = {0, 1, 2, 3, 4, 6, 8, 12, 16};
-#define NUM_RENDERTHREADS arrlen(renderthreads)
-
 void M_CrispyToggleRenderThreads(int choice)
 {
-    int i;
-
-    for (i = 0; i < NUM_RENDERTHREADS - 1; i++)
-    {
-        if (renderthreads[i] >= crispy->renderthreads)
-        {
-            break;
-        }
-    }
-    i = (i + (choice ? 1 : NUM_RENDERTHREADS - 1)) % NUM_RENDERTHREADS;
-    crispy->renderthreads = renderthreads[i];
+    M_GfxToggleRenderThreads(choice);
 }
 
 const char *M_RenderThreadsName(void)
 {
-    static char name[24];
-
-    if (!I_ThreadsAvailable())
-    {
-        return "1 (no threads here)";
-    }
-    if (crispy->renderthreads <= 0)
-    {
-        M_snprintf(name, sizeof(name), "Auto (%d)", SDL_GetCPUCount());
-    }
-    else
-    {
-        M_snprintf(name, sizeof(name), "%d", crispy->renderthreads);
-    }
-    return name;
+    return M_GfxRenderThreadsName();
 }
 
 // [Daniel] Takes effect the next time a map is loaded.

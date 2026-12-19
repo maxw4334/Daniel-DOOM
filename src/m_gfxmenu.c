@@ -24,6 +24,9 @@
 #include "i_video.h"
 #include "m_gfxmenu.h"
 #include "m_misc.h"
+#include "crispy.h"
+#include "i_threads.h"
+#include "SDL.h"
 
 extern int gl_render_scale; // i_video.c
 
@@ -168,4 +171,43 @@ void M_GfxToggleLift(int dir)
 const char *M_GfxLiftName(void)
 {
     return gl_sprite_lift ? "Lifted" : "Sunk";
+}
+
+// Threads drawing the software view: Auto (one per core), then a fixed
+// number.  Takes effect on the next frame.
+static const int render_threads[] = {0, 1, 2, 3, 4, 6, 8, 12, 16};
+
+void M_GfxToggleRenderThreads(int dir)
+{
+    const int n = (int) arrlen(render_threads);
+    int i;
+
+    for (i = 0; i < n - 1; i++)
+    {
+        if (render_threads[i] >= crispy->renderthreads)
+        {
+            break;
+        }
+    }
+    Step(&i, dir, n);
+    crispy->renderthreads = render_threads[i];
+}
+
+const char *M_GfxRenderThreadsName(void)
+{
+    static char name[24];
+
+    if (!I_ThreadsAvailable())
+    {
+        return "1 (no threads here)";
+    }
+    if (crispy->renderthreads <= 0)
+    {
+        M_snprintf(name, sizeof(name), "Auto (%d)", SDL_GetCPUCount());
+    }
+    else
+    {
+        M_snprintf(name, sizeof(name), "%d", crispy->renderthreads);
+    }
+    return name;
 }

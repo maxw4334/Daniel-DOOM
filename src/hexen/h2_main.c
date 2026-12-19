@@ -221,6 +221,7 @@ void D_BindVariables(void)
     M_BindIntVariable("crispy_resolution",      &crispy->resolution); // [Daniel DOOM]
     M_BindIntVariable("crispy_mouselook",       &crispy->mouselook);
     M_BindIntVariable("crispy_showfps",         &crispy->showfps);
+    M_BindIntVariable("crispy_renderthreads",   &crispy->renderthreads);
     M_BindIntVariable("always_run",             &alwaysrun); // [Daniel DOOM]
     M_BindIntVariable("daniel_raven_look",      &daniel_raven_look);
     M_BindIntVariable("crispy_playercoords",    &crispy->playercoords);

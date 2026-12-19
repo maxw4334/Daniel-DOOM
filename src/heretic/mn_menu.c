@@ -33,6 +33,7 @@
 #include "m_misc.h"
 #include "m_audiomenu.h"
 #include "m_gfxmenu.h"
+#include "i_threads.h"
 #include "i_musicsel.h"
 #include "i_sound.h"
 #include "i_video.h"
@@ -181,6 +182,7 @@ static void DrawCrispness2(void);
 static void DrawCrispness3(void);
 // [Daniel DOOM] pages shared with Doom: hardware renderer, music, audio
 static boolean CrispyShowFps(int option);
+static boolean CrispyRenderThreads(int option);
 static boolean CrispyAlwaysRun(int option);
 static boolean CrispyRenderer(int option);
 static boolean CrispyRenderScale(int option);
@@ -203,6 +205,8 @@ static boolean CrispyAudioBuffer(int option);
 static boolean CrispyAudioDriver(int option);
 static boolean CrispyHRTF(int option);
 static void DrawCrispness4(void);
+static void DrawCrispnessValue(const char *label, int y, const char *value,
+                               boolean on, boolean usable);
 static void DrawCrispness5(void);
 static void DrawCrispness6(void);
 
@@ -416,7 +420,7 @@ static MenuItem_t Crispness1Items[] = {
     {ITT_LRFUNC2, "APPLY BRIGHTMAPS TO:", CrispyBrightmaps, 0, MENU_NONE},
     {ITT_LRFUNC2, "SMOOTH DIMINISHING LIGHTING:", CrispySmoothLighting, 0, MENU_NONE},
     {ITT_LRFUNC2, "ENABLE TRANSLUCENCY:", CrispyTranslucency, 0, MENU_NONE},
-    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_LRFUNC2, "RENDER THREADS:", CrispyRenderThreads, 0, MENU_NONE},
     {ITT_EFUNC, "NEXT PAGE", CrispyNextPage, 0, MENU_NONE},
     {ITT_EFUNC, "LAST PAGE", CrispyPrevPage, 0, MENU_NONE},
 };
@@ -1775,6 +1779,12 @@ static void ChangeSettingEnum(int *setting, int option, int num_values)
 static boolean CrispyShowFps(int option)
 {
     crispy->showfps = !crispy->showfps;
+    return true;
+}
+
+static boolean CrispyRenderThreads(int option)
+{
+    M_GfxToggleRenderThreads(option);
     return true;
 }
 
@@ -3431,6 +3441,10 @@ static void DrawCrispness1(void)
 
     // Translucency
     DrawCrispnessMultiItem(crispy->translucency, 218, 135, multiitem_translucency, false);
+
+    // [Daniel DOOM] software renderer threads
+    DrawCrispnessValue("RENDER THREADS:", 145, M_GfxRenderThreadsName(),
+                       crispy->renderthreads != 1, I_ThreadsAvailable());
 }
 
 static void DrawCrispness2(void)

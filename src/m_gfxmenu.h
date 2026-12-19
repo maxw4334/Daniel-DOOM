@@ -36,4 +36,7 @@ const char *M_GfxSkyName(void);
 void M_GfxToggleLift(int dir);
 const char *M_GfxLiftName(void);
 
+void M_GfxToggleRenderThreads(int dir); // software renderer threads
+const char *M_GfxRenderThreadsName(void);
+
 #endif

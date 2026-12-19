@@ -21,6 +21,8 @@
 #include "m_bbox.h"
 #include "r_local.h"
 #include "r_gl.h"
+#include "i_system.h"
+#include "m_argv.h"
 #include "i_glvideo.h"
 #include "p_local.h"
 #include <math.h>
@@ -1079,7 +1081,65 @@ void R_SetupFrame(player_t * player)
 ==============
 */
 
+static void R_RenderPlayerView2(player_t * player);
+
+// [Daniel DOOM] -mtcheck draws every frame twice, on one thread and on
+// all of them, and counts the pixels that differ.
 void R_RenderPlayerView(player_t * player)
+{
+    static int mtcheck = -1;
+    static pixel_t *single;
+    static int frames, badframes;
+    int y, bad = 0;
+
+    if (mtcheck < 0)
+    {
+        mtcheck = M_ParmExists("-mtcheck");
+    }
+    if (!mtcheck || R_GL_Active())
+    {
+        R_RenderPlayerView2(player);
+        return;
+    }
+
+    single = I_Realloc(single, SCREENWIDTH * SCREENHEIGHT * sizeof(*single));
+    r_mt_single = true;
+    R_RenderPlayerView2(player);
+    r_mt_single = false;
+    memcpy(single, I_VideoBuffer, SCREENWIDTH * SCREENHEIGHT * sizeof(*single));
+    for (y = viewwindowy; y < viewwindowy + viewheight; ++y)
+    {
+        memset(I_VideoBuffer + y * SCREENWIDTH + viewwindowx, 0xfb,
+               scaledviewwidth * sizeof(*single));
+    }
+    R_RenderPlayerView2(player);
+    for (y = 0; y < SCREENWIDTH * SCREENHEIGHT; ++y)
+    {
+        // a pixel neither way draws (a gap in the map) keeps what was
+        // there before: the fill below, 0xfb, in the second
+        if (single[y] != I_VideoBuffer[y] && I_VideoBuffer[y] != 0xfb)
+        {
+            if (bad < 3)
+            {
+                printf("mtcheck:   at %d,%d: %d vs %d\n", y % SCREENWIDTH,
+                       y / SCREENWIDTH, single[y], I_VideoBuffer[y]);
+            }
+            bad++;
+        }
+    }
+    frames++;
+    if (bad)
+    {
+        badframes++;
+        printf("mtcheck: frame %d (tic %d): %d pixels differ\n", frames, gametic, bad);
+    }
+    if (frames % 200 == 0)
+    {
+        printf("mtcheck: %d frames, %d differ\n", frames, badframes);
+    }
+}
+
+static void R_RenderPlayerView2(player_t * player)
 {
     extern boolean automapactive;
 
@@ -1127,10 +1187,16 @@ void R_RenderPlayerView(player_t * player)
 
     NetUpdate();                // check for new console commands
     R_InterpolateTextureOffsets(); // [crispy] smooth texture scrolling
+    // [Daniel DOOM] with more than one render thread, the draws below are
+    // recorded, then drawn in parallel by R_MT_EndFrame
+    R_MT_BeginFrame();
+
     R_RenderBSPNode(numnodes - 1);      // the head node is the last node output
     NetUpdate();                // check for new console commands
+    R_MT_Flush();     // [Daniel DOOM] the walls before the sky
     R_DrawPlanes();
     NetUpdate();                // check for new console commands
     R_DrawMasked();
+    R_MT_EndFrame();  // [Daniel DOOM] draw what was recorded, on every thread
     NetUpdate();                // check for new console commands
 }

@@ -458,7 +458,10 @@ void R_DrawPlanes(void)
             continue;
         }
         if (pl->picnum == skyflatnum)
-        {                       // Sky flat
+        {
+            // [Daniel DOOM] the sky is drawn here and now: the threads
+            // first draw the spans recorded before it
+            R_MT_Flush();                       // Sky flat
             if (DoubleSky)
             {                   // Render 2 layers, sky 1 in front
                 skyTexture = texturetranslation[Sky1Texture];

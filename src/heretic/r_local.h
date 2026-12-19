@@ -369,6 +369,42 @@ extern int detailshift;         // 0 = high, 1 = low
 extern int detailLevel;
 extern int screenblocks;
 
+// [Daniel DOOM] a draw's arguments, for the threaded renderer (r_mt.c)
+typedef struct
+{
+    lighttable_t *colormap[2];
+    const byte *brightmap;
+    byte *source;
+    byte *translation;
+    union
+    {
+        struct
+        {
+            fixed_t iscale, texturemid;
+            int x, yl, yh, texheight;
+        } c;
+        struct
+        {
+            fixed_t xfrac, yfrac, xstep, ystep;
+            int y, x1, x2;
+        } s;
+    };
+} drawargs_t;
+
+typedef void (*drawargsfunc_t) (drawargs_t *const a);
+
+void R_GetColumnArgs(drawargs_t *a);
+void R_GetSpanArgs(drawargs_t *a);
+drawargsfunc_t R_DrawFuncArgs(void (*fn) (void));
+
+// r_mt.c: around the software renderer's drawing; R_MT_Col gives the
+// drawer to use for fn (its recorder while a frame is recorded)
+extern boolean r_mt_single;
+void R_MT_BeginFrame(void);
+void R_MT_Flush(void);
+void R_MT_EndFrame(void);
+void (*R_MT_Col(void (*fn) (void))) (void);
+
 extern void (*colfunc) (void);
 extern void (*basecolfunc) (void);
 extern void (*tlcolfunc) (void);
