@@ -31,6 +31,7 @@
 #include "m_controls.h"
 #include "m_misc.h"
 #include "m_audiomenu.h"
+#include "m_gfxmenu.h"
 #include "i_musicsel.h"
 #include "i_sound.h"
 #include "i_glvideo.h"
@@ -196,6 +197,7 @@ static void CrispyGLAniso(int option);
 static void CrispyGLLight(int option);
 static void CrispyGLPitch(int option);
 static void CrispyGLSky(int option);
+static void CrispyGLLift(int option);
 static void CrispyMusicDevice(int option);
 static void CrispySoundFont(int option);
 static void CrispySoundFontFx(int option);
@@ -505,7 +507,7 @@ static MenuItem_t Crispness4Items[] = {
     {ITT_LRFUNC2, "LIGHT FALLOFF:", CrispyGLLight, 0, MENU_NONE},
     {ITT_LRFUNC2, "LOOK UP/DOWN:", CrispyGLPitch, 0, MENU_NONE},
     {ITT_LRFUNC2, "SKY:", CrispyGLSky, 0, MENU_NONE},
-    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_LRFUNC2, "SPRITES IN FLOORS:", CrispyGLLift, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
@@ -1916,76 +1918,47 @@ static void CrispyAlwaysRun(int option)
 // Takes effect the next time the game starts.
 static void CrispyRenderer(int option)
 {
-    ChangeSettingEnum(&vid_hardware, option, 2);
-}
-
-extern int gl_render_scale; // i_video.c
-static const int render_scales[] = {50, 75, 100, 150, 200};
-
-static int RenderScaleIndex(void)
-{
-    int i;
-
-    for (i = arrlen(render_scales) - 1; i > 0; --i)
-    {
-        if (gl_render_scale >= render_scales[i])
-        {
-            break;
-        }
-    }
-    return i;
+    M_GfxToggleRenderer(option);
 }
 
 static void CrispyRenderScale(int option)
 {
-    int index = RenderScaleIndex();
-
-    ChangeSettingEnum(&index, option, arrlen(render_scales));
-    gl_render_scale = render_scales[index];
-    I_GL_SetRenderScale(gl_render_scale);
-}
-
-static const int aniso_levels[] = {1, 2, 4, 8, 16};
-
-static int AnisoIndex(void)
-{
-    int i;
-
-    for (i = 4; i > 0 && gl_anisotropy < aniso_levels[i]; --i);
-    return i;
+    M_GfxToggleRenderScale(option);
 }
 
 static void CrispyGLColor(int option)
 {
-    ChangeSettingEnum(&gl_true_color, option, 2);
+    M_GfxToggleColor(option);
 }
 
 static void CrispyGLFilter(int option)
 {
-    ChangeSettingEnum(&gl_texture_filter, option, 4);
+    M_GfxToggleFilter(option);
 }
 
 static void CrispyGLAniso(int option)
 {
-    int index = AnisoIndex();
-
-    ChangeSettingEnum(&index, option, 5);
-    gl_anisotropy = aniso_levels[index];
+    M_GfxToggleAniso(option);
 }
 
 static void CrispyGLLight(int option)
 {
-    ChangeSettingEnum(&gl_smooth_light, option, 2);
+    M_GfxToggleLight(option);
 }
 
 static void CrispyGLPitch(int option)
 {
-    ChangeSettingEnum(&gl_true_pitch, option, 2);
+    M_GfxTogglePitch(option);
 }
 
 static void CrispyGLSky(int option)
 {
-    ChangeSettingEnum(&gl_sky_dome, option, 2);
+    M_GfxToggleSky(option);
+}
+
+static void CrispyGLLift(int option)
+{
+    M_GfxToggleLift(option);
 }
 
 static void CrispyMusicDevice(int option)
@@ -3614,36 +3587,26 @@ static void DrawCrispness4(void)
 {
     const boolean hw = vid_hardware != 0;
     const boolean tc = hw && gl_true_color;
-    static const char *const filters[] =
-        {"SHARP", "SHARP, MIPMAPPED", "BILINEAR", "TRILINEAR"};
-    static const char *const anisos[] = {"OFF", "2X", "4X", "8X", "16X"};
-    char scale[16];
 
     DrawCrispnessHeader("CRISPNESS 4/6");
 
     DrawCrispnessSubheader("HARDWARE RENDERER", 25);
 
-    DrawCrispnessValue("RENDERER:", 35,
-                       I_GL_Active() == hw ? (hw ? "HARDWARE" : "SOFTWARE")
-                       : (hw ? "HARDWARE (ON RESTART)" : "SOFTWARE (ON RESTART)"),
-                       hw, true);
-    M_snprintf(scale, sizeof(scale), "%d%%", render_scales[RenderScaleIndex()]);
-    DrawCrispnessValue("3D RESOLUTION:", 45, scale, true, hw);
+    DrawCrispnessValue("RENDERER:", 35, M_GfxRendererName(), hw, true);
+    DrawCrispnessValue("3D RESOLUTION:", 45, M_GfxRenderScaleName(), true, hw);
 
     DrawCrispnessSubheader("HARDWARE LOOK", 55);
 
-    DrawCrispnessValue("COLORS:", 65, gl_true_color ? "TRUE COLOR" : "HEXEN PALETTE",
-                       gl_true_color, hw);
-    DrawCrispnessValue("TEXTURE FILTER:", 75,
-                       filters[BETWEEN(0, 3, gl_texture_filter)],
+    DrawCrispnessValue("COLORS:", 65, M_GfxColorName("HEXEN PALETTE"), gl_true_color, hw);
+    DrawCrispnessValue("TEXTURE FILTER:", 75, M_GfxFilterName(),
                        gl_texture_filter > 0, tc);
-    DrawCrispnessValue("ANISOTROPIC FILTER:", 85, anisos[AnisoIndex()],
-                       AnisoIndex() > 0, tc && gl_texture_filter > 0);
-    DrawCrispnessValue("LIGHT FALLOFF:", 95, gl_smooth_light ? "SMOOTH" : "BANDED",
-                       gl_smooth_light, tc);
-    DrawCrispnessValue("LOOK UP/DOWN:", 105, gl_true_pitch ? "TRUE 3D" : "SHEARED",
-                       gl_true_pitch, hw);
-    DrawCrispnessValue("SKY:", 115, gl_sky_dome ? "DOME" : "TILED", gl_sky_dome, hw);
+    DrawCrispnessValue("ANISOTROPIC FILTER:", 85, M_GfxAnisoName(),
+                       M_GfxAnisoIndex() > 0, tc && gl_texture_filter > 0);
+    DrawCrispnessValue("LIGHT FALLOFF:", 95, M_GfxLightName(), gl_smooth_light, tc);
+    DrawCrispnessValue("LOOK UP/DOWN:", 105, M_GfxPitchName(), gl_true_pitch, hw);
+    DrawCrispnessValue("SKY:", 115, M_GfxSkyName(), gl_sky_dome, hw);
+    DrawCrispnessValue("SPRITES IN FLOORS:", 125, M_GfxLiftName(),
+                       gl_sprite_lift, hw);
 }
 
 static void DrawCrispness5(void)

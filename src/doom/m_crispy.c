@@ -28,6 +28,7 @@
 #include "r_sky.h" // [crispy] R_InitSkyMap()
 
 #include "m_crispy.h"
+#include "m_gfxmenu.h" // [Daniel DOOM] shared graphics settings
 #include "i_touch.h" // [Daniel DOOM] touch_look
 #include "m_controls.h" // [Daniel DOOM] alwaysrun
 #include "i_glvideo.h" // [Daniel DOOM] hardware renderer
@@ -514,32 +515,19 @@ multiitem_t multiitem_renderscale[NUM_RENDERSCALES] =
 
 int M_RenderScaleIndex(void)
 {
-    int i;
-
-    for (i = NUM_RENDERSCALES - 1; i > 0; --i)
-    {
-        if (gl_render_scale >= multiitem_renderscale[i].value)
-        {
-            break;
-        }
-    }
-    return i;
+    return M_GfxRenderScaleIndex();
 }
 
 // Takes effect the next time the game starts (the window has to be
 // created for OpenGL).
 void M_CrispyToggleRenderer(int choice)
 {
-    ChangeSettingEnum(&vid_hardware, choice, 2);
+    M_GfxToggleRenderer(choice);   // [Daniel DOOM] shared with Heretic and Hexen
 }
 
 void M_CrispyToggleRenderScale(int choice)
 {
-    int index = M_RenderScaleIndex();
-
-    ChangeSettingEnum(&index, choice, NUM_RENDERSCALES);
-    gl_render_scale = multiitem_renderscale[index].value;
-    I_GL_SetRenderScale(gl_render_scale);
+    M_GfxToggleRenderScale(choice);   // [Daniel DOOM] shared with Heretic and Hexen
 }
 
 // [Daniel DOOM] hardware renderer look: each part on its own
@@ -559,48 +547,42 @@ multiitem_t multiitem_gllift[2] = {{0, "Sunk"}, {1, "Lifted"}};
 
 int M_GLAnisoIndex(void)
 {
-    int i;
-
-    for (i = 4; i > 0 && gl_anisotropy < multiitem_glaniso[i].value; --i);
-    return i;
+    return M_GfxAnisoIndex();
 }
 
 void M_CrispyToggleGLColor(int choice)
 {
-    ChangeSettingEnum(&gl_true_color, choice, 2);
+    M_GfxToggleColor(choice);   // [Daniel DOOM] shared with Heretic and Hexen
 }
 
 void M_CrispyToggleGLFilter(int choice)
 {
-    ChangeSettingEnum(&gl_texture_filter, choice, 4);
+    M_GfxToggleFilter(choice);   // [Daniel DOOM] shared with Heretic and Hexen
 }
 
 void M_CrispyToggleGLAniso(int choice)
 {
-    int index = M_GLAnisoIndex();
-
-    ChangeSettingEnum(&index, choice, 5);
-    gl_anisotropy = multiitem_glaniso[index].value;
+    M_GfxToggleAniso(choice);   // [Daniel DOOM] shared with Heretic and Hexen
 }
 
 void M_CrispyToggleGLLight(int choice)
 {
-    ChangeSettingEnum(&gl_smooth_light, choice, 2);
+    M_GfxToggleLight(choice);   // [Daniel DOOM] shared with Heretic and Hexen
 }
 
 void M_CrispyToggleGLPitch(int choice)
 {
-    ChangeSettingEnum(&gl_true_pitch, choice, 2);
+    M_GfxTogglePitch(choice);   // [Daniel DOOM] shared with Heretic and Hexen
 }
 
 void M_CrispyToggleGLSky(int choice)
 {
-    ChangeSettingEnum(&gl_sky_dome, choice, 2);
+    M_GfxToggleSky(choice);   // [Daniel DOOM] shared with Heretic and Hexen
 }
 
 void M_CrispyToggleGLSpriteLift(int choice)
 {
-    ChangeSettingEnum(&gl_sprite_lift, choice, 2);
+    M_GfxToggleLift(choice);   // [Daniel DOOM] shared with Heretic and Hexen
 }
 
 // [Daniel DOOM] gamepad haptic feedback strength
