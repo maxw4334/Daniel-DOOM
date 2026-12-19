@@ -61,6 +61,9 @@ void ST_Drawer (boolean fullscreen, boolean refresh);
 
 // [Daniel DOOM] split screen: one player's numbers along a view's bottom
 void ST_DrawSplitHUD(int playernum, int view_y, int view_h);
+// [Daniel DOOM] local multiplayer: the score line and table
+void ST_DrawScoreLine(int playernum, int view_y);
+void ST_DrawScoreboard(int view_y, int view_h);
 
 // Called when the console player is spawned on each level.
 void ST_Start (void);

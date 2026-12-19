@@ -24,6 +24,7 @@
 #include "doomdef.h" 
 #include "doomkeys.h"
 #include "doomstat.h"
+#include "d_loop.h"
 
 #include "deh_main.h"
 #include "deh_misc.h"
@@ -76,6 +77,7 @@
 
 
 #include "g_game.h"
+#include "mp_game.h"
 #include "alpha_conv.h" // [Daniel DOOM]
 #include "i_touch.h" // [Daniel DOOM] touch controls
 #include "c_console.h" // [Daniel DOOM] pauses like the menu
@@ -1026,8 +1028,10 @@ void G_BuildTiccmd (ticcmd_t* cmd, int maketic)
 extern boolean beta_missing_texture2;
 
 void G_DoLoadLevel (void) 
-{ 
+{
     int             i; 
+
+    B_LevelStart(); // [Daniel DOOM] the bots start afresh
 
     // [crispy] NRFTL / The Master Levels
     if (crispy->havenerve || crispy->havemaster)
@@ -1162,7 +1166,7 @@ void G_DoLoadLevel (void)
     } 
 		 
     // [crispy] update the "singleplayer" variable
-    CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
+    CheckCrispySingleplayer(!demorecording && !demoplayback && (!netgame || D_AllPlayersLocal()));
 
     // [crispy] double ammo
     if (crispy->moreammo && !crispy->singleplayer)
@@ -1490,25 +1494,16 @@ static boolean SplitPressed(const splitpad_t *pad, int button)
         && !(button < MAX_JOY_BUTTONS && (pad->prev_buttons & (1 << button)));
 }
 
-// 0 off, 1 co-op, 2 deathmatch, 3 altdeath: for the next New Game (not
-// saved; -splitscreen sets it too)
-int g_split_mode = 0;
-
-// Start (n > 1) or end (n = 1) split screen: the players, their ticcmds
-// and their views.
-void G_StartSplitScreen(int n)
+// [Daniel DOOM] the check value a ticcmd carries in a game with others
+void G_SetConsistancy(ticcmd_t *cmd, int playernum, int maketic)
 {
-    int i;
+    cmd->consistancy = consistancy[playernum][maketic % BACKUPTICS];
+}
 
-    D_BuildLocalTiccmd = G_BuildSplitTiccmd;
-    D_SetLocalPlayers(n);
-    R_SetSplitViews(n);
-    for (i = 0; i < MAXPLAYERS; i++)
-    {
-        memset(&splitpads[i], 0, sizeof(splitpads[i]));
-    }
-    printf("G_StartSplitScreen: %d player%s on this machine\n", n,
-           n == 1 ? "" : "s");
+// Forget the other players' controller states (a new local game).
+void G_ResetSplitPads(void)
+{
+    memset(splitpads, 0, sizeof(splitpads));
 }
 
 void G_BuildSplitTiccmd(ticcmd_t *cmd, int maketic, int p)
@@ -1578,6 +1573,10 @@ void G_BuildSplitTiccmd(ticcmd_t *cmd, int maketic, int p)
     if (critical->jump && SplitButton(pad, joybjump))
     {
         cmd->arti |= AFLAG_JUMP;
+    }
+    if (crispy->singleplayer && SplitButton(pad, joybcrouch))
+    {
+        cmd->arti |= AFLAG_CROUCH;
     }
 
     if (SplitButton(pad, joybfire))
@@ -1722,7 +1721,7 @@ static void G_CrispyScreenShot()
 static void G_ViewTest(void);
 
 void G_Ticker (void) 
-{ 
+{
     int		i;
     int		buf; 
     ticcmd_t*	cmd;
@@ -1731,6 +1730,8 @@ void G_Ticker (void)
     for (i=0 ; i<MAXPLAYERS ; i++) 
 	if (playeringame[i] && players[i].playerstate == PST_REBORN) 
 	    G_DoReborn (i);
+
+    MP_Ticker(); // [Daniel DOOM] the frag limit
 
     G_ViewTest(); // [Daniel DOOM] -viewtest
 
@@ -1827,7 +1828,7 @@ void G_Ticker (void)
     }
     
     // [crispy] demo sync of revenant tracers and RNG (from prboom-plus)
-    if (paused & 2 || (!demoplayback && (menuactive || consoleactive) && (!netgame || r_split_views > 1)))
+    if (paused & 2 || (!demoplayback && (menuactive || consoleactive) && (!netgame || D_AllPlayersLocal())))
     {
         demostarttic++;
     }
@@ -1956,7 +1957,7 @@ void G_Ticker (void)
 
     // [crispy] no pause at intermission screen during demo playback 
     // to avoid desyncs (from prboom-plus)
-    if ((paused & 2 || (!demoplayback && (menuactive || consoleactive) && (!netgame || r_split_views > 1))) 
+    if ((paused & 2 || (!demoplayback && (menuactive || consoleactive) && (!netgame || D_AllPlayersLocal()))) 
         && gamestate != GS_LEVEL)
     {
     return;
@@ -3238,18 +3239,9 @@ void G_DoNewGame (void)
     // [crispy] reset game speed after demo fast-forward
     singletics = false;
     playeringame[1] = playeringame[2] = playeringame[3] = 0;
-    // [Daniel DOOM] split screen, as chosen in the menu
-    if (g_split_mode > 0)
-    {
-        G_StartSplitScreen(2);
-        netgame = true;
-        deathmatch = g_split_mode - 1;
-        playeringame[1] = true;
-    }
-    else if (r_split_views > 1)
-    {
-        G_StartSplitScreen(1);
-    }
+    // [Daniel DOOM] a local multiplayer game from the Multiplayer menu,
+    // or back to one player
+    MP_SetupNewGame();
     // [crispy] do not reset -respawn, -fast and -nomonsters parameters
     /*
     respawnparm = false;
@@ -4013,7 +4005,7 @@ void G_DoPlayDemo (void)
         S_ChangeMusic(mus_cddemo, true);
     }
     // [crispy] update the "singleplayer" variable
-    CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
+    CheckCrispySingleplayer(!demorecording && !demoplayback && (!netgame || D_AllPlayersLocal()));
 
     // [crispy] demo progress bar
     {

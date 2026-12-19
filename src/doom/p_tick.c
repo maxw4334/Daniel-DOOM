@@ -163,7 +163,7 @@ void P_Ticker (void)
 		
     // pause if in menu and at least one tic has been run
     // [Daniel DOOM] split screen is on one machine: the menu pauses it
-    if ( (!netgame || r_split_views > 1)
+    if ( (!netgame || D_AllPlayersLocal())
 	 && (menuactive || consoleactive)
 	 && !demoplayback
 	 && players[consoleplayer].viewz != 1)

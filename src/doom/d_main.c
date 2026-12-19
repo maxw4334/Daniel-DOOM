@@ -32,6 +32,7 @@
 #include "deh_main.h"
 #include "doomdef.h"
 #include "doomstat.h"
+#include "d_loop.h"
 
 #include "dstrings.h"
 #include "sounds.h"
@@ -71,6 +72,7 @@
 #include "v_snow.h"
 #include "wi_stuff.h"
 #include "st_stuff.h"
+#include "mp_game.h"
 #include "am_map.h"
 #include "net_client.h"
 #include "net_dedicated.h"
@@ -317,6 +319,20 @@ boolean D_Display (void)
             ST_Drawer(false, true);
     }
 
+    // [Daniel DOOM] local multiplayer with one view: the score line, and
+    // the table on the automap or when dead
+    if (gamestate == GS_LEVEL && gametic && MP_Active() && r_split_views < 2)
+    {
+	if (!automapactive || crispy->automapoverlay)
+	    ST_DrawScoreLine (displayplayer, viewwindowy);
+	if (automapactive || players[displayplayer].playerstate == PST_DEAD)
+	    ST_DrawScoreboard (0, SCREENHEIGHT - (automapactive ? 0 : HIRES(ST_HEIGHT)));
+    }
+    // split screen: the table over the automap
+    if (gamestate == GS_LEVEL && gametic && MP_Active() && r_split_views > 1
+     && automapactive)
+	ST_DrawScoreboard (0, SCREENHEIGHT);
+
     // [crispy] in automap overlay mode,
     // the HUD is drawn on top of everything else
     if (gamestate == GS_LEVEL && gametic && !(automapactive && crispy->automapoverlay))
@@ -520,6 +536,7 @@ void D_BindVariables(void)
 
     // [crispy] bind "crispness" config variables
     M_BindIntVariable("beta_original_font",     &beta_original_font);
+    MP_BindVariables(); // [Daniel DOOM]
     M_BindIntVariable("crispy_automapoverlay",  &crispy->automapoverlay);
     M_BindIntVariable("crispy_automaprotate",   &crispy->automaprotate);
     M_BindIntVariable("crispy_automapstats",    &crispy->automapstats);
@@ -869,7 +886,7 @@ void D_DoAdvanceDemo (void)
     paused = false;
     gameaction = ga_nothing;
     // [crispy] update the "singleplayer" variable
-    CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
+    CheckCrispySingleplayer(!demorecording && !demoplayback && (!netgame || D_AllPlayersLocal()));
 
 
     // The Ultimate Doom executable changed the demo sequence to add

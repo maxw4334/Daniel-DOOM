@@ -44,6 +44,7 @@ add_library(doom STATIC
                             m_background.h
             m_crispy.c      m_crispy.h
             m_menu.c        m_menu.h
+            mp_game.c       mp_game.h
             m_random.c      m_random.h
             p_bexptr.c
     p_action3.c

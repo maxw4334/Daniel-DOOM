@@ -79,8 +79,8 @@ boolean G_Responder (event_t*	ev);
 // [Daniel DOOM] split screen
 void G_SplitResponder(const event_t *ev);
 void G_BuildSplitTiccmd(ticcmd_t *cmd, int maketic, int player);
-void G_StartSplitScreen(int n);
-extern int g_split_mode;
+void G_ResetSplitPads(void);
+void G_SetConsistancy(ticcmd_t *cmd, int playernum, int maketic);
 void G_FastResponder (void); // [crispy]
 void G_PrepTiccmd (void); // [crispy]
 

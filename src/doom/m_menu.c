@@ -63,6 +63,7 @@
 #include "sounds.h"
 
 #include "m_menu.h"
+#include "mp_game.h"
 #include "i_glvideo.h" // [Daniel DOOM] I_GL_Active()
 #include "i_vkvideo.h" // [Daniel DOOM] Vulkan presenter, HDR
 #include "m_gfxmenu.h"
@@ -279,6 +280,7 @@ static void M_DrawChangeGame(void);
 static void M_OpenConsole(int choice); // [Daniel DOOM]
 static void M_ChangeDisplayMode(int choice); // [Daniel DOOM]
 static int M_ItemY(const menu_t *menu, int item); // [Daniel DOOM]
+static void M_Multiplayer(int choice); // [Daniel DOOM]
 
 // [crispy] Crispness menu
 static void M_CrispnessCur(int choice);
@@ -302,6 +304,7 @@ enum
     savegame,
     readthis,
     quitdoom,
+    multiplayer, // [Daniel DOOM] the Multiplayer page
     displaymode, // [Daniel DOOM] Display: windowed / fullscreen / exclusive
     main_end
 } main_e;
@@ -315,6 +318,7 @@ menuitem_t MainMenu[]=
     // Another hickup with Special edition.
     {1,"M_RDTHIS",M_ReadThis,'r'},
     {1,"M_QUITG",M_QuitDOOM,'q'},
+    {1,"",M_Multiplayer,'m'}, // [Daniel DOOM] drawn as text
     {2,"",M_ChangeDisplayMode,'d'}, // [Daniel DOOM] drawn as text
 };
 
@@ -324,7 +328,7 @@ menu_t  MainDef =
     NULL,
     MainMenu,
     M_DrawMainMenu,
-    97,63, // [Daniel DOOM] was 64: room for Display above the status bar
+    97,56, // [Daniel DOOM] was 64: room for Multiplayer and Display
     0
 };
 
@@ -710,29 +714,13 @@ enum
     crispness_demotimerdir,
     crispness_demobar,
     crispness_demousetimer,
-
-    crispness_sep_split,
-    crispness_split,
+    crispness_sep_demos_,
 
     crispness4_next,
     crispness4_prev,
     crispness4_end
 } crispness4_e;
 
-
-// [Daniel DOOM] split screen for the next New Game
-static void M_CrispyToggleSplit(int choice)
-{
-    g_split_mode = (g_split_mode + (choice ? 1 : 3)) % 4;
-}
-
-static const char *M_SplitName(void)
-{
-    static const char *const names[] = {"Off", "Co-op", "Deathmatch",
-                                        "Altdeath"};
-
-    return names[g_split_mode & 3];
-}
 
 static menuitem_t Crispness4Menu[]=
 {
@@ -750,7 +738,6 @@ static menuitem_t Crispness4Menu[]=
     {3,"",	M_CrispyToggleDemoBar,'w'},
     {3,"",	M_CrispyToggleDemoUseTimer,'u'},
     {-1,"",0,'\0'},
-    {3,"",	M_CrispyToggleSplit,'s'},
     {1,"",	M_CrispnessNext,'n'},
     {1,"",	M_CrispnessPrev,'p'},
 };
@@ -813,6 +800,8 @@ static menuitem_t Crispness5Menu[]=
     {1,"",	M_CrispnessNext,'n'},
     {1,"",	M_CrispnessPrev,'p'},
 };
+
+
 
 static void M_DrawCrispness5(void);
 
@@ -1619,6 +1608,8 @@ void M_DrawMainMenu(void)
             { "Windowed", "Fullscreen", "Exclusive" };
         char text[48];
 
+        M_WriteText(MainDef.x, M_ItemY(&MainDef, MainDef.numitems - 2) + 1,
+                    "Multiplayer");
         M_snprintf(text, sizeof(text), "Display: %s",
                    names[I_GetDisplayMode()]);
         M_WriteText(MainDef.x, M_ItemY(&MainDef, MainDef.numitems - 1) + 1,
@@ -1626,6 +1617,7 @@ void M_DrawMainMenu(void)
     }
 #endif
 }
+
 
 // [Daniel DOOM] Display: left goes back, right and Enter go forward
 static void M_ChangeDisplayMode(int choice)
@@ -2046,6 +2038,227 @@ static void M_DrawCrispnessTextItem(int y, const char *item, const char *value, 
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * y, crispy_menu_text);
 }
 
+// [Daniel DOOM] The Multiplayer page: split screen and bots on this
+// machine, co-op or deathmatch, and the rules.
+enum
+{
+    mp_sep_players,
+    mp_row_mode,
+    mp_row_humans,
+    mp_row_bots,
+    mp_row_botskill,
+    mp_sep_rules,
+    mp_row_frag,
+    mp_row_time,
+    mp_row_monsters,
+    mp_row_skill,
+    mp_row_map,
+    mp_sep_blank,
+    mp_row_start,
+    mp_row_note1,
+    mp_row_note2,
+    mp_rows_end
+} mp_rows_e;
+
+static int MP_Step(int value, int choice, int n)
+{
+    return (value + (choice ? 1 : n - 1)) % n;
+}
+
+static void MP_Mode(int choice) { mp_mode = MP_Step(mp_mode, choice, 3); }
+static void MP_Humans(int choice)
+{
+    mp_humans = 1 + MP_Step(mp_humans - 1, choice, 2);
+    if (mp_humans + mp_bots > MAXPLAYERS) mp_bots = MAXPLAYERS - mp_humans;
+}
+static void MP_Bots(int choice)
+{
+    mp_bots = MP_Step(mp_bots, choice, MAXPLAYERS - mp_humans + 1);
+}
+static void MP_BotSkill(int choice) { mp_botskill = MP_Step(mp_botskill, choice, 4); }
+
+static const int frag_limits[] = {0, 5, 10, 15, 20, 30, 50, 100};
+static const int time_limits[] = {0, 5, 10, 15, 20, 30, 60};
+
+static int MP_StepList(int value, const int *list, int n, int choice)
+{
+    int i;
+
+    for (i = 0; i < n - 1 && list[i] < value; i++);
+    return list[MP_Step(i, choice, n)];
+}
+
+static void MP_Frag(int choice)
+{
+    mp_fraglimit = MP_StepList(mp_fraglimit, frag_limits, arrlen(frag_limits), choice);
+}
+static void MP_Time(int choice)
+{
+    mp_timelimit = MP_StepList(mp_timelimit, time_limits, arrlen(time_limits), choice);
+}
+static void MP_Monsters(int choice) { (void) choice; mp_monsters = !mp_monsters; }
+static void MP_Skill(int choice) { mp_skill = MP_Step(mp_skill, choice, 5); }
+
+// the map's lump name, or NULL if the IWAD and PWADs do not have it
+static const char *MP_MapLump(int value)
+{
+    static char name[9];
+
+    if (gamemode == commercial)
+    {
+        M_snprintf(name, sizeof(name), "MAP%02d", value % 100);
+    }
+    else
+    {
+        M_snprintf(name, sizeof(name), "E%dM%d", value / 100, value % 100);
+    }
+    return W_CheckNumForName(name) >= 0 ? name : NULL;
+}
+
+static int MP_FirstMap(void)
+{
+    return gamemode == commercial ? 1 : 101;
+}
+
+static void MP_Map(int choice)
+{
+    int v = mp_map, i;
+
+    for (i = 0; i < 600; i++)
+    {
+        if (gamemode == commercial)
+        {
+            v = choice ? (v % 100 >= 99 ? 1 : v % 100 + 1)
+                       : (v % 100 <= 1 ? 99 : v % 100 - 1);
+        }
+        else
+        {
+            int e = v / 100, m = v % 100;
+
+            if (choice)
+            {
+                if (++m > 9) { m = 1; e = e >= 6 ? 1 : e + 1; }
+            }
+            else
+            {
+                if (--m < 1) { m = 9; e = e <= 1 ? 6 : e - 1; }
+            }
+            v = e * 100 + m;
+        }
+        if (MP_MapLump(v) != NULL)
+        {
+            mp_map = v;
+            return;
+        }
+    }
+}
+
+static void MP_Start(int choice)
+{
+    (void) choice;
+    if (MP_MapLump(mp_map) == NULL)
+    {
+        mp_map = MP_FirstMap();
+    }
+    M_ClearMenus();
+    MP_StartGame();
+}
+
+static menuitem_t MultiMenu[] =
+{
+    {-1,"",0,'\0'},
+    {3,"",	MP_Mode,'g'},
+    {3,"",	MP_Humans,'p'},
+    {3,"",	MP_Bots,'b'},
+    {3,"",	MP_BotSkill,'k'},
+    {-1,"",0,'\0'},
+    {3,"",	MP_Frag,'f'},
+    {3,"",	MP_Time,'t'},
+    {3,"",	MP_Monsters,'o'},
+    {3,"",	MP_Skill,'s'},
+    {3,"",	MP_Map,'m'},
+    {-1,"",0,'\0'},
+    {1,"",	MP_Start,'n'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+};
+
+static void M_DrawMultiplayer(void);
+
+static menu_t MultiDef =
+{
+    mp_rows_end,
+    &MainDef,
+    MultiMenu,
+    M_DrawMultiplayer,
+    48, 28,
+    mp_row_start
+};
+
+static void M_Multiplayer(int choice)
+{
+    (void) choice;
+    if (netgame && !MP_Active())
+    {
+        M_StartMessage(DEH_String(NEWGAME), NULL, false);
+        return;
+    }
+    if (MP_MapLump(mp_map) == NULL)
+    {
+        mp_map = MP_FirstMap();
+    }
+    M_SetupNextMenu(&MultiDef);
+}
+
+static void M_DrawMultiplayer(void)
+{
+    static const char *const modes[] = {"Co-op", "Deathmatch", "Altdeath"};
+    static const char *const botskills[] = {"Easy", "Normal", "Hard",
+                                            "Nightmare"};
+    static const char *const skills[] = {"I'm too young to die",
+        "Hey, not too rough", "Hurt me plenty", "Ultra-Violence",
+        "Nightmare!"};
+    const boolean dm = mp_mode != 0;
+    char text[32];
+    const char *lump = MP_MapLump(mp_map);
+
+    M_DrawCrispnessBackground();
+    M_DrawCrispnessHeader("Multiplayer");
+
+    M_DrawCrispnessSeparator(mp_sep_players, "Players");
+    M_DrawCrispnessTextItem(mp_row_mode, "Game", modes[mp_mode % 3], true);
+    M_DrawCrispnessTextItem(mp_row_humans, "Players at this PC",
+                            mp_humans > 1 ? "2 (split screen)" : "1", true);
+    M_snprintf(text, sizeof(text), "%d", mp_bots);
+    M_DrawCrispnessTextItem(mp_row_bots, "Bots", text, true);
+    M_DrawCrispnessTextItem(mp_row_botskill, "Bot Skill",
+                            botskills[mp_botskill & 3], mp_bots > 0);
+
+    M_DrawCrispnessSeparator(mp_sep_rules, "Rules");
+    if (mp_fraglimit > 0)
+        M_snprintf(text, sizeof(text), "%d", mp_fraglimit);
+    else
+        M_StringCopy(text, "None", sizeof(text));
+    M_DrawCrispnessTextItem(mp_row_frag, "Frag Limit", text, dm);
+    if (mp_timelimit > 0)
+        M_snprintf(text, sizeof(text), "%d min", mp_timelimit);
+    else
+        M_StringCopy(text, "None", sizeof(text));
+    M_DrawCrispnessTextItem(mp_row_time, "Time Limit", text, dm);
+    M_DrawCrispnessTextItem(mp_row_monsters, "Monsters",
+                            !dm || mp_monsters ? "On" : "Off", dm);
+    M_DrawCrispnessTextItem(mp_row_skill, "Skill", skills[mp_skill % 5], true);
+    M_DrawCrispnessTextItem(mp_row_map, "Map", lump ? lump : "-", true);
+
+    M_DrawCrispnessGoto(mp_row_start, "Start Game");
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * mp_row_note1,
+                mp_humans > 1 ? "Player 2 plays on a controller."
+                              : "Bots fight you in deathmatch,");
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * mp_row_note2,
+                mp_humans > 1 ? "The automap shows the scores."
+                              : "help you in co-op.");
+}
+
 static void M_DrawCrispness5(void)
 {
     const boolean opl = snd_musicdevice == SNDDEVICE_SB
@@ -2338,9 +2551,6 @@ static void M_DrawCrispness4(void)
     M_DrawCrispnessMultiItem(crispness_demotimerdir, "Playback Timer Direction", multiitem_demotimerdir, crispy->demotimerdir + 1, crispy->demotimer & DEMOTIMER_PLAYBACK);
     M_DrawCrispnessItem(crispness_demobar, "Show Demo Progress Bar", crispy->demobar, true);
     M_DrawCrispnessItem(crispness_demousetimer, "\"Use\" Button Timer", crispy->btusetimer, true);
-
-    M_DrawCrispnessSeparator(crispness_sep_split, "Split Screen (2nd player on a controller)");
-    M_DrawCrispnessTextItem(crispness_split, "Next New Game", M_SplitName(), true);
 
     M_DrawCrispnessGoto(crispness4_next, "Next Page >");
     M_DrawCrispnessGoto(crispness4_prev, "< Prev Page");
@@ -4018,7 +4228,7 @@ static void M_DrawOPLDev(void)
 static boolean M_ShortRow(const menu_t *menu, int item)
 {
     return (menu == &OptionsDef && item >= changegame)
-        || (menu == &MainDef && item == menu->numitems - 1);
+        || (menu == &MainDef && item >= menu->numitems - 2);
 }
 
 static int M_ItemY(const menu_t *menu, int item)
@@ -4272,7 +4482,8 @@ void M_Init (void)
                   && W_CheckNumForName("HELP") >= 0))
     {
         MainMenu[readthis] = MainMenu[quitdoom];
-        MainMenu[quitdoom] = MainMenu[displaymode]; // [Daniel DOOM]
+        MainMenu[quitdoom] = MainMenu[multiplayer]; // [Daniel DOOM]
+        MainMenu[multiplayer] = MainMenu[displaymode];
         MainDef.numitems--;
         MainDef.y += 8;
         NewDef.prevMenu = &MainDef;

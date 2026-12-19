@@ -689,6 +689,13 @@ static void SinglePlayerClear(ticcmd_set_t *set)
     }
 }
 
+// [Daniel DOOM] every player is on this machine (split screen, bots):
+// options that could desync a network game are safe
+boolean D_AllPlayersLocal(void)
+{
+    return !net_client_connected && d_local_players > 1;
+}
+
 // [Daniel DOOM] start or end split screen without restarting
 void D_SetLocalPlayers(int n)
 {

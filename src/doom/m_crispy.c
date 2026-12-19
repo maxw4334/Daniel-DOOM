@@ -19,6 +19,7 @@
 
 #include "crispy.h"
 #include "doomstat.h"
+#include "d_loop.h"
 #include "i_input.h" // [crispy] start/stop text input
 #include "m_menu.h" // [crispy] M_SetDefaultDifficulty()
 #include "p_local.h" // [crispy] thinkercap
@@ -389,7 +390,7 @@ void M_CrispyToggleFreeaim(int choice)
     ChangeSettingEnum(&crispy->freeaim, choice, NUM_FREEAIMS);
 
     // [crispy] update the "critical" struct
-    CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
+    CheckCrispySingleplayer(!demorecording && !demoplayback && (!netgame || D_AllPlayersLocal()));
 }
 
 static void M_CrispyToggleSkyHook (void)
@@ -657,7 +658,7 @@ void M_CrispyToggleJumping(int choice)
     ChangeSettingEnum(&crispy->jump, choice, NUM_JUMPS);
 
     // [crispy] update the "critical" struct
-    CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
+    CheckCrispySingleplayer(!demorecording && !demoplayback && (!netgame || D_AllPlayersLocal()));
 }
 
 void M_CrispyToggleLeveltime(int choice)
@@ -696,7 +697,7 @@ void M_CrispyToggleOverunder(int choice)
     crispy->overunder = !crispy->overunder;
 
     // [crispy] update the "critical" struct
-    CheckCrispySingleplayer(!demorecording && !demoplayback && !netgame);
+    CheckCrispySingleplayer(!demorecording && !demoplayback && (!netgame || D_AllPlayersLocal()));
 }
 
 void M_CrispyTogglePitch(int choice)

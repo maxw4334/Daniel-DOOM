@@ -27,6 +27,7 @@
 #include "i_timer.h"
 #include "i_video.h"
 #include "g_game.h"
+#include "mp_game.h"
 #include "doomdef.h"
 #include "doomstat.h"
 #include "w_checksum.h"
@@ -247,11 +248,9 @@ void D_ConnectNetGame(void)
     // controller.  With -deathmatch or -altdeath, against each other.
     //
 
-    if (!netgame && M_CheckParm("-splitscreen") > 0)
+    if (!netgame)
     {
-        G_StartSplitScreen(2);
-        g_split_mode = 1 + deathmatch;
-        netgame = true;
+        MP_CommandLine();
     }
 }
 

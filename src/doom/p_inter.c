@@ -39,6 +39,7 @@
 #include "s_sound.h"
 
 #include "p_inter.h"
+#include "mp_game.h"
 #include "p_haptic.h" // [Daniel DOOM]
 
 
@@ -798,6 +799,9 @@ P_KillMobj
 	// count environment kills against you
 	if (!source)	
 	    target->player->frags[target->player-players]++;
+	// [Daniel DOOM] the score
+	MP_PlayerKilled(target->player - players,
+	                source && source->player ? source->player - players : -1);
 			
 	target->flags &= ~MF_SOLID;
 	target->player->playerstate = PST_DEAD;

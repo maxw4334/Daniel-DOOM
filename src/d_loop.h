@@ -60,6 +60,7 @@ void D_RegisterLoopCallbacks(loop_interface_t *i);
 extern int d_local_players;
 extern void (*D_BuildLocalTiccmd)(ticcmd_t *cmd, int maketic, int player);
 void D_SetLocalPlayers(int n);
+boolean D_AllPlayersLocal(void);
 
 // Create any new ticcmds and broadcast to other players.
 void NetUpdate (void);
