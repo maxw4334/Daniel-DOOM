@@ -49,7 +49,22 @@ public class LauncherActivity extends Activity {
         {"plutonia.wad", "The Plutonia Experiment", ""},
         {"freedoom1.wad", "Freedoom: Phase 1", ""},
         {"freedoom2.wad", "Freedoom: Phase 2", ""},
+        {"heretic.wad", "Heretic", "heretic"},
+        {"heretic1.wad", "Heretic (shareware)", "heretic"},
+        {"hexen.wad", "Hexen", "hexen"},
+        {"strife1.wad", "Strife", "strife"},
     };
+
+    // The game library for an IWAD: Doom's (libmain.so) unless it is
+    // Heretic, Hexen or Strife.
+    private static String libraryFor(String name) {
+        for (String[] i : IWADS) {
+            if (i[0].equalsIgnoreCase(name) && !i[2].isEmpty() && !i[2].equals("beta")) {
+                return "main_" + i[2];
+            }
+        }
+        return "main";
+    }
     // Any of these gives the press beta its sounds and music.
     // Console versions, played from the player's own disc image or
     // cartridge over a PC IWAD: file endings, label, switch, IWAD needed.
@@ -318,7 +333,8 @@ public class LauncherActivity extends Activity {
         }
         if (games.getChildCount() == 0) {
             games.addView(text("Add an IWAD (DOOM.WAD, DOOM2.WAD, TNT.WAD, "
-                    + "PLUTONIA.WAD…) to play.", 15, Color.WHITE));
+                    + "PLUTONIA.WAD, HERETIC.WAD, HEXEN.WAD, STRIFE1.WAD…) to play.",
+                    15, Color.WHITE));
         }
 
         for (File f : listFiles()) {
@@ -385,7 +401,8 @@ public class LauncherActivity extends Activity {
         }
         int vi = version.getSelectedItemPosition();
         getPreferences(MODE_PRIVATE).edit().putInt("version", vi).apply();
-        if (vi > 0 && betaSource == null && consoleSwitch == null) {
+        final String lib = libraryFor(iwad.getName());
+        if (vi > 0 && betaSource == null && consoleSwitch == null && lib.equals("main")) {
             args.add("-gameversion");
             args.add(VERSIONS[vi][1]);
         }
@@ -407,6 +424,7 @@ public class LauncherActivity extends Activity {
         }
         Intent i = new Intent(this, GameActivity.class);
         i.putExtra("args", args.toArray(new String[0]));
+        i.putExtra("lib", lib);
         startActivity(i);
     }
 

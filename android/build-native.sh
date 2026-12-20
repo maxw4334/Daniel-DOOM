@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build Daniel DOOM's native libraries for Android (arm64-v8a):
-# libSDL2.so, libSDL2_mixer.so and libmain.so (the game, FluidSynth linked
-# in statically), and put them, with GeneralUser GS, where Gradle finds them.
+# libSDL2.so, libSDL2_mixer.so and libmain.so (Doom; Heretic, Hexen and
+# Strife in libmain_<game>.so; FluidSynth linked in statically), and put them, with GeneralUser GS, where Gradle finds them.
 #
 # Needs: the Android NDK (ANDROID_NDK_HOME, or $ANDROID_HOME/ndk/<version>),
 # cmake, curl, and FluidSynth's sources fetched by ../win-deps/fluidsynth.sh.
@@ -94,11 +94,13 @@ cmake -S "$ROOT" -B deps/build-game-$ABI $NDKFLAGS \
     -DENABLE_SDL2_NET=OFF -DFluidSynth_DIR=$P \
     -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON \
     -DCMAKE_DISABLE_FIND_PACKAGE_SampleRate=ON
-cmake --build deps/build-game-$ABI -j$JOBS --target main
+cmake --build deps/build-game-$ABI -j$JOBS --target main main_heretic main_hexen main_strife
 
 L=app/src/main/jniLibs/$ABI
 mkdir -p $L
-cp $P/lib/libSDL2.so $P/lib/libSDL2_mixer.so deps/build-game-$ABI/src/libmain.so $L/
+cp $P/lib/libSDL2.so $P/lib/libSDL2_mixer.so deps/build-game-$ABI/src/libmain.so \
+   deps/build-game-$ABI/src/libmain_heretic.so deps/build-game-$ABI/src/libmain_hexen.so \
+   deps/build-game-$ABI/src/libmain_strife.so $L/
 "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip $L/*.so
 
 # The SoundFont travels as an asset; the app copies it out on first run.

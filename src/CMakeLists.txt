@@ -227,6 +227,21 @@ if(MSVC)
                           LINK_FLAGS "/MANIFEST:NO")
 endif()
 
+# [Daniel DOOM] Android: Heretic, Hexen and Strife are libraries too,
+# which the app's game activity loads in place of libmain.so.
+if(ANDROID)
+    foreach(G heretic hexen strife)
+        if(G STREQUAL "hexen")
+            add_library(main_${G} SHARED ${SOURCE_FILES})
+        else()
+            add_library(main_${G} SHARED ${SOURCE_FILES_WITH_DEH})
+        endif()
+        target_include_directories(main_${G} PRIVATE ${GAME_INCLUDE_DIRS})
+        target_link_libraries(main_${G} ${G} ${EXTRA_LIBS} c++_static c++abi android log)
+        set_target_properties(main_${G} PROPERTIES COMPILE_FLAGS "${SDL_FLAGS}")
+    endforeach()
+endif()
+
 if(WIN32)
     add_executable("${PROGRAM_PREFIX}heretic" WIN32 ${SOURCE_FILES_WITH_DEH} "${CMAKE_CURRENT_BINARY_DIR}/heretic-res.rc")
 else()

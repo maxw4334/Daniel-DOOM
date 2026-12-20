@@ -4230,7 +4230,10 @@ static void M_DrawOPLDev(void)
 static boolean M_ShortRow(const menu_t *menu, int item)
 {
     return (menu == &OptionsDef && item >= changegame)
-        || (menu == &MainDef && item >= menu->numitems - 2);
+#ifndef __ANDROID__
+        || (menu == &MainDef && item >= menu->numitems - 2)
+#endif
+        ;
 }
 
 static int M_ItemY(const menu_t *menu, int item)
@@ -4496,9 +4499,10 @@ void M_Init (void)
     }
 
 #ifdef __ANDROID__
-    // [Daniel DOOM] No Display item on Android: it is always the last row
-    MainDef.numitems--;
-    MainDef.y += 1;
+    // [Daniel DOOM] No Display item on Android (always full screen), and
+    // no Multiplayer yet: they are the last two rows
+    MainDef.numitems -= 2;
+    MainDef.y += 8;
 #endif
 
     // [crispy] Sigil

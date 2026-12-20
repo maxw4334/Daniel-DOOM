@@ -197,6 +197,10 @@ static boolean WantVulkan(void)
     //
     // Show the software renderer's frames without Vulkan.
     //
+#ifdef __ANDROID__
+    // the touch controls are drawn with SDL's renderer
+    return false;
+#endif
     return vid_vulkan && !vk_unavailable && !M_ParmExists("-novulkan");
 }
 
