@@ -2448,7 +2448,7 @@ void ST_DrawScoreLine(int playernum, int view_y)
 void ST_DrawScoreboard(int view_y, int view_h)
 {
     int order[MAXPLAYERS], n = 0, i, j, y;
-    const int x = ORIGWIDTH / 2 - 120;
+    const int x = ORIGWIDTH / 2 - 136;
     char text[64];
 
     for (i = 0; i < MAXPLAYERS; i++)
@@ -2476,16 +2476,16 @@ void ST_DrawScoreboard(int view_y, int view_h)
     }
     if (deathmatch)
     {
-        SplitText(x + 98, y, "Frags");
-        SplitText(x + 136, y, "Deaths");
-        SplitText(x + 180, y, "Suicides");
+        SplitText(x + 96, y, "Frags");
+        SplitText(x + 146, y, "Deaths");
+        SplitText(x + 202, y, "Suicides");
     }
     else
     {
-        SplitText(x + 98, y, "Kills");
-        SplitText(x + 132, y, "Items");
-        SplitText(x + 164, y, "Secrets");
-        SplitText(x + 204, y, "Deaths");
+        SplitText(x + 92, y, "Kills");
+        SplitText(x + 140, y, "Items");
+        SplitText(x + 186, y, "Secrets");
+        SplitText(x + 246, y, "Deaths");
     }
     for (i = 0; i < n; i++)
     {
@@ -2500,9 +2500,9 @@ void ST_DrawScoreboard(int view_y, int view_h)
             M_snprintf(text, sizeof(text), "%d", MP_Frags(p));
             SplitText(x + 104, y, text);
             M_snprintf(text, sizeof(text), "%d", MP_Deaths(p));
-            SplitText(x + 142, y, text);
+            SplitText(x + 158, y, text);
             M_snprintf(text, sizeof(text), "%d", MP_Suicides(p));
-            SplitText(x + 186, y, text);
+            SplitText(x + 218, y, text);
         }
         else
         {
@@ -2510,13 +2510,13 @@ void ST_DrawScoreboard(int view_y, int view_h)
                        MP_PlayerName(p));
             SplitText(x, y, text);
             M_snprintf(text, sizeof(text), "%d", players[p].killcount);
-            SplitText(x + 104, y, text);
+            SplitText(x + 98, y, text);
             M_snprintf(text, sizeof(text), "%d", players[p].itemcount);
-            SplitText(x + 138, y, text);
+            SplitText(x + 152, y, text);
             M_snprintf(text, sizeof(text), "%d", players[p].secretcount);
-            SplitText(x + 170, y, text);
+            SplitText(x + 204, y, text);
             M_snprintf(text, sizeof(text), "%d", MP_Deaths(p));
-            SplitText(x + 210, y, text);
+            SplitText(x + 258, y, text);
         }
     }
     if (deathmatch && mp_fraglimit > 0)

@@ -4358,7 +4358,7 @@ void M_Drawer (void)
     
     // DRAW SKULL
     if (currentMenu == CrispnessMenus[crispness_cur]
-     || currentMenu == &LaunchDef) // [Daniel DOOM]
+     || currentMenu == &LaunchDef || currentMenu == &MultiDef) // [Daniel DOOM]
     {
 	char item[4];
 	M_snprintf(item, sizeof(item), "%s>", whichSkull ? crstr[CR_NONE] : crstr[CR_DARK]);

@@ -305,6 +305,12 @@ void MP_Ticker(void)
 
 typedef struct
 {
+    int next_sector;    // -1: none
+    line_t *via;
+} navstep_t;
+
+typedef struct
+{
     int strafe_dir, strafe_until;
     int reaction;           // tics before it may fire at a new enemy
     mobj_t *enemy;
@@ -317,9 +323,19 @@ typedef struct
     int roam_until;
     int weapon_check;
     int use_wait;
+    boolean have_goal;
+    fixed_t goal_x, goal_y;
+    int replan;
+    navstep_t step;
+    int step_from, step_time;
+    mobj_t *goal_mo;            // the item or player it is going for
+    mobj_t *avoid;              // a goal it could not reach, for a while
+    int avoid_until;
 } bot_t;
 
 static bot_t bots[MAXPLAYERS];
+
+
 
 static const struct
 {
@@ -339,9 +355,12 @@ static int Rand(int n)
     return n > 0 ? rand() % n : 0;
 }
 
+static void NavReset(void);
+
 void B_LevelStart(void)
 {
     memset(bots, 0, sizeof(bots));
+    NavReset();             // the map is read at the first bot tic
 }
 
 static boolean Hostile(const player_t *self, const mobj_t *mo)
@@ -446,43 +465,6 @@ static int Want(const player_t *p, const mobj_t *mo)
     }
 }
 
-static mobj_t *FindItem(player_t *self)
-{
-    mobj_t *best = NULL;
-    int best_score = 0;
-    thinker_t *th;
-
-    for (th = thinkercap.next; th != &thinkercap; th = th->next)
-    {
-        mobj_t *mo;
-        fixed_t d;
-        int want, score;
-
-        if (th->function.acp1 != (actionf_p1) P_MobjThinker)
-        {
-            continue;
-        }
-        mo = (mobj_t *) th;
-        if (!(mo->flags & MF_SPECIAL) || (want = Want(self, mo)) == 0)
-        {
-            continue;
-        }
-        d = P_AproxDistance(mo->x - self->mo->x, mo->y - self->mo->y)
-            >> FRACBITS;
-        if (d > 1500)
-        {
-            continue;
-        }
-        score = want * 1000 / (d + 200);
-        if (score > best_score && abs(mo->z - self->mo->z) < 128 * FRACUNIT
-         && P_CheckSight(self->mo, mo))
-        {
-            best = mo;
-            best_score = score;
-        }
-    }
-    return best;
-}
 
 static boolean HasAmmo(const player_t *p, weapontype_t w, int need)
 {
@@ -543,20 +525,495 @@ static int AngleOff(const player_t *p, angle_t want)
     return abs(delta) * 360 / 65536;
 }
 
+// --- the bots' map: routes over sectors ----------------------------------------
+//
+// Sectors are the places, two-sided lines the ways between them.  A way
+// is open when the step up is one a player can climb (24) and the gap
+// between floor and ceiling fits a player (56); a door (a sector with a
+// door line a player opens with use) and a lift (a sector a lift line
+// lowers) are open too, the bot pressing use on them.  Teleport lines
+// lead to the sector of their destination.  Routes are the cheapest by
+// distance (Dijkstra), floors that hurt counting four times.
+
+#define NAV_MAXPATH 96
+
+
+static byte *nav_flags;         // per sector
+static int *nav_tele_dest;      // per line: destination sector, or -1
+static int nav_numsectors;
+static int *nav_dist, *nav_prev;
+static line_t **nav_prevline;
+static byte *nav_done;
+
+#define NAV_DOOR 1
+#define NAV_LIFT 2
+
+static boolean IsDoorSpecial(int s)
+{
+    switch (s)
+    {
+        case 1: case 26: case 27: case 28: case 31: case 32: case 33:
+        case 34: case 117: case 118:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static boolean IsLiftSpecial(int s)
+{
+    switch (s)
+    {
+        case 10: case 21: case 62: case 88: case 120: case 121: case 122:
+        case 123:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static boolean IsTeleportSpecial(int s)
+{
+    return s == 39 || s == 97;
+}
+
+static int SectorIndex(const sector_t *s)
+{
+    return (int) (s - sectors);
+}
+
+static void NavReset(void)
+{
+    nav_numsectors = -1;
+}
+
+static void NavLevelStart(void)
+{
+    thinker_t *th;
+    int i;
+
+    free(nav_flags);
+    free(nav_tele_dest);
+    free(nav_dist);
+    free(nav_prev);
+    free(nav_prevline);
+    free(nav_done);
+    nav_numsectors = numsectors;
+    nav_flags = calloc(numsectors + 1, 1);
+    nav_dist = malloc((numsectors + 1) * sizeof(int));
+    nav_prev = malloc((numsectors + 1) * sizeof(int));
+    nav_prevline = malloc((numsectors + 1) * sizeof(line_t *));
+    nav_done = malloc(numsectors + 1);
+    nav_tele_dest = malloc((numlines + 1) * sizeof(int));
+
+    for (i = 0; i < numlines; i++)
+    {
+        line_t *l = &lines[i];
+        int k;
+
+        nav_tele_dest[i] = -1;
+        if (IsDoorSpecial(l->special) && l->backsector != NULL)
+        {
+            nav_flags[SectorIndex(l->backsector)] |= NAV_DOOR;
+        }
+        if (IsLiftSpecial(l->special) && l->tag != 0)
+        {
+            for (k = 0; k < numsectors; k++)
+            {
+                if (sectors[k].tag == l->tag)
+                {
+                    nav_flags[k] |= NAV_LIFT;
+                }
+            }
+        }
+        if (IsTeleportSpecial(l->special))
+        {
+            for (th = thinkercap.next; th != &thinkercap; th = th->next)
+            {
+                mobj_t *m;
+
+                if (th->function.acp1 != (actionf_p1) P_MobjThinker)
+                {
+                    continue;
+                }
+                m = (mobj_t *) th;
+                if (m->type == MT_TELEPORTMAN
+                 && m->subsector->sector->tag == l->tag)
+                {
+                    nav_tele_dest[i] = SectorIndex(m->subsector->sector);
+                    break;
+                }
+            }
+        }
+    }
+}
+
+// The cost of going from sector a into b through line l, or -1.
+static int WayCost(const sector_t *a, const sector_t *b, const line_t *l)
+{
+    const int ia = SectorIndex(a), ib = SectorIndex(b);
+    const boolean lift = (nav_flags[ia] | nav_flags[ib]) & NAV_LIFT;
+    const boolean door = nav_flags[ib] & NAV_DOOR;
+    const fixed_t floor = MAX(a->floorheight, b->floorheight);
+    const fixed_t ceil = MIN(a->ceilingheight, b->ceilingheight);
+    int cost;
+
+    if (l->flags & ML_BLOCKING)
+    {
+        return -1;
+    }
+    // walk-over lines that stop crushers and perpetual lifts: routes go
+    // around them, as a player who wants the machine running would
+    switch (l->special)
+    {
+        case 54: case 57: case 74: case 89:
+            return -1;
+        default:
+            break;
+    }
+    if (b->floorheight - a->floorheight > 24 * FRACUNIT && !lift)
+    {
+        return -1;
+    }
+    if (ceil - floor < 56 * FRACUNIT && !door && !lift)
+    {
+        return -1;
+    }
+    cost = P_AproxDistance(b->soundorg.x - a->soundorg.x,
+                           b->soundorg.y - a->soundorg.y) >> FRACBITS;
+    cost += 16;
+    if (HurtingFloor(b))
+    {
+        cost = cost * 4 + 256;
+    }
+    if (door || lift)
+    {
+        cost += 64;
+    }
+    return cost;
+}
+
+// The route from sector `from` to `to`: the first step's sector and line.
+static boolean NavPlan(int from, int to, navstep_t *first, int *length)
+{
+    int i, n;
+
+    if (nav_flags == NULL || nav_numsectors != numsectors
+     || from < 0 || to < 0 || from >= numsectors || to >= numsectors)
+    {
+        return false;
+    }
+    for (i = 0; i < numsectors; i++)
+    {
+        nav_dist[i] = INT_MAX;
+        nav_prev[i] = -1;
+        nav_prevline[i] = NULL;
+        nav_done[i] = 0;
+    }
+    nav_dist[from] = 0;
+    for (n = 0; n < numsectors; n++)
+    {
+        int cur = -1, best = INT_MAX;
+        sector_t *s;
+
+        for (i = 0; i < numsectors; i++)
+        {
+            if (!nav_done[i] && nav_dist[i] < best)
+            {
+                best = nav_dist[i];
+                cur = i;
+            }
+        }
+        if (cur < 0 || cur == to)
+        {
+            break;
+        }
+        nav_done[cur] = 1;
+        s = &sectors[cur];
+        for (i = 0; i < s->linecount; i++)
+        {
+            line_t *l = s->lines[i];
+            const int li = (int) (l - lines);
+            sector_t *other;
+            int c, o;
+
+            // a teleport line, crossed from its front
+            if (nav_tele_dest[li] >= 0 && l->frontsector == s)
+            {
+                o = nav_tele_dest[li];
+                c = 64;
+                if (!nav_done[o] && best + c < nav_dist[o])
+                {
+                    nav_dist[o] = best + c;
+                    nav_prev[o] = cur;
+                    nav_prevline[o] = l;
+                }
+                continue;
+            }
+            if (l->backsector == NULL)
+            {
+                continue;
+            }
+            other = l->frontsector == s ? l->backsector : l->frontsector;
+            o = SectorIndex(other);
+            if (o == cur || nav_done[o] || (c = WayCost(s, other, l)) < 0)
+            {
+                continue;
+            }
+            if (best + c < nav_dist[o])
+            {
+                nav_dist[o] = best + c;
+                nav_prev[o] = cur;
+                nav_prevline[o] = l;
+            }
+        }
+    }
+    if (nav_dist[to] == INT_MAX)
+    {
+        return false;
+    }
+    // walk back to the step after `from`
+    n = 0;
+    for (i = to; nav_prev[i] != from && nav_prev[i] >= 0; i = nav_prev[i])
+    {
+        if (++n > numsectors)
+        {
+            return false;
+        }
+    }
+    if (to == from)
+    {
+        first->next_sector = -1;
+        first->via = NULL;
+    }
+    else
+    {
+        first->next_sector = i;
+        first->via = nav_prevline[i];
+    }
+    *length = nav_dist[to];
+    return true;
+}
+
+// A point just past line l, going from sector `from` into the other side.
+static void PastLine(const line_t *l, const sector_t *from, fixed_t *x, fixed_t *y)
+{
+    const fixed_t mx = l->v1->x + l->dx / 2, my = l->v1->y + l->dy / 2;
+    const fixed_t len = P_AproxDistance(l->dx, l->dy);
+    fixed_t nx = -l->dy, ny = l->dx;      // to the back side
+
+    if (len > 0)
+    {
+        nx = FixedDiv(nx, len);
+        ny = FixedDiv(ny, len);
+    }
+    if (l->frontsector != from)
+    {
+        nx = -nx;
+        ny = -ny;
+    }
+    *x = mx + nx * 40;
+    *y = my + ny * 40;
+}
+
+// Choose where to go when nothing is in sight: the most wanted item on
+// the map, an opponent to hunt, where one was last seen, or anywhere.
+static boolean ChooseGoal(player_t *p, bot_t *b, fixed_t *gx, fixed_t *gy)
+{
+    mobj_t *mo = p->mo, *best = NULL;
+    int best_score = 0, i;
+    thinker_t *th;
+
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    {
+        mobj_t *m;
+        int want, d, score;
+
+        if (th->function.acp1 != (actionf_p1) P_MobjThinker)
+        {
+            continue;
+        }
+        m = (mobj_t *) th;
+        if (!(m->flags & MF_SPECIAL) || (want = Want(p, m)) == 0
+         || (m == b->avoid && leveltime < b->avoid_until))
+        {
+            continue;
+        }
+        d = P_AproxDistance(m->x - mo->x, m->y - mo->y) >> FRACBITS;
+        score = want * 1000 / (d + 400);
+        if (score > best_score)
+        {
+            best = m;
+            best_score = score;
+        }
+    }
+    // in deathmatch, hunt the nearest opponent when armed and well
+    if (deathmatch && p->health > 50 && BestWeapon(p, 512 * FRACUNIT) > wp_pistol)
+    {
+        for (i = 0; i < MAXPLAYERS; i++)
+        {
+            mobj_t *e = players[i].mo;
+            int d, score;
+
+            if (!playeringame[i] || !Hostile(p, e))
+            {
+                continue;
+            }
+            d = P_AproxDistance(e->x - mo->x, e->y - mo->y) >> FRACBITS;
+            score = 45 * 1000 / (d + 400);
+            if (score > best_score)
+            {
+                best = e;
+                best_score = score;
+            }
+        }
+    }
+    b->goal_mo = best;
+    if (best != NULL)
+    {
+        *gx = best->x;
+        *gy = best->y;
+        return true;
+    }
+    if (b->have_last && leveltime - b->last_seen < 15 * TICRATE)
+    {
+        *gx = b->last_x;
+        *gy = b->last_y;
+        return true;
+    }
+    if (numsectors > 0)
+    {
+        const sector_t *s = &sectors[Rand(numsectors)];
+
+        *gx = s->soundorg.x;
+        *gy = s->soundorg.y;
+        return true;
+    }
+    return false;
+}
+
+// Whether a mobj is still in the world (taken items are removed, and
+// their memory freed, so a kept pointer is checked against the list).
+static boolean MobjExists(const mobj_t *m)
+{
+    thinker_t *th;
+
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    {
+        if ((const mobj_t *) th == m)
+        {
+            return th->function.acp1 == (actionf_p1) P_MobjThinker;
+        }
+    }
+    return false;
+}
+
+// Follow the route to the bot's goal.  Returns false when there is none.
+static boolean NavSteer(player_t *p, bot_t *b, ticcmd_t *cmd, int *forward,
+                        int skill)
+{
+    mobj_t *mo = p->mo;
+    sector_t *here = mo->subsector->sector;
+    const int cur = SectorIndex(here);
+    navstep_t step;
+    fixed_t tx, ty;
+    int length;
+    angle_t want;
+
+    if (leveltime >= b->replan)
+    {
+        b->have_goal = ChooseGoal(p, b, &b->goal_x, &b->goal_y);
+        b->replan = leveltime + 2 * TICRATE + Rand(TICRATE);
+        b->step_time = 0;
+    }
+    if (!b->have_goal)
+    {
+        return false;
+    }
+    if (b->goal_mo != NULL)
+    {
+        // the item was taken, or the player moved
+        if (!MobjExists(b->goal_mo)
+         || ((b->goal_mo->flags & MF_SPECIAL) == 0 && b->goal_mo->player == NULL))
+        {
+            b->have_goal = false;
+            b->replan = leveltime;
+            return false;
+        }
+        b->goal_x = b->goal_mo->x;
+        b->goal_y = b->goal_mo->y;
+    }
+    // the route is worked out again on entering a sector, or each second
+    if (cur != b->step_from || leveltime >= b->step_time)
+    {
+        if (!NavPlan(cur, SectorIndex(R_PointInSubsector(b->goal_x,
+                                                         b->goal_y)->sector),
+                     &b->step, &length))
+        {
+            // no way there: something else, for a while
+            b->have_goal = false;
+            b->avoid = b->goal_mo;
+            b->avoid_until = leveltime + 20 * TICRATE;
+            b->replan = leveltime;
+            return false;
+        }
+        b->step_from = cur;
+        b->step_time = leveltime + TICRATE;
+    }
+    step = b->step;
+    if (step.next_sector < 0)
+    {
+        tx = b->goal_x;
+        ty = b->goal_y;
+        if (P_AproxDistance(tx - mo->x, ty - mo->y) < 32 * FRACUNIT)
+        {
+            b->have_goal = false;
+            b->replan = leveltime;
+        }
+    }
+    else
+    {
+        const sector_t *next = &sectors[step.next_sector];
+
+        PastLine(step.via, here, &tx, &ty);
+        // doors and lifts in the way: press use on them
+        if (P_AproxDistance(tx - mo->x, ty - mo->y) < 128 * FRACUNIT
+         && ((nav_flags[step.next_sector] & NAV_DOOR
+              && next->ceilingheight - next->floorheight < 56 * FRACUNIT)
+          || (nav_flags[step.next_sector] & NAV_LIFT
+              && next->floorheight - here->floorheight > 24 * FRACUNIT)))
+        {
+            if (leveltime % 12 == 0)
+            {
+                cmd->buttons |= BT_USE;
+            }
+        }
+    }
+    want = R_PointToAngle2(mo->x, mo->y, tx, ty);
+    TurnTo(cmd, p, want, skills[skill].turn);
+    *forward = AngleOff(p, want) < 45 ? forwardmove[1]
+             : AngleOff(p, want) < 100 ? forwardmove[0] : 0;
+    return true;
+}
+
 void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
 {
     player_t *const p = &players[playernum];
     bot_t *const b = &bots[playernum];
     const int skill = mp_botskill < 0 ? 0 : mp_botskill > 3 ? 3 : mp_botskill;
     mobj_t *const mo = p->mo;
-    mobj_t *enemy, *item;
+    mobj_t *enemy;
     fixed_t goal_x = 0, goal_y = 0;
-    boolean have_goal = false;
+    boolean have_goal = false, following = false;
     int forward = 0, side = 0;
 
     if (gamestate != GS_LEVEL || mo == NULL || paused || menuactive)
     {
         return;
+    }
+    if (nav_numsectors != numsectors)
+    {
+        NavLevelStart();
     }
 
     // dead: respawn after a moment
@@ -638,14 +1095,7 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
     }
     else
     {
-        item = FindItem(p);
-        if (item != NULL)
-        {
-            goal_x = item->x;
-            goal_y = item->y;
-            have_goal = true;
-        }
-        else if (b->have_last && leveltime - b->last_seen < 10 * TICRATE)
+        if (b->have_last && !b->have_goal && leveltime - b->last_seen < 10 * TICRATE)
         {
             goal_x = b->last_x;
             goal_y = b->last_y;
@@ -666,6 +1116,10 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
             {
                 forward = forwardmove[1];
             }
+        }
+        else if (NavSteer(p, b, cmd, &forward, skill))
+        {
+            following = true;
         }
         else
         {
@@ -692,8 +1146,8 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
         }
     }
 
-    // a floor that hurts ahead: turn away
-    if (forward > 0)
+    // a floor that hurts ahead: turn away (a route already weighs them)
+    if (forward > 0 && !following)
     {
         const fixed_t ax = mo->x + FixedMul(96 * FRACUNIT,
                                             finecosine[mo->angle >> ANGLETOFINESHIFT]);
@@ -723,6 +1177,10 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
             b->roam = mo->angle + ANG90 + (angle_t) Rand(180) * ANG1;
             b->roam_until = leveltime + 50;
             b->have_last = false;
+            b->have_goal = false;
+            b->avoid = b->goal_mo;
+            b->avoid_until = leveltime + 15 * TICRATE;
+            b->replan = leveltime + TICRATE;
             b->stuck = 0;
         }
     }

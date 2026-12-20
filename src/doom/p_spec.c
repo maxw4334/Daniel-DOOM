@@ -39,6 +39,7 @@
 
 #include "r_local.h"
 #include "p_local.h"
+#include "mp_game.h"
 #include "alpha_conv.h" // [Daniel DOOM]
 #include "p_beta.h"
 
@@ -627,6 +628,19 @@ P_CrossSpecialLinePtr
     int		ok;
 
 //  line = &lines[linenum];
+
+    // [Daniel DOOM] bots do not stop crushers and perpetual lifts: they
+    // roam over the stop lines that only people mean to cross
+    if (thing->player && MP_IsBot(thing->player - players))
+    {
+	switch (line->special)
+	{
+	    case 54: case 57: case 74: case 89:
+		return;
+	    default:
+		break;
+	}
+    }
     
     if (gameversion <= exe_doom_1_2)
     {
