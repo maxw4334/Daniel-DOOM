@@ -2519,7 +2519,7 @@ void ST_DrawScoreboard(int view_y, int view_h)
             SplitText(x + 258, y, text);
         }
     }
-    if (deathmatch && mp_fraglimit > 0)
+    if (deathmatch && mp_fraglimit > 0 && MP_Active())
     {
         M_snprintf(text, sizeof(text), "Frag limit %d", mp_fraglimit);
         SplitText(x, y + 14, text);

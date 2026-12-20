@@ -321,7 +321,8 @@ boolean D_Display (void)
 
     // [Daniel DOOM] local multiplayer with one view: the score line, and
     // the table on the automap or when dead
-    if (gamestate == GS_LEVEL && gametic && MP_Active() && r_split_views < 2)
+    if (gamestate == GS_LEVEL && gametic && (MP_Active() || (netgame && !demoplayback))
+     && r_split_views < 2)
     {
 	if (!automapactive || crispy->automapoverlay)
 	    ST_DrawScoreLine (displayplayer, viewwindowy);

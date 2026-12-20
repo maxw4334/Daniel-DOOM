@@ -2055,6 +2055,8 @@ enum
     mp_row_map,
     mp_sep_blank,
     mp_row_start,
+    mp_row_host,
+    mp_row_join,
     mp_row_note1,
     mp_row_note2,
     mp_rows_end
@@ -2164,6 +2166,22 @@ static void MP_Start(int choice)
     MP_StartGame();
 }
 
+static void MP_Host(int choice)
+{
+    (void) choice;
+    if (MP_MapLump(mp_map) == NULL)
+    {
+        mp_map = MP_FirstMap();
+    }
+    MP_HostLAN();
+}
+
+static void MP_Join(int choice)
+{
+    (void) choice;
+    MP_JoinLAN();
+}
+
 static menuitem_t MultiMenu[] =
 {
     {-1,"",0,'\0'},
@@ -2179,6 +2197,8 @@ static menuitem_t MultiMenu[] =
     {3,"",	MP_Map,'m'},
     {-1,"",0,'\0'},
     {1,"",	MP_Start,'n'},
+    {1,"",	MP_Host,'h'},
+    {1,"",	MP_Join,'j'},
     {-1,"",0,'\0'},
     {-1,"",0,'\0'},
 };
@@ -2250,13 +2270,13 @@ static void M_DrawMultiplayer(void)
     M_DrawCrispnessTextItem(mp_row_skill, "Skill", skills[mp_skill % 5], true);
     M_DrawCrispnessTextItem(mp_row_map, "Map", lump ? lump : "-", true);
 
-    M_DrawCrispnessGoto(mp_row_start, "Start Game");
+    M_DrawCrispnessGoto(mp_row_start, "Start Game (this PC)");
+    M_DrawCrispnessGoto(mp_row_host, "Host LAN Game");
+    M_DrawCrispnessGoto(mp_row_join, "Join LAN Game");
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * mp_row_note1,
-                mp_humans > 1 ? "Player 2 plays on a controller."
-                              : "Bots fight you in deathmatch,");
+                "LAN: the host's rules and map; the game");
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * mp_row_note2,
-                mp_humans > 1 ? "The automap shows the scores."
-                              : "help you in co-op.");
+                "starts again to connect.");
 
     dp_translation = NULL;
 }

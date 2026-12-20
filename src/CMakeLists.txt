@@ -63,6 +63,9 @@ else()
 endif()
 
 target_link_libraries("${PROGRAM_PREFIX}server" ${SDL_LINK_LIBS})
+if(WIN32)
+    target_link_libraries("${PROGRAM_PREFIX}server" ws2_32)
+endif()
 set_target_properties("${PROGRAM_PREFIX}server" PROPERTIES COMPILE_FLAGS "${SDL_FLAGS}")
 set_target_properties("${PROGRAM_PREFIX}server" PROPERTIES LINK_FLAGS "${SDL_FLAGS}")
 
@@ -199,7 +202,7 @@ if(FluidSynth_FOUND)
     list(APPEND EXTRA_LIBS FluidSynth::libfluidsynth)
 endif()
 if(WIN32)
-	list(APPEND EXTRA_LIBS winmm shlwapi ole32)
+	list(APPEND EXTRA_LIBS winmm shlwapi ole32 ws2_32)
 endif()
 
 if(ANDROID)
@@ -317,7 +320,7 @@ target_link_libraries("${PROGRAM_PREFIX}setup" ${SDL_LINK_LIBS} setup textscreen
 set_target_properties("${PROGRAM_PREFIX}setup" PROPERTIES COMPILE_FLAGS "${SDL_FLAGS}")
 
 if(WIN32)
-    target_link_libraries("${PROGRAM_PREFIX}setup" winmm)
+    target_link_libraries("${PROGRAM_PREFIX}setup" winmm ws2_32)
 endif()
 
 if(MSVC)

@@ -147,7 +147,7 @@ static int plain_start = -1;
 
 static void Relaunch(void);
 static char *relaunch_exe;          // NULL: this program
-static char *relaunch_args[24];
+static char *relaunch_args[64];
 static int relaunch_argc;
 
 // [Daniel DOOM] The launcher program, run before the game (Windows).
@@ -681,6 +681,54 @@ static void Relaunch(void)
     execv("/proc/self/exe", args);
     execvp(myargv[0], args);
 #endif
+}
+
+// [Daniel DOOM] Start this program again with the same game (IWAD, mods,
+// version) and these options in place of any multiplayer ones: hosting
+// or joining a LAN game is set up when the program starts.
+void D_RelaunchWith(const char **extra, int n_extra)
+{
+    static const char *const drop[] = {
+        "-server", "-connect", "-autojoin", "-privateserver", "-nodes",
+        "-deathmatch", "-altdeath", "-warp", "-skill", "-nomonsters",
+        "-timer", "-splitscreen", "-bots", "-dedicated", "-port",
+    };
+    int i, k;
+
+    relaunch_exe = NULL;
+    relaunch_argc = 0;
+    for (i = 1; i < myargc; i++)
+    {
+        boolean skip = false;
+
+        for (k = 0; k < (int) arrlen(drop); k++)
+        {
+            if (!strcasecmp(myargv[i], drop[k]))
+            {
+                skip = true;
+            }
+        }
+        if (skip)
+        {
+            // and the option's values
+            while (i + 1 < myargc && myargv[i + 1][0] != '-')
+            {
+                i++;
+            }
+            continue;
+        }
+        if (relaunch_argc < (int) arrlen(relaunch_args) - n_extra - 1)
+        {
+            relaunch_args[relaunch_argc++] = myargv[i];
+        }
+    }
+    for (i = 0; i < n_extra && relaunch_argc < (int) arrlen(relaunch_args) - 1; i++)
+    {
+        relaunch_args[relaunch_argc++] = (char *) extra[i];
+    }
+    relaunch_args[relaunch_argc] = NULL;
+    I_AfterQuit = Relaunch;
+    I_Quit();
 }
 
 boolean D_LauncherStart(void)

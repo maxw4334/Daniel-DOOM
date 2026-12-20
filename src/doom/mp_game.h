@@ -42,6 +42,10 @@ void MP_SetupNewGame(void);
 // -splitscreen / -bots on the command line, before the game starts
 void MP_CommandLine(void);
 
+// LAN: start again as the host, or find a host on the LAN and join it
+void MP_HostLAN(void);
+void MP_JoinLAN(void);
+
 boolean MP_Active(void);        // a local multiplayer game is on
 boolean MP_IsBot(int playernum);
 const char *MP_PlayerName(int playernum);

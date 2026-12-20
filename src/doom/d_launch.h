@@ -67,4 +67,7 @@ boolean D_LauncherGameIsAlphas(void);
 // the game picker).  False: nothing changed, so the game just goes on.
 boolean D_LauncherStart(void);
 
+// [Daniel DOOM] start again with the same game and these options
+void D_RelaunchWith(const char **extra, int n_extra);
+
 #endif

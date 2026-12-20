@@ -381,6 +381,321 @@ net_module_t net_sdl_module =
 };
 
 
+#elif !defined(__EMSCRIPTEN__) // DISABLE_SDL2NET
+
+// [Daniel DOOM] The same module on the operating system's own UDP
+// sockets (Winsock on Windows, BSD sockets elsewhere), so the Windows,
+// ARM64 and Android builds play over a LAN without SDL_net.
+
+#ifdef _WIN32
+// Windows' headers have a boolean of their own
+#define boolean win32_boolean
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#undef boolean
+#define CLOSESOCKET closesocket
+#define SOCKERR WSAGetLastError()
+#else
+#include <errno.h>
+#include <fcntl.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+typedef int SOCKET;
+#define INVALID_SOCKET (-1)
+#define CLOSESOCKET close
+#define SOCKERR errno
+#endif
+
+#define DEFAULT_PORT 2342
+
+static boolean initted = false;
+static int port = DEFAULT_PORT;
+static SOCKET sock = INVALID_SOCKET;
+
+typedef struct
+{
+    net_addr_t net_addr;
+    uint32_t host;      // network order
+    uint16_t port;      // network order
+} addrentry_t;
+
+static addrentry_t **addr_table;
+static int addr_table_size;
+
+static net_addr_t *FindAddress(uint32_t host, uint16_t aport)
+{
+    int i, empty = -1;
+    addrentry_t *e;
+
+    for (i = 0; i < addr_table_size; ++i)
+    {
+        if (addr_table[i] != NULL && addr_table[i]->host == host
+         && addr_table[i]->port == aport)
+        {
+            return &addr_table[i]->net_addr;
+        }
+        if (empty < 0 && addr_table[i] == NULL)
+        {
+            empty = i;
+        }
+    }
+    if (empty < 0)
+    {
+        const int n = addr_table_size ? addr_table_size * 2 : 16;
+
+        addr_table = realloc(addr_table, n * sizeof(*addr_table));
+        memset(addr_table + addr_table_size, 0,
+               (n - addr_table_size) * sizeof(*addr_table));
+        empty = addr_table_size;
+        addr_table_size = n;
+    }
+    e = calloc(1, sizeof(*e));
+    e->host = host;
+    e->port = aport;
+    e->net_addr.refcount = 0;
+    e->net_addr.handle = e;
+    e->net_addr.module = &net_sdl_module;
+    addr_table[empty] = e;
+    return &e->net_addr;
+}
+
+static void NET_SDL_FreeAddress(net_addr_t *addr)
+{
+    int i;
+
+    for (i = 0; i < addr_table_size; ++i)
+    {
+        if (addr_table[i] != NULL && addr == &addr_table[i]->net_addr)
+        {
+            free(addr_table[i]);
+            addr_table[i] = NULL;
+            return;
+        }
+    }
+    I_Error("NET_SDL_FreeAddress: Attempted to remove an unused address!");
+}
+
+static boolean OpenSocket(int bind_port)
+{
+    struct sockaddr_in sa;
+    int yes = 1;
+
+#ifdef _WIN32
+    if (!initted)
+    {
+        WSADATA wsa;
+
+        if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+        {
+            return false;
+        }
+    }
+#endif
+    sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (sock == INVALID_SOCKET)
+    {
+        return false;
+    }
+    setsockopt(sock, SOL_SOCKET, SO_BROADCAST, (const char *) &yes, sizeof(yes));
+#ifdef _WIN32
+    {
+        u_long nb = 1;
+
+        ioctlsocket(sock, FIONBIO, &nb);
+    }
+#else
+    fcntl(sock, F_SETFL, fcntl(sock, F_GETFL, 0) | O_NONBLOCK);
+#endif
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(INADDR_ANY);
+    sa.sin_port = htons((uint16_t) bind_port);
+    if (bind(sock, (struct sockaddr *) &sa, sizeof(sa)) != 0)
+    {
+        CLOSESOCKET(sock);
+        sock = INVALID_SOCKET;
+        return false;
+    }
+    initted = true;
+    return true;
+}
+
+static int PortParm(void)
+{
+    int p;
+
+    p = M_CheckParmWithArgs("-port", 1);
+    if (p > 0)
+    {
+        port = atoi(myargv[p + 1]);
+    }
+    return port;
+}
+
+static boolean NET_SDL_InitClient(void)
+{
+    if (initted)
+    {
+        return true;
+    }
+    PortParm();
+    if (!OpenSocket(0))
+    {
+        I_Error("NET_SDL_InitClient: Unable to open a socket!");
+    }
+    return true;
+}
+
+static boolean NET_SDL_InitServer(void)
+{
+    if (initted)
+    {
+        return true;
+    }
+    if (!OpenSocket(PortParm()))
+    {
+        I_Error("NET_SDL_InitServer: Unable to bind to port %i", port);
+    }
+    return true;
+}
+
+static void NET_SDL_SendPacket(net_addr_t *addr, net_packet_t *packet)
+{
+    struct sockaddr_in sa;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    if (addr == &net_broadcast_addr)
+    {
+        sa.sin_addr.s_addr = htonl(INADDR_BROADCAST);
+        sa.sin_port = htons((uint16_t) port);
+    }
+    else
+    {
+        const addrentry_t *e = addr->handle;
+
+        sa.sin_addr.s_addr = e->host;
+        sa.sin_port = e->port;
+    }
+    // a lost datagram is like a dropped packet: the protocol resends
+    sendto(sock, (const char *) packet->data, packet->len, 0,
+           (struct sockaddr *) &sa, sizeof(sa));
+}
+
+static boolean NET_SDL_RecvPacket(net_addr_t **addr, net_packet_t **packet)
+{
+    static byte buf[1500];
+    struct sockaddr_in sa;
+    socklen_t salen = sizeof(sa);
+    int n;
+
+    for (;;)
+    {
+        n = recvfrom(sock, (char *) buf, sizeof(buf), 0,
+                     (struct sockaddr *) &sa, &salen);
+        if (n >= 0)
+        {
+            break;
+        }
+        {
+            const int e = SOCKERR;
+
+#ifdef _WIN32
+            if (e == WSAECONNRESET)
+            {
+                continue;   // a closed port answered an earlier send
+            }
+            if (e == WSAEWOULDBLOCK)
+            {
+                return false;
+            }
+#else
+            if (e == ECONNREFUSED || e == EINTR)
+            {
+                continue;
+            }
+            if (e == EAGAIN || e == EWOULDBLOCK)
+            {
+                return false;
+            }
+#endif
+        }
+        I_Error("NET_SDL_RecvPacket: Error receiving packet: %d", SOCKERR);
+    }
+    *packet = NET_NewPacket(n);
+    memcpy((*packet)->data, buf, n);
+    (*packet)->len = n;
+    *addr = FindAddress(sa.sin_addr.s_addr, sa.sin_port);
+    return true;
+}
+
+void NET_SDL_AddrToString(net_addr_t *addr, char *buffer, int buffer_len)
+{
+    const addrentry_t *e = addr->handle;
+    const uint32_t host = ntohl(e->host);
+    const int p = ntohs(e->port);
+
+    M_snprintf(buffer, buffer_len, "%i.%i.%i.%i",
+               (host >> 24) & 0xff, (host >> 16) & 0xff,
+               (host >> 8) & 0xff, host & 0xff);
+    if (p != DEFAULT_PORT)
+    {
+        char portbuf[10];
+
+        M_snprintf(portbuf, sizeof(portbuf), ":%i", p);
+        M_StringConcat(buffer, portbuf, buffer_len);
+    }
+}
+
+net_addr_t *NET_SDL_ResolveAddress(const char *address)
+{
+    struct addrinfo hints, *res = NULL;
+    char *host = M_StringDuplicate(address);
+    char *colon = strchr(host, ':');
+    int p = port;
+    uint32_t ip;
+
+#ifdef _WIN32
+    if (!initted)
+    {
+        WSADATA wsa;
+
+        WSAStartup(MAKEWORD(2, 2), &wsa);
+    }
+#endif
+    if (colon != NULL)
+    {
+        *colon = '\0';
+        p = atoi(colon + 1);
+    }
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    if (getaddrinfo(host, NULL, &hints, &res) != 0 || res == NULL)
+    {
+        free(host);
+        return NULL;
+    }
+    ip = ((struct sockaddr_in *) res->ai_addr)->sin_addr.s_addr;
+    freeaddrinfo(res);
+    free(host);
+    return FindAddress(ip, htons((uint16_t) p));
+}
+
+net_module_t net_sdl_module =
+{
+    NET_SDL_InitClient,
+    NET_SDL_InitServer,
+    NET_SDL_SendPacket,
+    NET_SDL_RecvPacket,
+    NET_SDL_AddrToString,
+    NET_SDL_FreeAddress,
+    NET_SDL_ResolveAddress,
+};
+
 #else // DISABLE_SDL2NET
 
 // no-op implementation

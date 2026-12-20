@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "d_launch.h"
 #include "d_loop.h"
 #include "doomdef.h"
 #include "doomstat.h"
@@ -191,6 +192,65 @@ void MP_SetupNewGame(void)
     MP_ResetScores();
 }
 
+// --- LAN ------------------------------------------------------------------------
+//
+// A network game is set up when the program starts, so hosting and
+// joining start it again with Chocolate Doom's network options.
+
+void MP_HostLAN(void)
+{
+    static char skill[4], map[8], timer[8];
+    const char *args[16];
+    int n = 0;
+
+    args[n++] = "-server";
+    args[n++] = "-privateserver";
+    if (mp_mode == 1)
+    {
+        args[n++] = "-deathmatch";
+    }
+    else if (mp_mode == 2)
+    {
+        args[n++] = "-altdeath";
+    }
+    M_snprintf(skill, sizeof(skill), "%d", mp_skill + 1);
+    args[n++] = "-skill";
+    args[n++] = skill;
+    args[n++] = "-warp";
+    if (gamemode == commercial)
+    {
+        M_snprintf(map, sizeof(map), "%d", mp_map % 100);
+        args[n++] = map;
+    }
+    else
+    {
+        static char episode[4];
+
+        M_snprintf(episode, sizeof(episode), "%d", mp_map / 100);
+        M_snprintf(map, sizeof(map), "%d", mp_map % 100);
+        args[n++] = episode;
+        args[n++] = map;
+    }
+    if (mp_mode != 0 && !mp_monsters)
+    {
+        args[n++] = "-nomonsters";
+    }
+    if (mp_mode != 0 && mp_timelimit > 0)
+    {
+        M_snprintf(timer, sizeof(timer), "%d", mp_timelimit);
+        args[n++] = "-timer";
+        args[n++] = timer;
+    }
+    D_RelaunchWith(args, n);
+}
+
+void MP_JoinLAN(void)
+{
+    static const char *args[] = {"-autojoin"};
+
+    D_RelaunchWith(args, 1);
+}
+
 void MP_CommandLine(void)
 {
     int bots = 0, i;
@@ -275,7 +335,7 @@ void MP_Ticker(void)
 {
     int i;
 
-    if (!deathmatch || mp_fraglimit <= 0 || gamestate != GS_LEVEL
+    if (!active || !deathmatch || mp_fraglimit <= 0 || gamestate != GS_LEVEL
      || gameaction != ga_nothing)
     {
         return;
