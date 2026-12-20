@@ -109,6 +109,92 @@ typedef struct
 static finger_t fingers[MAX_FINGERS];
 
 static SDL_Renderer *renderer;
+// [Daniel DOOM] with Vulkan there is no SDL renderer: the overlay is kept
+// as triangles, which the presenter draws over the frame
+static SDL_Window *window;
+static i_touch_vertex_t *tris;
+static int num_tris_verts, max_tris_verts;
+
+static void OutputSize(int *w, int *h)
+{
+    if (renderer != NULL)
+    {
+        SDL_GetRendererOutputSize(renderer, w, h);
+    }
+    else if (window != NULL)
+    {
+        SDL_GetWindowSizeInPixels(window, w, h);
+    }
+}
+
+static void AddVertex(float x, float y, SDL_Color c)
+{
+    i_touch_vertex_t *v;
+
+    if (num_tris_verts == max_tris_verts)
+    {
+        max_tris_verts = max_tris_verts ? max_tris_verts * 2 : 1024;
+        tris = realloc(tris, max_tris_verts * sizeof(*tris));
+    }
+    v = &tris[num_tris_verts++];
+    v->x = x;
+    v->y = y;
+    v->r = c.r;
+    v->g = c.g;
+    v->b = c.b;
+    v->a = c.a;
+}
+
+// SDL_RenderGeometry, or the same triangles kept for the presenter
+static void Geometry(const SDL_Vertex *v, int nv, const int *idx, int ni)
+{
+    int i;
+
+    if (renderer != NULL)
+    {
+        SDL_RenderGeometry(renderer, NULL, v, nv, idx, ni);
+        return;
+    }
+    if (idx == NULL)
+    {
+        for (i = 0; i < nv; i++)
+        {
+            AddVertex(v[i].position.x, v[i].position.y, v[i].color);
+        }
+        return;
+    }
+    for (i = 0; i < ni; i++)
+    {
+        AddVertex(v[idx[i]].position.x, v[idx[i]].position.y, v[idx[i]].color);
+    }
+}
+
+static void FillRect(const SDL_FRect *r, SDL_Color c)
+{
+    SDL_Vertex v[4];
+    static const int idx[6] = {0, 1, 2, 2, 1, 3};
+    int i;
+
+    if (renderer != NULL)
+    {
+        SDL_SetRenderDrawColor(renderer, c.r, c.g, c.b, c.a);
+        SDL_RenderFillRectF(renderer, r);
+        return;
+    }
+    for (i = 0; i < 4; i++)
+    {
+        v[i].position.x = r->x + (i & 1 ? r->w : 0);
+        v[i].position.y = r->y + (i & 2 ? r->h : 0);
+        v[i].color = c;
+    }
+    Geometry(v, 4, idx, 6);
+}
+
+int I_Touch_Vertices(const i_touch_vertex_t **v)
+{
+    *v = tris;
+    return num_tris_verts;
+}
 static int width = 1920, height = 1080;
 static float unit;              // a hundredth of the screen's height
 static int visible;
@@ -177,9 +263,21 @@ void I_Touch_Init(SDL_Renderer *r)
         return;
     }
     renderer = r;
-    SDL_GetRendererOutputSize(renderer, &width, &height);
+    window = NULL;
+    OutputSize(&width, &height);
     Layout();
     visible = SDL_NumJoysticks() == 0;
+}
+
+void I_Touch_InitWindow(SDL_Window *w)
+{
+    I_Touch_Init(NULL);
+    if (enabled)
+    {
+        window = w;
+        OutputSize(&width, &height);
+        Layout();
+    }
 }
 
 //
@@ -517,9 +615,9 @@ int I_Touch_Event(const SDL_Event *ev)
 
         case SDL_WINDOWEVENT:
             if (ev->window.event == SDL_WINDOWEVENT_SIZE_CHANGED
-             && renderer != NULL)
+             && (renderer != NULL || window != NULL))
             {
-                SDL_GetRendererOutputSize(renderer, &width, &height);
+                OutputSize(&width, &height);
                 Layout();
             }
             if (ev->window.event == SDL_WINDOWEVENT_FOCUS_LOST)
@@ -610,7 +708,7 @@ static const struct { char c; unsigned char rows[7]; } font[] = {
     {'Y', {0x11, 0x11, 0x0a, 0x04, 0x04, 0x04, 0x04}},
 };
 
-static void DrawText(const char *s, float cx, float cy, float px)
+static void DrawText(const char *s, float cx, float cy, float px, SDL_Color ink)
 {
     int n = (int) strlen(s), i, row, col, g;
     float x0 = cx - (n * 6 - 1) * px / 2, y0 = cy - 7 * px / 2;
@@ -636,7 +734,7 @@ static void DrawText(const char *s, float cx, float cy, float px)
                 {
                     SDL_FRect r = {x0 + (i * 6 + col) * px, y0 + row * px,
                                    px, px};
-                    SDL_RenderFillRectF(renderer, &r);
+                    FillRect(&r, ink);
                 }
             }
         }
@@ -665,7 +763,7 @@ static void DrawDisc(float cx, float cy, float r, SDL_Color c)
         idx[i * 3 + 1] = i + 1;
         idx[i * 3 + 2] = (i + 1) % SEGMENTS + 1;
     }
-    SDL_RenderGeometry(renderer, NULL, v, SEGMENTS + 1, idx, SEGMENTS * 3);
+    Geometry(v, SEGMENTS + 1, idx, SEGMENTS * 3);
 }
 
 static void DrawRing(float cx, float cy, float r, float w, SDL_Color c)
@@ -691,7 +789,7 @@ static void DrawRing(float cx, float cy, float r, float w, SDL_Color c)
         idx[i * 6 + 4] = i * 2 + 1;
         idx[i * 6 + 5] = n * 2 + 1;
     }
-    SDL_RenderGeometry(renderer, NULL, v, SEGMENTS * 2, idx, SEGMENTS * 6);
+    Geometry(v, SEGMENTS * 2, idx, SEGMENTS * 6);
 }
 
 static void DrawArrow(float cx, float cy, float s, int shape, SDL_Color c)
@@ -716,7 +814,7 @@ static void DrawArrow(float cx, float cy, float s, int shape, SDL_Color c)
         v[i].position.y = cy + y * s;
         v[i].color = c;
     }
-    SDL_RenderGeometry(renderer, NULL, v, 3, NULL, 0);
+    Geometry(v, 3, NULL, 0);
 }
 
 void I_Touch_Draw(void)
@@ -726,12 +824,13 @@ void I_Touch_Draw(void)
     static const SDL_Color ink = {255, 255, 255, 170};
     int i, w, h, lw, lh;
 
-    if (!enabled || !visible || renderer == NULL)
+    num_tris_verts = 0;
+    if (!enabled || !visible || (renderer == NULL && window == NULL))
     {
         return;
     }
 
-    SDL_GetRendererOutputSize(renderer, &w, &h);
+    OutputSize(&w, &h);
     if (w != width || h != height)
     {
         width = w;
@@ -741,10 +840,14 @@ void I_Touch_Draw(void)
     CheckMode();
 
     // The game draws at a logical size; the overlay at the real one.
-    SDL_RenderGetLogicalSize(renderer, &lw, &lh);
-    SDL_RenderSetLogicalSize(renderer, 0, 0);
-    SDL_RenderSetViewport(renderer, NULL);
-    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    lw = lh = 0;
+    if (renderer != NULL)
+    {
+        SDL_RenderGetLogicalSize(renderer, &lw, &lh);
+        SDL_RenderSetLogicalSize(renderer, 0, 0);
+        SDL_RenderSetViewport(renderer, NULL);
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    }
 
     for (i = 0; i < NUM_BUTTONS; i++)
     {
@@ -765,8 +868,7 @@ void I_Touch_Draw(void)
             {
                 px = unit * 0.9f;
             }
-            SDL_SetRenderDrawColor(renderer, ink.r, ink.g, ink.b, ink.a);
-            DrawText(b->label, b->cx, b->cy, px);
+            DrawText(b->label, b->cx, b->cy, px, ink);
         }
         else
         {
@@ -786,5 +888,8 @@ void I_Touch_Draw(void)
                  stick_finger >= 0 ? lit : edge);
     }
 
-    SDL_RenderSetLogicalSize(renderer, lw, lh);
+    if (renderer != NULL)
+    {
+        SDL_RenderSetLogicalSize(renderer, lw, lh);
+    }
 }

@@ -197,19 +197,23 @@ static boolean WantVulkan(void)
     //
     // Show the software renderer's frames without Vulkan.
     //
-#ifdef __ANDROID__
-    // the touch controls are drawn with SDL's renderer
-    return false;
-#endif
     return vid_vulkan && !vk_unavailable && !M_ParmExists("-novulkan");
 }
 
 // -hardware / -software override the setting for this run only.
 static boolean WantHardware(void)
 {
-#if defined(__ANDROID__) || defined(__EMSCRIPTEN__)
-    // OpenGL 3.3 is a desktop API; phones and browsers have OpenGL ES.
+#if defined(__EMSCRIPTEN__)
+    // OpenGL 3.3 is a desktop API; browsers have OpenGL ES.
     return false;
+#endif
+#if defined(__ANDROID__)
+    // [Daniel DOOM] phones have Vulkan (not desktop OpenGL): the hardware
+    // renderer runs there when Vulkan does
+    if (!vid_vulkan || M_ParmExists("-novulkan") || M_ParmExists("-software"))
+    {
+        return false;
+    }
 #endif
     //!
     // @category video
@@ -1159,6 +1163,11 @@ void I_FinishUpdate (void)
 
     // [Daniel DOOM] hardware renderer: the 8-bit layer is drawn over the
     // 3D view by OpenGL.
+    // [Daniel DOOM] the touch controls' triangles, for the presenter
+    if (I_GL_Active() || I_VK_Active())
+    {
+        I_Touch_Draw();
+    }
     if (I_GL_Active())
     {
         I_GL_Present(I_VideoBuffer, SCREENWIDTH, SCREENHEIGHT, actualheight,
@@ -2055,6 +2064,7 @@ static void SetVideoMode(void)
     if (I_GL_Active() || I_VK_Active())
     {
         SetGLBuffers();
+        I_Touch_InitWindow(screen);   // [Daniel DOOM] drawn by the presenter
         return;
     }
 

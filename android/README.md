@@ -3,9 +3,12 @@
 An arm64 APK built from the same engine as the desktop and web versions:
 Doom (libmain.so), and Heretic, Hexen and Strife (libmain_heretic.so,
 libmain_hexen.so, libmain_strife.so); the launcher starts the one that
-goes with the chosen IWAD. The phone uses the software renderer (the
-touch controls are drawn with SDL's renderer, which Vulkan replaces on
-the desktop), and has no Multiplayer menu yet.
+goes with the chosen IWAD. With Vulkan (most phones since Android 7)
+both renderers run as on the desktop: the hardware renderer, and the
+software one presented through Vulkan, with HDR on phones that offer
+it; the presenter draws the touch controls. Without Vulkan it falls
+back to the software renderer on SDL's renderer. No Multiplayer menu
+yet.
 
 ## Building
 

@@ -43,6 +43,18 @@ void I_Touch_External(void);
 
 // Called once the renderer exists.
 void I_Touch_Init(SDL_Renderer *renderer);
+// [Daniel DOOM] Or, with Vulkan (no SDL renderer), once the window exists:
+// I_Touch_Draw then keeps the overlay as triangles in window pixels, and
+// the presenter draws them (I_Touch_Vertices).
+void I_Touch_InitWindow(SDL_Window *window);
+
+typedef struct
+{
+    float x, y;
+    unsigned char r, g, b, a;
+} i_touch_vertex_t;
+
+int I_Touch_Vertices(const i_touch_vertex_t **v);
 
 // Every SDL event goes past this first; true if it was the overlay's.
 int I_Touch_Event(const SDL_Event *ev);

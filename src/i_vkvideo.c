@@ -35,6 +35,7 @@
 #include "doomtype.h"
 #include "i_vkvideo.h"
 #include "i_vkinternal.h"
+#include "i_touch.h"
 #include "m_misc.h"
 
 #include "i_vkshaders.h"
@@ -86,6 +87,10 @@ typedef struct
     VkDescriptorSet set;
     boolean set_written;
     VkDescriptorSet blit_set;   // the hardware renderer's frame
+    VkBuffer overlay;           // the touch controls' triangles
+    VkDeviceMemory overlay_mem;
+    byte *overlay_ptr;
+    size_t overlay_size;
 } vkframe_t;
 
 i_vk_t ivk;
@@ -117,6 +122,7 @@ static VkDescriptorPool descriptor_pool;
 static VkPipelineLayout pipeline_layout;
 static VkPipeline pipeline;
 static VkPipeline blit_pipeline;   // the hardware renderer's frame
+static VkPipeline overlay_pipeline; // the touch controls
 static VkSampler sampler;
 static VkSampler linear_sampler;
 static VkCommandPool command_pool;
@@ -566,9 +572,11 @@ static boolean CreateRenderPass(VkFormat format)
         vkDestroyRenderPass(device, render_pass, NULL);
         vkDestroyPipeline(device, pipeline, NULL);
         vkDestroyPipeline(device, blit_pipeline, NULL);
+        if (overlay_pipeline) vkDestroyPipeline(device, overlay_pipeline, NULL);
         render_pass = VK_NULL_HANDLE;
         pipeline = VK_NULL_HANDLE;
         blit_pipeline = VK_NULL_HANDLE;
+        overlay_pipeline = VK_NULL_HANDLE;
     }
     memset(&att, 0, sizeof(att));
     att.format = format;
@@ -684,10 +692,121 @@ static boolean CreatePipelineWith(const unsigned int *frag, size_t frag_size,
     return r == VK_SUCCESS;
 }
 
+// [Daniel DOOM] The touch controls: coloured triangles blended over the
+// frame.
+static boolean CreateOverlayPipeline(void)
+{
+    VkShaderModule vs, fs;
+    VkPipelineShaderStageCreateInfo stages[2];
+    VkVertexInputBindingDescription vb;
+    VkVertexInputAttributeDescription va[2];
+    VkPipelineVertexInputStateCreateInfo vin;
+    VkPipelineInputAssemblyStateCreateInfo ia;
+    VkPipelineViewportStateCreateInfo vp;
+    VkPipelineRasterizationStateCreateInfo rs;
+    VkPipelineMultisampleStateCreateInfo ms;
+    VkPipelineColorBlendAttachmentState cba;
+    VkPipelineColorBlendStateCreateInfo cb;
+    const VkDynamicState dyn_states[2] = {VK_DYNAMIC_STATE_VIEWPORT,
+                                          VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dyn;
+    VkGraphicsPipelineCreateInfo ci;
+    VkResult r;
+
+    if (overlay_pipeline)
+    {
+        return true;
+    }
+    vs = Shader(vk_overlay_vert, sizeof(vk_overlay_vert));
+    fs = Shader(vk_overlay_frag, sizeof(vk_overlay_frag));
+    if (!vs || !fs)
+    {
+        return false;
+    }
+    memset(stages, 0, sizeof(stages));
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vs;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = fs;
+    stages[1].pName = "main";
+    vb.binding = 0;
+    vb.stride = 12;
+    vb.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    va[0].location = 0;
+    va[0].binding = 0;
+    va[0].format = VK_FORMAT_R32G32_SFLOAT;
+    va[0].offset = 0;
+    va[1].location = 1;
+    va[1].binding = 0;
+    va[1].format = VK_FORMAT_R8G8B8A8_UNORM;
+    va[1].offset = 8;
+    memset(&vin, 0, sizeof(vin));
+    vin.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vin.vertexBindingDescriptionCount = 1;
+    vin.pVertexBindingDescriptions = &vb;
+    vin.vertexAttributeDescriptionCount = 2;
+    vin.pVertexAttributeDescriptions = va;
+    memset(&ia, 0, sizeof(ia));
+    ia.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    ia.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    memset(&vp, 0, sizeof(vp));
+    vp.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    vp.viewportCount = 1;
+    vp.scissorCount = 1;
+    memset(&rs, 0, sizeof(rs));
+    rs.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    rs.polygonMode = VK_POLYGON_MODE_FILL;
+    rs.cullMode = VK_CULL_MODE_NONE;
+    rs.lineWidth = 1.0f;
+    memset(&ms, 0, sizeof(ms));
+    ms.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    ms.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    memset(&cba, 0, sizeof(cba));
+    cba.blendEnable = VK_TRUE;
+    cba.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    cba.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cba.colorBlendOp = VK_BLEND_OP_ADD;
+    cba.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    cba.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cba.alphaBlendOp = VK_BLEND_OP_ADD;
+    cba.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT
+                       | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    memset(&cb, 0, sizeof(cb));
+    cb.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cb.attachmentCount = 1;
+    cb.pAttachments = &cba;
+    memset(&dyn, 0, sizeof(dyn));
+    dyn.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dyn.dynamicStateCount = 2;
+    dyn.pDynamicStates = dyn_states;
+    memset(&ci, 0, sizeof(ci));
+    ci.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    ci.stageCount = 2;
+    ci.pStages = stages;
+    ci.pVertexInputState = &vin;
+    ci.pInputAssemblyState = &ia;
+    ci.pViewportState = &vp;
+    ci.pRasterizationState = &rs;
+    ci.pMultisampleState = &ms;
+    ci.pColorBlendState = &cb;
+    ci.pDynamicState = &dyn;
+    ci.layout = pipeline_layout;
+    ci.renderPass = render_pass;
+    r = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &ci, NULL,
+                                  &overlay_pipeline);
+    vkDestroyShaderModule(device, vs, NULL);
+    vkDestroyShaderModule(device, fs, NULL);
+    return r == VK_SUCCESS;
+}
+
 static boolean CreatePipeline(void)
 {
     return CreatePipelineWith(vk_present_frag, sizeof(vk_present_frag), &pipeline)
-        && CreatePipelineWith(vk_blit_frag, sizeof(vk_blit_frag), &blit_pipeline);
+        && CreatePipelineWith(vk_blit_frag, sizeof(vk_blit_frag), &blit_pipeline)
+        && CreateOverlayPipeline();
 }
 
 static boolean CreateStatic(void)
@@ -1085,6 +1204,11 @@ void I_VK_Shutdown(void)
                 vkDestroyBuffer(device, f->staging, NULL);
                 vkFreeMemory(device, f->staging_mem, NULL);
             }
+            if (f->overlay)
+            {
+                vkDestroyBuffer(device, f->overlay, NULL);
+                vkFreeMemory(device, f->overlay_mem, NULL);
+            }
             if (f->done)
             {
                 vkDestroyFence(device, f->done, NULL);
@@ -1098,6 +1222,7 @@ void I_VK_Shutdown(void)
         if (swapchain) vkDestroySwapchainKHR(device, swapchain, NULL);
         if (pipeline) vkDestroyPipeline(device, pipeline, NULL);
         if (blit_pipeline) vkDestroyPipeline(device, blit_pipeline, NULL);
+        if (overlay_pipeline) vkDestroyPipeline(device, overlay_pipeline, NULL);
         if (linear_sampler) vkDestroySampler(device, linear_sampler, NULL);
         if (render_pass) vkDestroyRenderPass(device, render_pass, NULL);
         if (pipeline_layout) vkDestroyPipelineLayout(device, pipeline_layout, NULL);
@@ -1118,6 +1243,7 @@ void I_VK_Shutdown(void)
     swapchain = VK_NULL_HANDLE;
     pipeline = VK_NULL_HANDLE;
     blit_pipeline = VK_NULL_HANDLE;
+    overlay_pipeline = VK_NULL_HANDLE;
     linear_sampler = VK_NULL_HANDLE;
     memset(&ivk, 0, sizeof(ivk));
     render_pass = VK_NULL_HANDLE;
@@ -1268,6 +1394,95 @@ static void WriteSet(vkframe_t *f)
     f->set_written = true;
 }
 
+// [Daniel DOOM] The touch controls (Android, or -touch), over the frame:
+// the overlay's triangles, from window pixels to clip space, in this
+// frame's own buffer.
+static void DrawOverlay(VkCommandBuffer cmd, vkframe_t *f, const pushconst_t *pc)
+{
+    const i_touch_vertex_t *v;
+    const int n = I_Touch_Vertices(&v);
+    const size_t need = (size_t) n * 12;
+    VkViewport vp;
+    VkRect2D scissor;
+    VkDeviceSize zero = 0;
+    int i;
+
+    if (n <= 0 || overlay_pipeline == VK_NULL_HANDLE)
+    {
+        return;
+    }
+    if (f->overlay_size < need)
+    {
+        VkBufferCreateInfo ci;
+        VkMemoryRequirements req;
+        VkMemoryAllocateInfo ai;
+        int type;
+        const size_t size = need * 2;
+
+        if (f->overlay)
+        {
+            vkDestroyBuffer(device, f->overlay, NULL);
+            vkFreeMemory(device, f->overlay_mem, NULL);
+            f->overlay = VK_NULL_HANDLE;
+            f->overlay_size = 0;
+        }
+        memset(&ci, 0, sizeof(ci));
+        ci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        ci.size = size;
+        ci.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        if (vkCreateBuffer(device, &ci, NULL, &f->overlay) != VK_SUCCESS)
+        {
+            f->overlay = VK_NULL_HANDLE;
+            return;
+        }
+        vkGetBufferMemoryRequirements(device, f->overlay, &req);
+        type = MemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+                                            | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        memset(&ai, 0, sizeof(ai));
+        ai.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+        ai.allocationSize = req.size;
+        ai.memoryTypeIndex = type;
+        if (type < 0 || vkAllocateMemory(device, &ai, NULL, &f->overlay_mem) != VK_SUCCESS)
+        {
+            vkDestroyBuffer(device, f->overlay, NULL);
+            f->overlay = VK_NULL_HANDLE;
+            return;
+        }
+        vkBindBufferMemory(device, f->overlay, f->overlay_mem, 0);
+        vkMapMemory(device, f->overlay_mem, 0, size, 0, (void **) &f->overlay_ptr);
+        f->overlay_size = size;
+    }
+    for (i = 0; i < n; i++)
+    {
+        float xy[2];
+        byte *d = f->overlay_ptr + i * 12;
+
+        xy[0] = v[i].x / (float) swap_extent.width * 2.0f - 1.0f;
+        xy[1] = v[i].y / (float) swap_extent.height * 2.0f - 1.0f;
+        memcpy(d, xy, 8);
+        d[8] = v[i].r;
+        d[9] = v[i].g;
+        d[10] = v[i].b;
+        d[11] = v[i].a;
+    }
+    vp.x = 0.0f;
+    vp.y = 0.0f;
+    vp.width = (float) swap_extent.width;
+    vp.height = (float) swap_extent.height;
+    vp.minDepth = 0.0f;
+    vp.maxDepth = 1.0f;
+    scissor.offset.x = 0;
+    scissor.offset.y = 0;
+    scissor.extent = swap_extent;
+    vkCmdSetViewport(cmd, 0, 1, &vp);
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, overlay_pipeline);
+    vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
+                       0, sizeof(*pc), pc);
+    vkCmdBindVertexBuffers(cmd, 0, 1, &f->overlay, &zero);
+    vkCmdDraw(cmd, n, 1, 0, 0);
+}
+
 // Show the image, and with vsync wait until the frame before this one is
 // on the screen: the game then starts its next frame one refresh ahead,
 // at an even pace, instead of running ahead until the swapchain blocks
@@ -1415,6 +1630,7 @@ void I_VK_Present(const byte *buffer, int w, int h, int display_h,
     vkCmdPushConstants(f->cmd, pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                        0, sizeof(pc), &pc);
     vkCmdDraw(f->cmd, 3, 1, 0, 0);
+    DrawOverlay(f->cmd, f, &pc);
     vkCmdEndRenderPass(f->cmd);
     vkEndCommandBuffer(f->cmd);
 
@@ -1525,6 +1741,7 @@ boolean I_VK_PresentImage(VkCommandBuffer cmd, VkImageView view, VkFence fence)
         vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(pc), &pc);
         vkCmdDraw(cmd, 3, 1, 0, 0);
+        DrawOverlay(cmd, f, &pc);
         vkCmdEndRenderPass(cmd);
     }
     vkEndCommandBuffer(cmd);
