@@ -51,6 +51,7 @@ boolean HU_Responder(event_t* ev);
 
 void HU_Ticker(void);
 void HU_Drawer(void);
+void HU_DrawSplitCrosshair(int playernum); // [Daniel DOOM]
 char HU_dequeueChatChar(void);
 void HU_Erase(void);
 

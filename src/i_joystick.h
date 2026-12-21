@@ -143,6 +143,7 @@ void I_SetTriggerEffects(const unsigned char *right, const unsigned char *left);
 void I_DescribeGamepad(void (*print)(const char *fmt, ...));
 
 extern int i_pad_players;
+extern int i_rumble_player;   // [Daniel DOOM] whose controller rumbles
 
 #endif /* #ifndef __I_JOYSTICK__ */
 

@@ -44,6 +44,7 @@
 #include "st_stuff.h"
 #include "hu_stuff.h"
 #include "mp_game.h"
+#include "r_main.h"
 #include "st_lib.h"
 #include "r_local.h"
 
@@ -2362,9 +2363,11 @@ void ST_DrawSplitHUD(int playernum, int view_y, int view_h)
 {
     player_t *const p = &players[playernum];
     const int y = LORES(view_y + view_h) - SHORT(tallnum[0]->height) - 3;
-    const int left = -WIDESCREENDELTA;
-    const int right = ORIGWIDTH + WIDESCREENDELTA;
+    // the view's edges, in the status bar's coordinates
+    const int left = -WIDESCREENDELTA + LORESX(viewwindowx);
+    const int right = left + LORESX(scaledviewwidth);
     const ammotype_t ammo = weaponinfo[p->readyweapon].ammo;
+    int k, kx;
 
     if (playernum != consoleplayer)
     {
@@ -2381,11 +2384,17 @@ void ST_DrawSplitHUD(int playernum, int view_y, int view_h)
         }
     }
 
-    // a line between the views
+    // lines between the views
     if (view_y > 0)
     {
-        V_DrawFilledBox(0, view_y, SCREENWIDTH, MAX(1, HIRES(1)) , 0);
+        V_DrawFilledBox(viewwindowx, view_y, scaledviewwidth, MAX(1, HIRES(1)), 0);
     }
+    if (viewwindowx > 0)
+    {
+        V_DrawFilledBox(viewwindowx, view_y, MAX(1, HIRES(1)), view_h, 0);
+    }
+
+    HU_DrawSplitCrosshair(playernum);
 
     if (MP_Active())
     {
@@ -2398,6 +2407,16 @@ void ST_DrawSplitHUD(int playernum, int view_y, int view_h)
 
     SplitNumber(left + 62, y, p->health, true);
     SplitNumber(left + 132, y, p->armorpoints, true);
+
+    // the keys, in a row above the armour
+    for (k = 0, kx = left + 70; k < NUMCARDS && !deathmatch; k++)
+    {
+        if (p->cards[k] && keys[k] != NULL)
+        {
+            V_DrawPatch(kx, y - SHORT(keys[k]->height) - 2, keys[k]);
+            kx += SHORT(keys[k]->width) + 2;
+        }
+    }
     if (ammo != am_noammo)
     {
         SplitNumber(right - 6, y, p->ammo[ammo], false);
@@ -2430,7 +2449,7 @@ static const char *Ordinal(int n)
 void ST_DrawScoreLine(int playernum, int view_y)
 {
     char text[40];
-    const int right = ORIGWIDTH + WIDESCREENDELTA - 4;
+    const int right = -WIDESCREENDELTA + LORESX(viewwindowx + scaledviewwidth) - 4;
 
     if (deathmatch)
     {
@@ -2448,7 +2467,10 @@ void ST_DrawScoreLine(int playernum, int view_y)
 void ST_DrawScoreboard(int view_y, int view_h)
 {
     int order[MAXPLAYERS], n = 0, i, j, y;
-    const int x = ORIGWIDTH / 2 - 136;
+    // centred in the view (the whole screen for the automap)
+    const int x = r_split_views > 1 && view_h < SCREENHEIGHT
+                  ? -WIDESCREENDELTA + LORESX(viewwindowx + scaledviewwidth / 2) - 136
+                  : ORIGWIDTH / 2 - 136;
     char text[64];
 
     for (i = 0; i < MAXPLAYERS; i++)
@@ -2519,9 +2541,9 @@ void ST_DrawScoreboard(int view_y, int view_h)
             SplitText(x + 258, y, text);
         }
     }
-    if (deathmatch && mp_fraglimit > 0 && MP_Active())
+    if (deathmatch && MP_FragLimit() > 0)
     {
-        M_snprintf(text, sizeof(text), "Frag limit %d", mp_fraglimit);
+        M_snprintf(text, sizeof(text), "Frag limit %d", MP_FragLimit());
         SplitText(x, y + 14, text);
     }
 }

@@ -30,6 +30,7 @@
 #include "i_video.h"
 
 #include "hu_stuff.h"
+#include "r_main.h"
 #include "alpha_conv.h" // [Daniel DOOM]
 #include "hu_lib.h"
 #include "m_controls.h"
@@ -889,6 +890,22 @@ void HU_DemoProgressBar (void)
 }
 
 // [crispy] static, non-projected crosshair
+// [Daniel DOOM] split screen: each view's crosshair, for its player
+static void HU_DrawCrosshair (void);
+
+void HU_DrawSplitCrosshair (int playernum)
+{
+    player_t *const saved = plr;
+
+    if (crispy->crosshair != CROSSHAIR_STATIC)
+	return;
+    plr = &players[playernum];
+    HU_DrawCrosshair();
+    plr = saved;
+    dp_translation = NULL;
+    dp_translucent = false;
+}
+
 static void HU_DrawCrosshair (void)
 {
     static int		lump;
@@ -912,6 +929,16 @@ static void HU_DrawCrosshair (void)
     dp_translucent = true;
     dp_translation = R_LaserspotColor();
 
+    // [Daniel DOOM] split screen: the middle of the view being drawn
+    if (r_split_views > 1)
+    {
+	V_DrawPatch(-WIDESCREENDELTA + LORESX(viewwindowx + scaledviewwidth / 2) -
+	            laserpatch[crispy->crosshairtype].w,
+	            LORES(viewwindowy + viewheight / 2) -
+	            laserpatch[crispy->crosshairtype].h,
+	            patch);
+    }
+    else
     V_DrawPatch(ORIGWIDTH/2 -
                 laserpatch[crispy->crosshairtype].w,
                 ((screenblocks <= 10) ? (ORIGHEIGHT-ST_HEIGHT)/2 : ORIGHEIGHT/2) -
@@ -1002,7 +1029,7 @@ void HU_Drawer(void)
 	HUlib_drawTextLine(&w_fps3, false);
     }
 
-    if (crispy->crosshair == CROSSHAIR_STATIC)
+    if (crispy->crosshair == CROSSHAIR_STATIC && r_split_views < 2)
 	HU_DrawCrosshair();
 
     dp_translation = NULL;

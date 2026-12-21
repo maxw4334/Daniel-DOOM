@@ -69,7 +69,7 @@ enum { M_DOOM, M_DOOM2, M_TNT, M_PLUT, M_CHEX, M_HACX,
 
 enum
 {
-    ID_PICTURE = 100, ID_GAME, ID_VERSION, ID_LEVEL, ID_SKILL, ID_SOFTWARE,
+    ID_PICTURE = 100, ID_GAME, ID_VERSION, ID_LEVEL, ID_SKILL, ID_PLAYERS, ID_SOFTWARE,
     ID_HARDWARE, ID_FAST, ID_RESPAWN, ID_NOMONSTERS, ID_MODS, ID_UP, ID_DOWN,
     ID_ARGS, ID_MODSDIR, ID_COMMAND, ID_PATH, ID_ENGINE, ID_FINDENGINE,
     ID_FINDGAME,
@@ -121,7 +121,21 @@ static int numlevels;
 static wchar_t exedir[MAX_PATH];
 static wchar_t inipath[MAX_PATH];
 
-static HWND wnd, w_game, w_version, w_level, w_skill, w_soft, w_hard;
+// [Daniel DOOM] the Players choice: split screen and bots (Doom only)
+static const struct
+{
+    const wchar_t *label, *args;
+} player_modes[] = {
+    {L"One player", L""},
+    {L"2, split screen (co-op)", L"-splitscreen 2"},
+    {L"2, split screen (deathmatch)", L"-splitscreen 2 -deathmatch"},
+    {L"3, split screen (co-op)", L"-splitscreen 3"},
+    {L"4, split screen (co-op)", L"-splitscreen 4"},
+    {L"You vs 3 bots (deathmatch)", L"-bots 3 -deathmatch"},
+    {L"You + 3 bots (co-op)", L"-bots 3"},
+};
+
+static HWND wnd, w_game, w_version, w_level, w_skill, w_players, w_soft, w_hard;
 static HWND w_fast, w_respawn, w_nomonsters, w_mods, w_up, w_down, w_args;
 static HWND w_command, w_path, w_play, w_quit, w_modsdir, w_picture;
 static HWND w_engine, w_findengine, w_versionlabel;
@@ -2378,6 +2392,16 @@ static const wchar_t *BuildCommand(void)
         Append(SendMessageW(w_hard, BM_GETCHECK, 0, 0) == BST_CHECKED
                ? L"-hardware" : L"-software", FALSE);
     }
+    // [Daniel DOOM] split screen and bots
+    if (IsWindowEnabled(w_players))
+    {
+        const int pm = (int) SendMessageW(w_players, CB_GETCURSEL, 0, 0);
+
+        if (pm > 0 && pm < (int) (sizeof(player_modes) / sizeof(player_modes[0])))
+        {
+            Append(player_modes[pm].args, FALSE);
+        }
+    }
     GetWindowTextW(w_args, buf, MAX_PATH);
     if (buf[0])
     {
@@ -2527,6 +2551,7 @@ static void UpdateState(void)
                             && !IS_CART(games[g].mission));
     EnableWindow(w_level, doom);
     EnableWindow(w_skill, doom && map[0] != 0);
+    EnableWindow(w_players, doom && !ext);
     // Heretic and Hexen: the software renderer only
     EnableWindow(w_soft, doom && !ext);
     EnableWindow(w_hard, doom && !ext);
@@ -2612,6 +2637,7 @@ static void SaveSettings(void)
     _snwprintf(buf, 64, L"%S", map);
     IniSet(L"level", buf);
     IniSetInt(L"skill", (int) SendMessageW(w_skill, CB_GETCURSEL, 0, 0) + 1);
+    IniSetInt(L"players", (int) SendMessageW(w_players, CB_GETCURSEL, 0, 0));
     IniSetInt(L"hardware", SendMessageW(w_hard, BM_GETCHECK, 0, 0) == BST_CHECKED);
     IniSetInt(L"fast", SendMessageW(w_fast, BM_GETCHECK, 0, 0) == BST_CHECKED);
     IniSetInt(L"respawn", SendMessageW(w_respawn, BM_GETCHECK, 0, 0) == BST_CHECKED);
@@ -2980,7 +3006,7 @@ static void PadPress(WORD b)
     {
         const int dir = (b & XB_LEFT) ? -1 : 1;
 
-        if (f == w_game || f == w_version || f == w_level || f == w_skill
+        if (f == w_game || f == w_version || f == w_level || f == w_skill || f == w_players
          || f == w_engine)
         {
             ComboStep(f, dir);
@@ -3017,7 +3043,7 @@ static void PadPress(WORD b)
                 ListView_SetCheckState(w_mods, i, !ListView_GetCheckState(w_mods, i));
             }
         }
-        else if (f == w_game || f == w_version || f == w_level || f == w_skill
+        else if (f == w_game || f == w_version || f == w_level || f == w_skill || f == w_players
               || f == w_engine)
         {
             Play();
@@ -3125,7 +3151,11 @@ static void CreateControls(void)
                    | WS_TABSTOP, 512, 138, 392, 400, ID_LEVEL, font);
     Label(L"Skill", 512, 170, 200);
     w_skill = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP,
-                   512, 190, 392, 200, ID_SKILL, font);
+                   512, 190, 190, 200, ID_SKILL, font);
+    // [Daniel DOOM] split screen and bots (Doom only)
+    Label(L"Players", 708, 170, 196);
+    w_players = Make(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP,
+                     708, 190, 196, 200, ID_PLAYERS, font);
     Label(L"Renderer", 512, 224, 200);
     w_soft = Make(L"BUTTON", L"Software (Doom's own)", BS_AUTORADIOBUTTON
                   | WS_GROUP | WS_TABSTOP, 512, 244, 190, 22, ID_SOFTWARE, font);
@@ -3173,6 +3203,11 @@ static void CreateControls(void)
         SendMessageW(w_skill, CB_ADDSTRING, 0, (LPARAM) skills[i]);
     }
     SendMessageW(w_skill, CB_SETCURSEL, IniInt(L"skill", 3) - 1, 0);
+    for (i = 0; i < (int) (sizeof(player_modes) / sizeof(player_modes[0])); i++)
+    {
+        SendMessageW(w_players, CB_ADDSTRING, 0, (LPARAM) player_modes[i].label);
+    }
+    SendMessageW(w_players, CB_SETCURSEL, IniInt(L"players", 0), 0);
     SendMessageW(IniInt(L"hardware", GameConfigHardware()) ? w_hard : w_soft,
                  BM_SETCHECK, BST_CHECKED, 0);
     SendMessageW(w_fast, BM_SETCHECK, IniInt(L"fast", 0), 0);
@@ -3333,6 +3368,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 case ID_VERSION:
                 case ID_LEVEL:
                 case ID_SKILL:
+                case ID_PLAYERS:
                     if (HIWORD(wp) == CBN_SELCHANGE)
                     {
                         UpdateState();

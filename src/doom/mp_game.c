@@ -51,7 +51,9 @@ int mp_fraglimit = 20;
 int mp_timelimit = 0;
 int mp_monsters = 0;
 int mp_skill = sk_medium;
-int mp_map = 1;             // MAP01 / E1M1 (see MP_MapLump)
+int mp_map = 1;
+char *mp_address = "";
+int mp_splitlayout = 0;     // two players: 0 top and bottom, 1 side by side      // the last address joined by hand             // MAP01 / E1M1 (see MP_MapLump)
 
 static boolean pending;     // MP_StartGame was chosen
 static boolean active;      // a local multiplayer game is on
@@ -73,6 +75,8 @@ void MP_BindVariables(void)
     M_BindIntVariable("mp_monsters", &mp_monsters);
     M_BindIntVariable("mp_skill", &mp_skill);
     M_BindIntVariable("mp_map", &mp_map);
+    M_BindStringVariable("mp_address", &mp_address);
+    M_BindIntVariable("mp_splitlayout", &mp_splitlayout);
 }
 
 boolean MP_Active(void)
@@ -119,7 +123,7 @@ static void Begin(int n_humans, int n_bots)
 {
     int total, i;
 
-    n_humans = n_humans < 1 ? 1 : n_humans > 2 ? 2 : n_humans;
+    n_humans = n_humans < 1 ? 1 : n_humans > MAXPLAYERS ? MAXPLAYERS : n_humans;
     total = n_humans + (n_bots < 0 ? 0 : n_bots);
     if (total > MAXPLAYERS)
     {
@@ -134,6 +138,7 @@ static void Begin(int n_humans, int n_bots)
     active = true;
     D_BuildLocalTiccmd = LocalTiccmd;
     D_SetLocalPlayers(total);
+    R_SetSplitLayout(mp_splitlayout);
     R_SetSplitViews(humans);
     G_ResetSplitPads();
     netgame = true;
@@ -244,11 +249,68 @@ void MP_HostLAN(void)
     D_RelaunchWith(args, n);
 }
 
+void MP_JoinAddress(const char *address)
+{
+    static char addr[64];
+    const char *args[2];
+
+    M_StringCopy(addr, address, sizeof(addr));
+    mp_address = M_StringDuplicate(addr);
+    M_SaveDefaults();
+    args[0] = "-connect";
+    args[1] = addr;
+    D_RelaunchWith(args, 2);
+}
+
 void MP_JoinLAN(void)
 {
     static const char *args[] = {"-autojoin"};
 
     D_RelaunchWith(args, 1);
+}
+
+// --- saved games ---------------------------------------------------------------
+
+static boolean load_seen;
+static int load_humans, load_bots, load_mode, load_layout;
+
+boolean MP_SaveInfo(int *humans_, int *bots, int *mode, int *layout)
+{
+    if (!active)
+    {
+        return false;
+    }
+    *humans_ = humans;
+    *bots = d_local_players - humans;
+    *mode = deathmatch;
+    *layout = mp_splitlayout;
+    return true;
+}
+
+void MP_BeginLoad(void)
+{
+    load_seen = false;
+}
+
+void MP_SetLoadInfo(int humans_, int bots, int mode, int layout)
+{
+    load_seen = true;
+    load_humans = humans_;
+    load_bots = bots;
+    load_mode = mode;
+    load_layout = layout;
+}
+
+void MP_FinishLoad(void)
+{
+    End();
+    if (load_seen)
+    {
+        saved_nomonsters = nomonsters;
+        deathmatch = load_mode;
+        mp_splitlayout = load_layout;
+        Begin(load_humans, load_bots);
+    }
 }
 
 void MP_CommandLine(void)
@@ -266,10 +328,28 @@ void MP_CommandLine(void)
     {
         bots = atoi(myargv[i + 1]);
     }
-    if (M_ParmExists("-splitscreen") || bots > 0)
+    //!
+    // @category net
+    // @arg [<n>]
+    //
+    // Split screen: n players (2 to 4, 2 if left out) on this PC, players
+    // 2 to 4 on controllers.
+    //
+    i = M_CheckParm("-splitscreen");
+    if (i > 0 || bots > 0)
     {
+        int humans = 1;
+
+        if (i > 0)
+        {
+            humans = 2;
+            if (i + 1 < myargc && myargv[i + 1][0] >= '2' && myargv[i + 1][0] <= '4')
+            {
+                humans = myargv[i + 1][0] - '0';
+            }
+        }
         saved_nomonsters = nomonsters;
-        Begin(M_ParmExists("-splitscreen") ? 2 : 1, bots);
+        Begin(humans, bots);
     }
 }
 
@@ -331,18 +411,32 @@ int MP_Rank(int playernum)
     return rank;
 }
 
+// the host's frag limit in a LAN game (every machine must use the same)
+static int net_fraglimit;
+
+void MP_SetNetFragLimit(int limit)
+{
+    net_fraglimit = limit;
+}
+
+int MP_FragLimit(void)
+{
+    return active ? mp_fraglimit : netgame ? net_fraglimit : 0;
+}
+
 void MP_Ticker(void)
 {
     int i;
+    const int limit = MP_FragLimit();
 
-    if (!active || !deathmatch || mp_fraglimit <= 0 || gamestate != GS_LEVEL
+    if (!deathmatch || limit <= 0 || gamestate != GS_LEVEL
      || gameaction != ga_nothing)
     {
         return;
     }
     for (i = 0; i < MAXPLAYERS; i++)
     {
-        if (playeringame[i] && MP_Frags(i) >= mp_fraglimit)
+        if (playeringame[i] && MP_Frags(i) >= limit)
         {
             G_ExitLevel();
             return;

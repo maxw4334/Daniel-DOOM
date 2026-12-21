@@ -22,10 +22,29 @@
 #include "i_joystick.h"
 #include "sounds.h"
 #include "p_haptic.h"
+#include "r_main.h"
 
+// The player's own controller rumbles: the console player's, or in split
+// screen each player at this PC on theirs (bots have none).
 static boolean Local(const player_t *player)
 {
-    return player == &players[consoleplayer] && !demoplayback;
+    const int p = (int) (player - players);
+
+    if (demoplayback || p < 0 || p >= MAXPLAYERS)
+    {
+        return false;
+    }
+    if (p == consoleplayer)
+    {
+        i_rumble_player = 0;
+        return true;
+    }
+    if (p < i_pad_players && r_split_views > 1)
+    {
+        i_rumble_player = p;
+        return true;
+    }
+    return false;
 }
 
 // Per weapon: low motor, high motor, ms, right trigger, trigger ms.

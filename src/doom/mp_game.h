@@ -24,7 +24,7 @@
 
 // the Multiplayer menu's settings (kept in the config file)
 extern int mp_mode;         // 0 co-op, 1 deathmatch, 2 altdeath
-extern int mp_humans;       // players at this PC, 1 or 2 (split screen)
+extern int mp_humans;       // players at this PC, 1 to 4 (split screen)
 extern int mp_bots;         // 0 .. MAXPLAYERS - mp_humans
 extern int mp_botskill;     // 0 easy .. 3 nightmare
 extern int mp_fraglimit;    // 0 none
@@ -32,6 +32,7 @@ extern int mp_timelimit;    // minutes, 0 none (deathmatch)
 extern int mp_monsters;     // monsters in deathmatch
 extern int mp_skill;        // sk_baby .. sk_nightmare
 extern int mp_map;          // episode * 100 + map
+extern int mp_splitlayout;  // two players: 0 top and bottom, 1 side by side
 
 void MP_BindVariables(void);
 
@@ -42,9 +43,18 @@ void MP_SetupNewGame(void);
 // -splitscreen / -bots on the command line, before the game starts
 void MP_CommandLine(void);
 
+// saved games keep the local setup (p_extsaveg.c)
+boolean MP_SaveInfo(int *humans, int *bots, int *mode, int *layout);
+void MP_BeginLoad(void);
+void MP_SetLoadInfo(int humans, int bots, int mode, int layout);
+void MP_FinishLoad(void);
+
 // LAN: start again as the host, or find a host on the LAN and join it
 void MP_HostLAN(void);
 void MP_JoinLAN(void);
+// join the host at an address ("192.168.1.20", or with ":port")
+void MP_JoinAddress(const char *address);
+extern char *mp_address;
 
 boolean MP_Active(void);        // a local multiplayer game is on
 boolean MP_IsBot(int playernum);
@@ -58,6 +68,8 @@ int MP_Deaths(int playernum);
 int MP_Suicides(int playernum);
 int MP_Rank(int playernum);     // 1 = leading
 void MP_Ticker(void);           // frag limit
+void MP_SetNetFragLimit(int limit); // a LAN game's, from the host
+int MP_FragLimit(void);         // the one in force, 0 none
 
 // the bots' ticcmds
 void B_BuildTiccmd(ticcmd_t *cmd, int playernum);

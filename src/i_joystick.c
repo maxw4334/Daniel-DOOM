@@ -37,7 +37,12 @@
 
 static SDL_GameController *gamepad = NULL;
 // [Daniel DOOM] split screen: the second player's controller
-static SDL_GameController *gamepad2 = NULL;
+// [Daniel DOOM] split screen: players 2 to 4's controllers
+#define EXTRA_PADS 3
+static SDL_GameController *extra_pads[EXTRA_PADS];
+
+// which player's controller I_Rumble and friends shake (0: player 1's)
+int i_rumble_player = 0;
 
 // [Daniel DOOM] people playing at this PC (bots are not counted): with 2,
 // the second one gets a controller
@@ -113,10 +118,17 @@ static void ResetTriggerEffects(void);
 
 void I_ShutdownGamepad(void)
 {
-    if (gamepad2 != NULL)
     {
-        SDL_GameControllerClose(gamepad2);
-        gamepad2 = NULL;
+        int k;
+
+        for (k = 0; k < EXTRA_PADS; k++)
+        {
+            if (extra_pads[k] != NULL)
+            {
+                SDL_GameControllerClose(extra_pads[k]);
+                extra_pads[k] = NULL;
+            }
+        }
     }
 
     if (gamepad != NULL)
@@ -143,8 +155,20 @@ static boolean IndexTaken(int index)
 {
     const SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(index);
 
-    return (gamepad != NULL && id == PadID(gamepad))
-        || (gamepad2 != NULL && id == PadID(gamepad2));
+    int k;
+
+    if (gamepad != NULL && id == PadID(gamepad))
+    {
+        return true;
+    }
+    for (k = 0; k < EXTRA_PADS; k++)
+    {
+        if (extra_pads[k] != NULL && id == PadID(extra_pads[k]))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 static int FindFirstGamepad(void)
@@ -519,82 +543,92 @@ static int GetDirectionalInputGamepad(const int *axis_values)
 }
 
 // [Daniel DOOM] Split screen: the first controller is player 1's (with the
-// keyboard and mouse); the second one connected is player 2's.
-static void PollForGamepad2(void)
+// keyboard and mouse); the next ones connected are players 2 to 4's.
+static void PollForExtraPads(void)
 {
     static int countdown = 0;
-    int index;
+    int k, index;
 
-    if (i_pad_players < 2)
+    for (k = 0; k < EXTRA_PADS; k++)
     {
-        // back to one player: the controller goes back to them
-        if (gamepad2 != NULL)
+        SDL_GameController **pad = &extra_pads[k];
+
+        if (*pad == NULL)
         {
+            continue;
+        }
+        if (k + 1 >= i_pad_players)
+        {
+            // fewer players now: back to player 1 if they have none
             if (gamepad == NULL)
             {
-                gamepad = gamepad2;
+                gamepad = *pad;
             }
             else
             {
-                SDL_GameControllerClose(gamepad2);
+                SDL_GameControllerClose(*pad);
             }
-            gamepad2 = NULL;
+            *pad = NULL;
         }
-        return;
-    }
-    if (gamepad2 != NULL)
-    {
-        if (!SDL_GameControllerGetAttached(gamepad2))
+        else if (!SDL_GameControllerGetAttached(*pad))
         {
-            printf("I_UpdateGamepad: player 2's gamepad disconnected\n");
-            SDL_GameControllerClose(gamepad2);
-            gamepad2 = NULL;
+            printf("I_UpdateGamepad: player %d's gamepad disconnected\n", k + 2);
+            SDL_GameControllerClose(*pad);
+            *pad = NULL;
         }
-        return;
     }
-    // the first controller stays player 1's; player 2 gets the next one
-    if (gamepad == NULL || !gamepad_subsystem || --countdown > 0)
+    // the first controller stays player 1's; the others get the next ones
+    if (i_pad_players < 2 || gamepad == NULL || !gamepad_subsystem
+     || --countdown > 0)
     {
         return;
     }
     countdown = 35;
-    index = FindFirstGamepad();
-    if (index >= 0)
+    for (k = 0; k + 1 < i_pad_players && k < EXTRA_PADS; k++)
     {
-        gamepad2 = SDL_GameControllerOpen(index);
-        if (gamepad2 != NULL)
+        if (extra_pads[k] != NULL || (index = FindFirstGamepad()) < 0)
+        {
+            continue;
+        }
+        extra_pads[k] = SDL_GameControllerOpen(index);
+        if (extra_pads[k] != NULL)
         {
             SDL_JoystickEventState(SDL_ENABLE);
             SDL_GameControllerEventState(SDL_ENABLE);
-            printf("I_UpdateGamepad: %s is player 2's\n",
-                   SDL_GameControllerName(gamepad2));
+            printf("I_UpdateGamepad: %s is player %d's\n",
+                   SDL_GameControllerName(extra_pads[k]), k + 2);
         }
     }
 }
 
-static void PostGamepadEvent(evtype_t type);
+static void PostGamepadEvent(evtype_t type, int player);
 
 void I_UpdateGamepad(void)
 {
-    PollForGamepad2();
+    int k;
+
+    PollForExtraPads();
     PollForGamepad();
 
     if (gamepad != NULL)
     {
-        PostGamepadEvent(ev_joystick);
+        PostGamepadEvent(ev_joystick, 0);
     }
-    if (gamepad2 != NULL)
+    for (k = 0; k < EXTRA_PADS; k++)
     {
-        SDL_GameController *const first = gamepad;
+        if (extra_pads[k] != NULL)
+        {
+            SDL_GameController *const first = gamepad;
 
-        // the same reading, from the second controller
-        gamepad = gamepad2;
-        PostGamepadEvent(ev_joystick2);
-        gamepad = first;
+            // the same reading, from that player's controller
+            gamepad = extra_pads[k];
+            PostGamepadEvent(ev_joystick2, k + 1);
+            gamepad = first;
+        }
     }
 }
 
-static void PostGamepadEvent(evtype_t type)
+static void PostGamepadEvent(evtype_t type, int player)
 {
     {
         event_t ev;
@@ -624,7 +658,8 @@ static void PostGamepadEvent(evtype_t type)
         ev.data5 = GetAxisStateGamepad(axis_values, joystick_look_axis,
                                        joystick_look_invert,
                                        joystick_look_dead_zone);
-        ev.data6 = GetDirectionalInputGamepad(axis_values);
+        ev.data6 = GetDirectionalInputGamepad(axis_values)
+                  | (player << 28);     // [Daniel DOOM] whose (ev_joystick2)
 
         // Daniel DOOM: A and B always confirm / go back in menus,
         // whatever the in-game bindings are.
@@ -1176,6 +1211,12 @@ static Uint16 MotorSpeed(float v, float scale)
     return v <= 0.0f ? 0 : v >= 1.0f ? 0xffff : (Uint16) (v * 65535.0f);
 }
 
+static SDL_GameController *RumblePad(void)
+{
+    return i_rumble_player > 0 && i_rumble_player <= EXTRA_PADS
+           ? extra_pads[i_rumble_player - 1] : gamepad;
+}
+
 void I_Rumble(float low, float high, int ms)
 {
     const float scale = RumbleScale();
@@ -1185,6 +1226,13 @@ void I_Rumble(float low, float high, int ms)
         return;
     }
     MergeEffect(&low, &high, &rumble_end, &rumble_low, &rumble_high, &ms);
+    if (i_rumble_player > 0)
+    {
+        // another player's controller: its own effect, unmerged
+        SDL_GameControllerRumble(RumblePad(), MotorSpeed(low, scale),
+                                 MotorSpeed(high, scale), ms);
+        return;
+    }
     SDL_GameControllerRumble(gamepad, MotorSpeed(low, scale),
                              MotorSpeed(high, scale), ms);
 }
@@ -1196,6 +1244,12 @@ void I_RumbleTriggers(float left, float right, int ms)
 
     if (scale <= 0.0f || ms <= 0)
     {
+        return;
+    }
+    if (i_rumble_player > 0)
+    {
+        SDL_GameControllerRumbleTriggers(RumblePad(), MotorSpeed(left, scale),
+                                         MotorSpeed(right, scale), ms);
         return;
     }
     MergeEffect(&left, &right, &trigger_end, &trigger_left, &trigger_right,

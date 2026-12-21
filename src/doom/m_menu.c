@@ -64,6 +64,7 @@
 
 #include "m_menu.h"
 #include "mp_game.h"
+#include "d_loop.h"
 #include "i_glvideo.h" // [Daniel DOOM] I_GL_Active()
 #include "i_vkvideo.h" // [Daniel DOOM] Vulkan presenter, HDR
 #include "m_gfxmenu.h"
@@ -1270,7 +1271,8 @@ void M_LoadSelect(int choice)
 void M_LoadGame (int choice)
 {
     // [crispy] allow loading game while multiplayer demo playback
-    if (netgame && !demoplayback)
+    // [Daniel DOOM] and in multiplayer on this PC
+    if (netgame && !demoplayback && !D_AllPlayersLocal())
     {
 	M_StartMessage(DEH_String(LOADNET),NULL,false);
 	return;
@@ -1478,7 +1480,7 @@ void M_QuickLoadResponse(int key)
 void M_QuickLoad(void)
 {
     // [crispy] allow quickloading game while multiplayer demo playback
-    if (netgame && !demoplayback)
+    if (netgame && !demoplayback && !D_AllPlayersLocal())
     {
 	M_StartMessage(DEH_String(QLOADNET),NULL,false);
 	return;
@@ -1648,7 +1650,7 @@ void M_NewGame(int choice)
 	return;
     }
 
-    if (netgame && !demoplayback)
+    if (netgame && !demoplayback && !D_AllPlayersLocal())
     {
 	M_StartMessage(DEH_String(NEWGAME),NULL,false);
 	return;
@@ -2045,6 +2047,7 @@ enum
     mp_sep_players,
     mp_row_mode,
     mp_row_humans,
+    mp_row_layout,
     mp_row_bots,
     mp_row_botskill,
     mp_sep_rules,
@@ -2053,12 +2056,11 @@ enum
     mp_row_monsters,
     mp_row_skill,
     mp_row_map,
-    mp_sep_blank,
     mp_row_start,
     mp_row_host,
     mp_row_join,
+    mp_row_address,
     mp_row_note1,
-    mp_row_note2,
     mp_rows_end
 } mp_rows_e;
 
@@ -2070,9 +2072,15 @@ static int MP_Step(int value, int choice, int n)
 static void MP_Mode(int choice) { mp_mode = MP_Step(mp_mode, choice, 3); }
 static void MP_Humans(int choice)
 {
-    mp_humans = 1 + MP_Step(mp_humans - 1, choice, 2);
+    mp_humans = 1 + MP_Step(mp_humans - 1, choice, MAXPLAYERS);
     if (mp_humans + mp_bots > MAXPLAYERS) mp_bots = MAXPLAYERS - mp_humans;
 }
+static void MP_Layout(int choice)
+{
+    (void) choice;
+    mp_splitlayout = !mp_splitlayout;
+}
+
 static void MP_Bots(int choice)
 {
     mp_bots = MP_Step(mp_bots, choice, MAXPLAYERS - mp_humans + 1);
@@ -2182,11 +2190,67 @@ static void MP_Join(int choice)
     MP_JoinLAN();
 }
 
+// Join by Address: type the host's address, Enter joins
+static boolean mp_addr_enter;
+static char mp_addr[48];
+
+static void MP_Address(int choice)
+{
+    (void) choice;
+    M_StringCopy(mp_addr, mp_address ? mp_address : "", sizeof(mp_addr));
+    mp_addr_enter = true;
+    I_StartTextInput(0, 0, 0, 0);
+}
+
+static boolean M_AddressResponder(const event_t *ev, int key)
+{
+    size_t len = strlen(mp_addr);
+    int ch;
+
+    switch (key)
+    {
+        case KEY_ESCAPE:
+            mp_addr_enter = false;
+            I_StopTextInput();
+            return true;
+        case KEY_ENTER:
+            mp_addr_enter = false;
+            I_StopTextInput();
+            if (mp_addr[0])
+            {
+                MP_JoinAddress(mp_addr);
+            }
+            return true;
+        case KEY_BACKSPACE:
+            if (len > 0)
+            {
+                mp_addr[len - 1] = '\0';
+            }
+            return true;
+        default:
+            break;
+    }
+    if (ev->type != ev_keydown)
+    {
+        return true;
+    }
+    ch = ev->data3 ? ev->data3 : ev->data1;
+    if (((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z')
+      || (ch >= 'A' && ch <= 'Z') || ch == '.' || ch == ':' || ch == '-')
+     && len < sizeof(mp_addr) - 1)
+    {
+        mp_addr[len] = (char) ch;
+        mp_addr[len + 1] = '\0';
+    }
+    return true;
+}
+
 static menuitem_t MultiMenu[] =
 {
     {-1,"",0,'\0'},
     {3,"",	MP_Mode,'g'},
     {3,"",	MP_Humans,'p'},
+    {3,"",	MP_Layout,'l'},
     {3,"",	MP_Bots,'b'},
     {3,"",	MP_BotSkill,'k'},
     {-1,"",0,'\0'},
@@ -2195,11 +2259,10 @@ static menuitem_t MultiMenu[] =
     {3,"",	MP_Monsters,'o'},
     {3,"",	MP_Skill,'s'},
     {3,"",	MP_Map,'m'},
-    {-1,"",0,'\0'},
     {1,"",	MP_Start,'n'},
     {1,"",	MP_Host,'h'},
     {1,"",	MP_Join,'j'},
-    {-1,"",0,'\0'},
+    {1,"",	MP_Address,'a'},
     {-1,"",0,'\0'},
 };
 
@@ -2211,7 +2274,7 @@ static menu_t MultiDef =
     &MainDef,
     MultiMenu,
     M_DrawMultiplayer,
-    48, 28,
+    48, 24,
     mp_row_start
 };
 
@@ -2247,8 +2310,14 @@ static void M_DrawMultiplayer(void)
 
     M_DrawCrispnessSeparator(mp_sep_players, "Players");
     M_DrawCrispnessTextItem(mp_row_mode, "Game", modes[mp_mode % 3], true);
-    M_DrawCrispnessTextItem(mp_row_humans, "Players at this PC",
-                            mp_humans > 1 ? "2 (split screen)" : "1", true);
+    if (mp_humans > 1)
+        M_snprintf(text, sizeof(text), "%d (split screen)", mp_humans);
+    else
+        M_StringCopy(text, "1", sizeof(text));
+    M_DrawCrispnessTextItem(mp_row_humans, "Players at this PC", text, true);
+    M_DrawCrispnessTextItem(mp_row_layout, "Two Players",
+                            mp_splitlayout ? "Side by side" : "Top and bottom",
+                            mp_humans == 2);
     M_snprintf(text, sizeof(text), "%d", mp_bots);
     M_DrawCrispnessTextItem(mp_row_bots, "Bots", text, true);
     M_DrawCrispnessTextItem(mp_row_botskill, "Bot Skill",
@@ -2273,10 +2342,22 @@ static void M_DrawMultiplayer(void)
     M_DrawCrispnessGoto(mp_row_start, "Start Game (this PC)");
     M_DrawCrispnessGoto(mp_row_host, "Host LAN Game");
     M_DrawCrispnessGoto(mp_row_join, "Join LAN Game");
+    {
+        char line[72];
+
+        if (mp_addr_enter)
+        {
+            M_snprintf(line, sizeof(line), "Join by Address: %s_", mp_addr);
+        }
+        else
+        {
+            M_snprintf(line, sizeof(line), "Join by Address: %s",
+                       mp_address && mp_address[0] ? mp_address : "(type it)");
+        }
+        M_DrawCrispnessGoto(mp_row_address, line);
+    }
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * mp_row_note1,
-                "LAN: the host's rules and map; the game");
-    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * mp_row_note2,
-                "starts again to connect.");
+                "LAN games use the host's rules and map.");
 
     dp_translation = NULL;
 }
@@ -3619,6 +3700,12 @@ boolean M_Responder (event_t* ev)
     
     if (key == -1)
 	return false;
+
+    // [Daniel DOOM] Join by Address
+    if (mp_addr_enter)
+    {
+        return M_AddressResponder(ev, key);
+    }
 
     // Save Game string input
     if (saveStringEnter)

@@ -215,6 +215,10 @@ typedef struct
 
     int player_classes[NET_MAXPLAYERS];
 
+    // [Daniel DOOM] deathmatch frag limit (0 none); sent after the rest,
+    // so other versions read the packet as before
+    int fraglimit;
+
 } net_gamesettings_t;
 
 #define NET_TICDIFF_FORWARD      (1 << 0)

@@ -223,7 +223,8 @@ void R_InitColormaps(void);
 void R_ExecuteSetViewSize(void);
 
 // [Daniel DOOM] split screen
-extern int r_split_views, r_split_view;
+extern int r_split_views, r_split_view, r_split_layout;
+void R_SetSplitLayout(int layout);
 void R_SetSplitViews(int n);
 void R_SetSplitView(int view);
 

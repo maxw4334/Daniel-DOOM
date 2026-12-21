@@ -613,6 +613,7 @@ void M_CrispyToggleRumble(int choice)
     ChangeSettingEnum(&joystick_rumble, choice, 4);
     if (joystick_rumble)
     {
+        i_rumble_player = 0;
         I_Rumble(0.6f, 0.6f, 200);  // let the player feel the new strength
     }
     else

@@ -45,6 +45,7 @@
 #include "i_touch.h" // [Daniel DOOM] on-screen touch controls
 #include "i_threads.h"
 #include "i_video.h"
+#include "net_client.h"
 #include "m_argv.h"
 #include "m_config.h"
 #include "m_misc.h"
@@ -684,6 +685,29 @@ void I_StartTic (void)
 
 void I_UpdateFracTic(void) // [crispy]
 {
+    // [Daniel DOOM] In a network game a tic runs when every player's
+    // commands are in, which is often late and uneven on the faster
+    // machine (it waits for the slower one).  The clock's place in the
+    // tic then jumps about against what has run, and motion stutters; so
+    // there the fraction counts from when the latest tic actually ran.
+    if (net_client_connected)
+    {
+        static int last_gametic = -1;
+        static uint64_t last_tic_us;
+        const uint64_t now = I_GetTimeUS();
+        uint64_t since;
+
+        if (gametic != last_gametic)
+        {
+            last_gametic = gametic;
+            last_tic_us = now;
+        }
+        since = now - last_tic_us;
+        fractionaltic = since >= 1000000 / TICRATE ? FRACUNIT - 1
+                      : (fixed_t) (since * TICRATE * FRACUNIT / 1000000);
+        return;
+    }
+
     // [AM] Figure out how far into the current tic we're in as a fixed_t.
     fractionaltic = I_GetFracRealTime();
 }

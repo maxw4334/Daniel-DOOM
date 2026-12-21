@@ -198,6 +198,13 @@ static void D_DrawSplitViews (void)
 	R_RenderPlayerView (&players[i]);
 	ST_DrawSplitHUD (i, viewwindowy, viewheight);
     }
+    // three players: the fourth corner is black
+    if (r_split_views == 3)
+    {
+	R_SetSplitView (3);
+	V_DrawFilledBox (viewwindowx, viewwindowy, SCREENWIDTH - viewwindowx,
+	                 SCREENHEIGHT - viewwindowy, 0);
+    }
     R_SetSplitView (0);
     displayplayer = consoleplayer;
 }
@@ -364,7 +371,8 @@ boolean D_Display (void)
     }
 
     // see if the border needs to be updated to the screen
-    if (gamestate == GS_LEVEL && (!automapactive || crispy->automapoverlay) && scaledviewwidth != SCREENWIDTH)
+    if (gamestate == GS_LEVEL && (!automapactive || crispy->automapoverlay) && scaledviewwidth != SCREENWIDTH
+     && r_split_views < 2) // [Daniel DOOM] split views have no border
     {
 	if (menuactive || menuactivestate || !viewactivestate)
 	    borderdrawcount = 3;

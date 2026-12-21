@@ -865,6 +865,35 @@ R_SetViewSize
 // bottom, and which one is being drawn
 int r_split_views = 1;
 int r_split_view = 0;
+int r_split_layout = 0;     // two views: 0 top and bottom, 1 side by side
+
+// the grid the views make: columns and rows
+static void SplitGrid(int *cols, int *rows)
+{
+    if (r_split_views > 2)
+    {
+        *cols = *rows = 2;
+    }
+    else if (r_split_layout == 1)
+    {
+        *cols = 2;
+        *rows = 1;
+    }
+    else
+    {
+        *cols = 1;
+        *rows = r_split_views > 1 ? 2 : 1;
+    }
+}
+
+void R_SetSplitLayout(int layout)
+{
+    if (layout != r_split_layout)
+    {
+	r_split_layout = layout;
+	setsizeneeded = true;
+    }
+}
 
 void R_SetSplitViews(int n)
 {
@@ -879,13 +908,20 @@ void R_SetSplitViews(int n)
 void R_SetSplitView(int view)
 {
     extern pixel_t *ylookup[];
-    int i;
+    extern int columnofs[];
+    int i, cols, rows;
 
+    SplitGrid(&cols, &rows);
     r_split_view = view;
-    viewwindowy = view * viewheight;
+    viewwindowx = (view % cols) * scaledviewwidth;
+    viewwindowy = (view / cols) * viewheight;
     for (i = 0; i < viewheight; i++)
     {
 	ylookup[i] = I_VideoBuffer + (i + viewwindowy) * SCREENWIDTH;
+    }
+    for (i = 0; i < scaledviewwidth; i++)
+    {
+	columnofs[i] = viewwindowx + i;
     }
 }
 
@@ -905,9 +941,12 @@ void R_ExecuteSetViewSize (void)
     // replaced by a small HUD in each view)
     if (r_split_views > 1)
     {
-	scaledviewwidth_nonwide = NONWIDEWIDTH;
-	scaledviewwidth = SCREENWIDTH;
-	viewheight = (SCREENHEIGHT / r_split_views) & ~1;
+	int cols, rows;
+
+	SplitGrid(&cols, &rows);
+	scaledviewwidth_nonwide = NONWIDEWIDTH / cols;
+	scaledviewwidth = (SCREENWIDTH / cols) & ~1;
+	viewheight = (SCREENHEIGHT / rows) & ~1;
     }
     else
     if (setblocks >= 11) // [crispy] Crispy HUD
@@ -990,8 +1029,14 @@ void R_ExecuteSetViewSize (void)
     // [Daniel DOOM] the weapon fits a split view's height
     if (r_split_views > 1)
     {
-	pspritescale /= r_split_views;
-	pspriteiscale *= r_split_views;
+	int cols, rows;
+
+	SplitGrid(&cols, &rows);
+	if (rows > cols)
+	{
+	    pspritescale /= rows;
+	    pspriteiscale *= rows;
+	}
     }
     
     // thing clipping

@@ -26,6 +26,7 @@
 #include "deh_main.h"
 #include "m_misc.h"
 #include "p_extsaveg.h"
+#include "mp_game.h"
 #include "p_local.h"
 #include "p_saveg.h"
 #include "p_setup.h"
@@ -458,6 +459,32 @@ static void P_ReadMusInfo (const char *key)
 	}
 }
 
+// [Daniel DOOM] local multiplayer: who plays at this PC, the bots, the
+// game type and the split layout
+
+static void P_WriteLocalMP (const char *key)
+{
+	int humans, bots, mode, layout;
+
+	if (MP_SaveInfo(&humans, &bots, &mode, &layout))
+	{
+		M_snprintf(line, MAX_LINE_LEN, "%s %d %d %d %d\n", key, humans,
+		           bots, mode, layout);
+		fputs(line, save_stream);
+	}
+}
+
+static void P_ReadLocalMP (const char *key)
+{
+	int humans, bots, mode, layout;
+
+	if (sscanf(line, "%s %d %d %d %d", string, &humans, &bots, &mode,
+	           &layout) == 5 && !strncmp(string, key, MAX_STRING_LEN))
+	{
+		MP_SetLoadInfo(humans, bots, mode, layout);
+	}
+}
+
 typedef struct
 {
 	const char *key;
@@ -482,6 +509,7 @@ static const extsavegdata_t extsavegdata[] =
 	{"markpoints", P_WriteMarkPoints, P_ReadMarkPoints, 1},
 	{"playerslookdir", P_WritePlayersLookdir, P_ReadPlayersLookdir, 1},
 	{"musinfo", P_WriteMusInfo, P_ReadMusInfo, 0},
+	{"localmp", P_WriteLocalMP, P_ReadLocalMP, 0},
 };
 
 void P_WriteExtendedSaveGameData (void)

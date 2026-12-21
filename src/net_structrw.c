@@ -86,6 +86,7 @@ void NET_WriteSettings(net_packet_t *packet, net_gamesettings_t *settings)
     {
         NET_WriteInt8(packet, settings->player_classes[i]);
     }
+    NET_WriteInt16(packet, settings->fraglimit);    // [Daniel DOOM]
 }
 
 boolean NET_ReadSettings(net_packet_t *packet, net_gamesettings_t *settings)
@@ -123,6 +124,12 @@ boolean NET_ReadSettings(net_packet_t *packet, net_gamesettings_t *settings)
         {
             return false;
         }
+    }
+
+    // [Daniel DOOM] the frag limit, if the sender has one
+    if (!NET_ReadInt16(packet, (unsigned int *) &settings->fraglimit))
+    {
+        settings->fraglimit = 0;
     }
 
     return true;

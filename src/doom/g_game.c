@@ -1473,7 +1473,8 @@ static splitpad_t splitpads[MAXPLAYERS];
 
 void G_SplitResponder(const event_t *ev)
 {
-    splitpad_t *pad = &splitpads[1];
+    const int p = (ev->data6 >> 28) & 3;
+    splitpad_t *pad = &splitpads[p > 0 ? p : 1];
 
     pad->buttons = ev->data1;
     pad->x = ev->data2;
@@ -3003,6 +3004,7 @@ void G_DoLoadGame (void)
 
     // [crispy] read extended savegame data,
     //          first pass: read "savewadfilename"
+    MP_BeginLoad();     // [Daniel DOOM] and local multiplayer's setup
     P_ReadExtendedSaveGameData(0);
 
     // [crispy] check if WAD file is valid to restore saved map
@@ -3038,6 +3040,10 @@ void G_DoLoadGame (void)
     }
 
     savedleveltime = leveltime;
+
+    // [Daniel DOOM] the players at this PC and the bots, as saved (or
+    // back to one player)
+    MP_FinishLoad();
     
     // load a base level 
     G_InitNew (gameskill, gameepisode, gamemap); 
