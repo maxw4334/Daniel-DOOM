@@ -2104,6 +2104,7 @@ enum
     mp_row_host,
     mp_row_join,
     mp_row_address,
+    mp_row_setup,
     mp_rows_end
 } mp_rows_e;
 
@@ -2290,6 +2291,8 @@ static boolean M_AddressResponder(const event_t *ev, int key)
     return true;
 }
 
+static void MP_Setup(int choice);
+
 static menuitem_t MultiMenu[] =
 {
     {-1,"",0,'\0'},
@@ -2309,6 +2312,7 @@ static menuitem_t MultiMenu[] =
     {1,"",	MP_Host,'h'},
     {1,"",	MP_Join,'j'},
     {1,"",	MP_Address,'a'},
+    {1,"",	MP_Setup,'c'},
 };
 
 static void M_DrawMultiplayer(void);
@@ -2319,9 +2323,163 @@ static menu_t MultiDef =
     &MainDef,
     MultiMenu,
     M_DrawMultiplayer,
-    48, 24,
+    48, 18,
     mp_row_start
 };
+
+// [Daniel DOOM] Controllers and Players: whose controller is which, and
+// the settings of players 2 to 4 (player 1 has the main options).
+enum
+{
+    ps_sep_pads,
+    ps_row_pad1,
+    ps_row_pad2,
+    ps_row_pad3,
+    ps_row_pad4,
+    ps_note1,
+    ps_note2,
+    ps_sep_own,
+    ps_row_player,
+    ps_row_turn,
+    ps_row_look,
+    ps_row_invert,
+    ps_row_fov,
+    ps_row_cross,
+    ps_row_back,
+    ps_rows_end
+} ps_rows_e;
+
+static int ps_player = 1;       // whose settings are shown (1: player 2)
+
+static void PS_Pad(int choice)
+{
+    I_SwapPlayerPad(itemOn - ps_row_pad1, choice ? 1 : -1);
+}
+static void PS_Player(int choice)
+{
+    ps_player = 1 + MP_Step(ps_player - 1, choice, MAXHUMANS - 1);
+}
+static void PS_Turn(int choice)
+{
+    mp_player[ps_player].turn = MP_Step(mp_player[ps_player].turn, choice, 31);
+}
+static void PS_Look(int choice)
+{
+    mp_player[ps_player].look = MP_Step(mp_player[ps_player].look, choice, 31);
+}
+static void PS_Invert(int choice)
+{
+    mp_player[ps_player].invert = MP_Step(mp_player[ps_player].invert, choice, 3);
+}
+static void PS_Fov(int choice)
+{
+    // as player 1, then 60 to 130 in fives
+    const int fov = mp_player[ps_player].fov;
+    const int i = MP_Step(fov ? 1 + (fov - 60) / 5 : 0, choice, 16);
+
+    mp_player[ps_player].fov = i ? 60 + (i - 1) * 5 : 0;
+}
+static void PS_Cross(int choice)
+{
+    mp_player[ps_player].crosshair = MP_Step(mp_player[ps_player].crosshair,
+                                             choice, NUM_CROSSHAIRTYPES + 2);
+}
+
+static void M_DrawPlayerSetup(void);
+static void PS_Back(int choice);
+
+static menuitem_t PlayerSetupMenu[] =
+{
+    {-1,"",0,'\0'},
+    {2,"",	PS_Pad,'1'},
+    {2,"",	PS_Pad,'2'},
+    {2,"",	PS_Pad,'3'},
+    {2,"",	PS_Pad,'4'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {-1,"",0,'\0'},
+    {3,"",	PS_Player,'p'},
+    {3,"",	PS_Turn,'t'},
+    {3,"",	PS_Look,'l'},
+    {3,"",	PS_Invert,'i'},
+    {3,"",	PS_Fov,'f'},
+    {3,"",	PS_Cross,'c'},
+    {1,"",	PS_Back,'b'},
+};
+
+static menu_t PlayerSetupDef =
+{
+    ps_rows_end,
+    &MultiDef,
+    PlayerSetupMenu,
+    M_DrawPlayerSetup,
+    48, 24,
+    ps_row_pad1
+};
+
+static void PS_Back(int choice)
+{
+    (void) choice;
+    M_SetupNextMenu(&MultiDef);
+}
+
+static void MP_Setup(int choice)
+{
+    (void) choice;
+    M_SetupNextMenu(&PlayerSetupDef);
+}
+
+static void PS_DrawNumber(int row, const char *item, int value)
+{
+    char text[16];
+
+    M_snprintf(text, sizeof(text), "%d", value);
+    M_DrawCrispnessTextItem(row, item, value ? text : "As player 1", true);
+}
+
+static void M_DrawPlayerSetup(void)
+{
+    static const char *const inverts[] = {"As player 1", "Off", "On"};
+    const mp_player_t *const own = &mp_player[ps_player];
+    char item[16], text[48];
+    int i;
+
+    I_PadSetup();
+    M_DrawCrispnessBackground();
+    M_DrawCrispnessHeader("Controllers and Players");
+
+    M_DrawCrispnessSeparator(ps_sep_pads, "Controllers");
+    for (i = 0; i < MAXHUMANS; i++)
+    {
+        const char *const name = I_PlayerPadName(i);
+
+        M_snprintf(item, sizeof(item), "Player %d", i + 1);
+        M_snprintf(text, sizeof(text), "%.28s%s",
+                   name ? name : i == 0 ? "Keyboard and mouse" : "None",
+                   I_PlayerPadPressed(i) ? "  <" : "");
+        M_DrawCrispnessTextItem(ps_row_pad1 + i, item, text, true);
+    }
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * ps_note1,
+                "Left and right swap controllers. Hold");
+    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * ps_note2,
+                "a button to see which one is which.");
+
+    M_DrawCrispnessSeparator(ps_sep_own, "Settings (Split Screen)");
+    M_snprintf(text, sizeof(text), "Player %d", ps_player + 1);
+    M_DrawCrispnessTextItem(ps_row_player, "Settings of", text, true);
+    PS_DrawNumber(ps_row_turn, "Turn Sensitivity", own->turn);
+    PS_DrawNumber(ps_row_look, "Look Sensitivity", own->look);
+    M_DrawCrispnessTextItem(ps_row_invert, "Invert Look",
+                            inverts[own->invert % 3], true);
+    PS_DrawNumber(ps_row_fov, "Field of View", own->fov);
+    M_DrawCrispnessTextItem(ps_row_cross, "Crosshair",
+                            own->crosshair == 0 ? "As player 1" :
+                            own->crosshair == 1 ? "Off" :
+                            multiitem_crosshairtype[own->crosshair - 1].name, true);
+    M_DrawCrispnessGoto(ps_row_back, "< Multiplayer");
+
+    dp_translation = NULL;
+}
 
 static void M_Multiplayer(int choice)
 {
@@ -2406,6 +2564,7 @@ static void M_DrawMultiplayer(void)
                        mp_address && mp_address[0] ? mp_address : "(type it)");
         }
         M_DrawCrispnessGoto(mp_row_address, line);
+        M_DrawCrispnessGoto(mp_row_setup, "Controllers and Players >");
     }
 
     dp_translation = NULL;
@@ -4579,6 +4738,7 @@ void M_Drawer (void)
     // DRAW SKULL
     if (currentMenu == CrispnessMenus[crispness_cur]
      || currentMenu == &LaunchDef || currentMenu == &MultiDef
+     || currentMenu == &PlayerSetupDef
      || currentMenu == &CalibDef) // [Daniel DOOM]
     {
 	char item[4];

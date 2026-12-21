@@ -38,6 +38,18 @@ extern int mp_teamsplit;    // team games: 0 the players at this PC
                             // together, 1 in turn red and blue
 extern int mp_splitlayout;  // two players: 0 top and bottom, 1 side by side
 
+// Players 2 to 4's own settings (by player number; player 1 has the main
+// options).  0: as player 1.
+typedef struct
+{
+    int turn, look;     // stick sensitivity, 1 up
+    int invert;         // 1 not inverted, 2 inverted
+    int fov;            // degrees
+    int crosshair;      // 1 off, 2 and up: shape + 2
+} mp_player_t;
+
+extern mp_player_t mp_player[MAXHUMANS];
+
 void MP_BindVariables(void);
 
 // The menu's Start Game: a new game with these settings at the next tic.

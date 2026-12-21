@@ -45,6 +45,7 @@
 #include "s_sound.h"
 
 #include "doomstat.h"
+#include "mp_game.h" // [Daniel DOOM]
 
 // Data.
 #include "dstrings.h"
@@ -902,7 +903,9 @@ void HU_DrawSplitCrosshair (int playernum)
 {
     player_t *const saved = plr;
 
-    if (crispy->crosshair != CROSSHAIR_STATIC)
+    const int own = playernum < MAXHUMANS ? mp_player[playernum].crosshair : 0;
+
+    if (own == 1 || (own == 0 && crispy->crosshair != CROSSHAIR_STATIC))
 	return;
     plr = &players[playernum];
     HU_DrawCrosshair();
@@ -913,6 +916,11 @@ void HU_DrawSplitCrosshair (int playernum)
 
 static void HU_DrawCrosshair (void)
 {
+    // [Daniel DOOM] split screen: the player's own
+    const int own = r_split_views > 1 && plr - players < MAXHUMANS
+                    ? mp_player[plr - players].crosshair : 0;
+    const int type = own >= 2 && own - 2 < NUM_CROSSHAIRTYPES
+                     ? own - 2 : crispy->crosshairtype;
     static int		lump;
     static patch_t*	patch;
     extern byte *R_LaserspotColor (void);
@@ -925,9 +933,9 @@ static void HU_DrawCrosshair (void)
         secret_on)
 	return;
 
-    if (lump != laserpatch[crispy->crosshairtype].l)
+    if (lump != laserpatch[type].l)
     {
-	lump = laserpatch[crispy->crosshairtype].l;
+	lump = laserpatch[type].l;
 	patch = W_CacheLumpNum(lump, PU_STATIC);
     }
 
@@ -938,16 +946,16 @@ static void HU_DrawCrosshair (void)
     if (r_split_views > 1)
     {
 	V_DrawPatch(-WIDESCREENDELTA + LORESX(viewwindowx + scaledviewwidth / 2) -
-	            laserpatch[crispy->crosshairtype].w,
+	            laserpatch[type].w,
 	            LORES(viewwindowy + viewheight / 2) -
-	            laserpatch[crispy->crosshairtype].h,
+	            laserpatch[type].h,
 	            patch);
     }
     else
     V_DrawPatch(ORIGWIDTH/2 -
-                laserpatch[crispy->crosshairtype].w,
+                laserpatch[type].w,
                 ((screenblocks <= 10) ? (ORIGHEIGHT-ST_HEIGHT)/2 : ORIGHEIGHT/2) -
-                laserpatch[crispy->crosshairtype].h,
+                laserpatch[type].h,
                 patch);
 
 //  V_DrawHorizLine(0, (screenblocks <= 10) ? (SCREENHEIGHT/2-ST_HEIGHT) : (SCREENHEIGHT/2), SCREENWIDTH, 128);

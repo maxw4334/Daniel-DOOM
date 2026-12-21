@@ -44,6 +44,8 @@
 #include "r_state.h"
 #include "tables.h"
 
+mp_player_t mp_player[MAXHUMANS];
+
 int mp_mode = 1;
 int mp_humans = 1;
 int mp_bots = 3;
@@ -73,6 +75,22 @@ extern gameaction_t gameaction;
 
 void MP_BindVariables(void)
 {
+    int i;
+
+    for (i = 1; i < MAXHUMANS; i++)
+    {
+        char name[24];
+
+#define BIND(field) \
+        M_snprintf(name, sizeof(name), "mp_" #field "%d", i + 1); \
+        M_BindIntVariable(name, &mp_player[i].field)
+        BIND(turn);
+        BIND(look);
+        BIND(invert);
+        BIND(fov);
+        BIND(crosshair);
+#undef BIND
+    }
     M_BindIntVariable("mp_mode", &mp_mode);
     M_BindIntVariable("mp_humans", &mp_humans);
     M_BindIntVariable("mp_bots", &mp_bots);

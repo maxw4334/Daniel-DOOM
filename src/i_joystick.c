@@ -144,6 +144,12 @@ void I_ShutdownGamepad(void)
     }
 }
 
+// The controller page (I_PadSetup): how long it stays "on screen", and the
+// choices made there, by controller (-1: none for that player)
+static Uint32 pad_setup_until;      // SDL_GetTicks
+static boolean pads_chosen = false;
+static SDL_JoystickID pad_choice[EXTRA_PADS + 1];
+
 static SDL_JoystickID PadID(SDL_GameController *pad)
 {
     return pad != NULL
@@ -169,6 +175,51 @@ static boolean IndexTaken(int index)
         }
     }
     return false;
+}
+
+static int PadPlayers(void)
+{
+    return !SDL_TICKS_PASSED(SDL_GetTicks(), pad_setup_until)
+           ? EXTRA_PADS + 1 : i_pad_players;
+}
+
+// The player among those playing who was given this controller on the
+// controller page, or -1.
+static int PadOwner(SDL_JoystickID id)
+{
+    int k;
+
+    for (k = 0; pads_chosen && k < EXTRA_PADS + 1 && k < PadPlayers(); k++)
+    {
+        if (pad_choice[k] == id)
+        {
+            return k;
+        }
+    }
+    return -1;
+}
+
+static int FindGamepadFor(int player)
+{
+    int i, owner, any = -1;
+
+    for (i = 0; i < SDL_NumJoysticks(); ++i)
+    {
+        if (!SDL_IsGameController(i) || IndexTaken(i))
+        {
+            continue;
+        }
+        owner = PadOwner(SDL_JoystickGetDeviceInstanceID(i));
+        if (owner == player)
+        {
+            return i;
+        }
+        if (owner < 0 && any < 0)
+        {
+            any = i;
+        }
+    }
+    return any;
 }
 
 static int FindFirstGamepad(void)
@@ -340,7 +391,7 @@ static void PollForGamepad(void)
 
     countdown = 35;
 
-    index = FindFirstGamepad();
+    index = FindGamepadFor(0);
 
     if (index >= 0)
     {
@@ -548,6 +599,21 @@ static void PollForExtraPads(void)
 {
     static int countdown = 0;
     int k, index;
+    const int players = PadPlayers();
+
+    // player 1 holds the controller chosen for another who now plays
+    if (gamepad != NULL && (k = PadOwner(PadID(gamepad))) > 0)
+    {
+        SDL_GameController *const t = gamepad;
+
+        ResetTriggerEffects();
+        gamepad = extra_pads[k - 1];
+        extra_pads[k - 1] = t;
+        if (gamepad != NULL)
+        {
+            gamepad_type = SDL_GameControllerGetType(gamepad);
+        }
+    }
 
     for (k = 0; k < EXTRA_PADS; k++)
     {
@@ -557,7 +623,7 @@ static void PollForExtraPads(void)
         {
             continue;
         }
-        if (k + 1 >= i_pad_players)
+        if (k + 1 >= players)
         {
             // fewer players now: back to player 1 if they have none
             if (gamepad == NULL)
@@ -578,15 +644,15 @@ static void PollForExtraPads(void)
         }
     }
     // the first controller stays player 1's; the others get the next ones
-    if (i_pad_players < 2 || gamepad == NULL || !gamepad_subsystem
+    if (players < 2 || (gamepad == NULL && !pads_chosen) || !gamepad_subsystem
      || --countdown > 0)
     {
         return;
     }
     countdown = 35;
-    for (k = 0; k + 1 < i_pad_players && k < EXTRA_PADS; k++)
+    for (k = 0; k + 1 < players && k < EXTRA_PADS; k++)
     {
-        if (extra_pads[k] != NULL || (index = FindFirstGamepad()) < 0)
+        if (extra_pads[k] != NULL || (index = FindGamepadFor(k + 1)) < 0)
         {
             continue;
         }
@@ -599,6 +665,89 @@ static void PollForExtraPads(void)
                    SDL_GameControllerName(extra_pads[k]), k + 2);
         }
     }
+}
+
+// The controller page: which controller is whose.  I_PadSetup is called
+// while it is on screen, and opens up to four controllers.
+void I_PadSetup(void)
+{
+    pad_setup_until = SDL_GetTicks() + 500;
+}
+
+static SDL_GameController **PadSlot(int player)
+{
+    return player == 0 ? &gamepad : &extra_pads[player - 1];
+}
+
+// The name of a player's controller, or NULL without one.
+const char *I_PlayerPadName(int player)
+{
+    SDL_GameController *const pad = *PadSlot(player);
+    const char *name;
+
+    if (pad == NULL)
+    {
+        return NULL;
+    }
+    name = SDL_GameControllerName(pad);
+    return name != NULL ? name : "Controller";
+}
+
+// Whether any button is held on it, to tell like ones apart.
+boolean I_PlayerPadPressed(int player)
+{
+    SDL_GameController *const pad = *PadSlot(player);
+    int b;
+
+    for (b = 0; pad != NULL && b < SDL_CONTROLLER_BUTTON_MAX; b++)
+    {
+        if (SDL_GameControllerGetButton(pad, b))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Change places with the next (DIR 1) or previous (-1) player whose
+// controller is another one, or who has one when this player has none.
+void I_SwapPlayerPad(int player, int dir)
+{
+    const int n = EXTRA_PADS + 1;
+    int s;
+
+    for (s = 1; s < n; s++)
+    {
+        const int other = (player + dir * s + n * n) % n;
+        SDL_GameController **const a = PadSlot(player), **const b = PadSlot(other);
+        SDL_GameController *const t = *a;
+
+        if (*a == *b)
+        {
+            continue;       // both without
+        }
+        if (gamepad != NULL && (player == 0 || other == 0))
+        {
+            ResetTriggerEffects();
+        }
+        *a = *b;
+        *b = t;
+        if (gamepad != NULL)
+        {
+            gamepad_type = SDL_GameControllerGetType(gamepad);
+        }
+        pads_chosen = true;
+        for (s = 0; s < n; s++)
+        {
+            pad_choice[s] = PadID(*PadSlot(s));
+        }
+        return;
+    }
+}
+
+boolean I_LookInverted(void)
+{
+    return joystick_look_invert != 0;
 }
 
 static void PostGamepadEvent(evtype_t type, int player);

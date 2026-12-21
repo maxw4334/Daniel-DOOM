@@ -29,6 +29,7 @@
 
 #include "doomdef.h"
 #include "doomstat.h"
+#include "mp_game.h" // [Daniel DOOM]
 #include "psx_conv.h" // [Daniel DOOM] // [AM] leveltime, paused, menuactive
 #include "d_loop.h"
 
@@ -617,10 +618,18 @@ static fixed_t centerxfrac_nonwide;
 #define FOV_MIN 60
 #define FOV_MAX 130
 
+int r_split_views = 1;
+int r_split_view = 0;
+static int tables_fov;	// the one the software renderer's tables are for
+
 int R_FieldOfView(void)
 {
-    return crispy->fov < FOV_MIN ? FOV_MIN :
-           crispy->fov > FOV_MAX ? FOV_MAX : crispy->fov;
+    // split screen: players 2 to 4 may have their own
+    const int own = r_split_views > 1 && r_split_view < MAXHUMANS
+                    ? mp_player[r_split_view].fov : 0;
+    const int fov = own ? own : crispy->fov;
+
+    return fov < FOV_MIN ? FOV_MIN : fov > FOV_MAX ? FOV_MAX : fov;
 }
 
 // tan(fov/2), 1.0 at Doom's 90 degrees
@@ -681,9 +690,11 @@ void R_InitTextureMapping (void)
     // Scan viewangletox[] to generate xtoviewangle[]:
     //  xtoviewangle will give the smallest view angle
     //  that maps to x.	
-    for (x=0;x<=viewwidth;x++)
+    // [Daniel DOOM] the table only ever goes down, so one pass from the
+    // right finds them all
+    i = 0;
+    for (x=viewwidth;x>=0;x--)
     {
-	i = 0;
 	while (viewangletox[i]>x)
 	    i++;
 	xtoviewangle[x] = (i<<ANGLETOFINESHIFT)-ANG90;
@@ -863,8 +874,6 @@ R_SetViewSize
 //
 // [Daniel DOOM] split screen: how many views share the screen, top to
 // bottom, and which one is being drawn
-int r_split_views = 1;
-int r_split_view = 0;
 int r_split_layout = 0;     // two views: 0 top and bottom, 1 side by side
 
 // the grid the views make: columns and rows
@@ -913,6 +922,11 @@ void R_SetSplitView(int view)
 
     SplitGrid(&cols, &rows);
     r_split_view = view;
+    // a view with another field of view needs its own tables
+    if (R_FieldOfView() != tables_fov)
+    {
+	R_ExecuteSetViewSize();
+    }
     viewwindowx = (view % cols) * scaledviewwidth;
     viewwindowy = (view / cols) * viewheight;
     for (i = 0; i < viewheight; i++)
@@ -925,16 +939,42 @@ void R_SetSplitView(int view)
     }
 }
 
+// The row slopes for free look at pitch J - LOOKDIRMIN, for the current view
+// size and field of view
+static boolean yslopes_done[LOOKDIRS];
+
+static fixed_t *YSlopes (int j)
+{
+    if (!yslopes_done[j])
+    {
+	const fixed_t num0 = SQUAREPIXELS
+	    ? FixedMul((viewwidth_nonwide<<detailshift)/2*FRACUNIT, pixelaspect)
+	    : (viewwidth_nonwide<<detailshift)/2*FRACUNIT;
+	const fixed_t num = FixedDiv(num0, FovTangent());
+	const int horizon = viewheight/2 + HIRES(j-LOOKDIRMIN) * (screenblocks < 11 ? screenblocks : 11) / 10;
+	int i;
+
+	for (i = 0; i < viewheight; i++)
+	{
+	    const fixed_t dy = abs(((i-horizon)<<FRACBITS)+FRACUNIT/2);
+
+	    yslopes[j][i] = FixedDiv (num, dy);
+	}
+	yslopes_done[j] = true;
+    }
+    return yslopes[j];
+}
+
 void R_ExecuteSetViewSize (void)
 {
     fixed_t	cosadj;
-    fixed_t	dy;
     int		i;
     int		j;
     int		level;
     int		startmap; 	
 
     setsizeneeded = false;
+    tables_fov = R_FieldOfView();
 
     // [Daniel DOOM] split screen: each player's view is the screen's
     // full width and an equal share of its height (the status bar is
@@ -1044,22 +1084,10 @@ void R_ExecuteSetViewSize (void)
 	screenheightarray[i] = viewheight;
     
     // planes
-    for (i=0 ; i<viewheight ; i++)
-    {
-	// [crispy] re-generate lookup-table for yslope[] (free look)
-	// whenever "detailshift" or "screenblocks" change
-	const fixed_t num0 = SQUAREPIXELS
-	    ? FixedMul((viewwidth_nonwide<<detailshift)/2*FRACUNIT, pixelaspect)
-	    : (viewwidth_nonwide<<detailshift)/2*FRACUNIT;
-	const fixed_t num = FixedDiv(num0, FovTangent()); // [Daniel DOOM]
-	for (j = 0; j < LOOKDIRS; j++)
-	{
-	dy = ((i-(viewheight/2 + HIRES(j-LOOKDIRMIN) * (screenblocks < 11 ? screenblocks : 11) / 10))<<FRACBITS)+FRACUNIT/2;
-	dy = abs(dy);
-	yslopes[j][i] = FixedDiv (num, dy);
-	}
-    }
-    yslope = yslopes[LOOKDIRMIN];
+    // [Daniel DOOM] worked out when a pitch is first looked at (YSlopes):
+    // all of them at once is too slow for split views that differ
+    memset(yslopes_done, 0, sizeof(yslopes_done));
+    yslope = YSlopes(LOOKDIRMIN);
 	
     for (i=0 ; i<viewwidth ; i++)
     {
@@ -1208,11 +1236,11 @@ fixed_t worldfrac; // [Daniel DOOM]
 
 void R_SetupFrame (player_t* player)
 {
-    worldfrac = PSX_WorldFrac(fractionaltic); // [Daniel DOOM] PlayStation speed
-		
     int		i;
     int		tempCentery;
     int		pitch;
+
+    worldfrac = PSX_WorldFrac(fractionaltic); // [Daniel DOOM] PlayStation speed
     double	finepitch = 0; // [Daniel DOOM] true pitch, in look units
     
     viewplayer = player;
@@ -1303,7 +1331,7 @@ void R_SetupFrame (player_t* player)
     {
         centery = tempCentery;
         centeryfrac = centery << FRACBITS;
-        yslope = yslopes[LOOKDIRMIN + pitch];
+        yslope = YSlopes(LOOKDIRMIN + pitch);
     }
     // [Daniel DOOM] hardware renderer without true pitch: the same shear
     if (R_GL_Active() && !gl_true_pitch && viewheight > 0)

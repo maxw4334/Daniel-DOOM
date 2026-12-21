@@ -143,6 +143,13 @@ void I_SetTriggerEffects(const unsigned char *right, const unsigned char *left);
 void I_DescribeGamepad(void (*print)(const char *fmt, ...));
 
 extern int i_pad_players;
+// the controller page (see i_joystick.c)
+void I_PadSetup(void);
+const char *I_PlayerPadName(int player);
+boolean I_PlayerPadPressed(int player);
+void I_SwapPlayerPad(int player, int dir);
+boolean I_LookInverted(void);
+
 extern int i_rumble_player;   // [Daniel DOOM] whose controller rumbles
 
 #endif /* #ifndef __I_JOYSTICK__ */

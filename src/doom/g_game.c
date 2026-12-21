@@ -1514,6 +1514,12 @@ void G_BuildSplitTiccmd(ticcmd_t *cmd, int maketic, int p)
     int speed, forward = 0, side = 0, look = 0, angle = 0;
     boolean strafe;
     int x = pad->x;
+    // the player's own settings
+    const mp_player_t *const own = &mp_player[p < MAXHUMANS ? p : 0];
+    const int turn_sens = own->turn ? own->turn : joystick_turn_sensitivity;
+    const int look_sens = own->look ? own->look : joystick_look_sensitivity;
+    const int look_move = own->invert && (own->invert == 2) != I_LookInverted()
+                          ? -pad->look : pad->look;
 
     cmd->consistancy = consistancy[p][maketic % BACKUPTICS];
 
@@ -1540,7 +1546,7 @@ void G_BuildSplitTiccmd(ticcmd_t *cmd, int maketic, int p)
     {
         int t = FixedMul(FixedMul(x, x), x);
 
-        t = t * joystick_turn_sensitivity / 10;
+        t = t * turn_sens / 10;
         angle -= FixedMul(angleturn[1], t);
     }
 
@@ -1558,12 +1564,12 @@ void G_BuildSplitTiccmd(ticcmd_t *cmd, int maketic, int p)
     }
 
     // right-stick look, as for the first player
-    if (pad->look && joystick_look_sensitivity
+    if (look_move && look_sens
      && (crispy->mouselook || crispy->freelook))
     {
-        double v = (double) BETWEEN(-FRACUNIT, FRACUNIT, pad->look) / FRACUNIT;
+        double v = (double) BETWEEN(-FRACUNIT, FRACUNIT, look_move) / FRACUNIT;
 
-        v = v * fabs(v) * joystick_look_sensitivity / 10.0;
+        v = v * fabs(v) * look_sens / 10.0;
         cmd->lookdir += (int) (-v * 64.0 * ticdup);
     }
     else if (crispy->freelook == FREELOOK_SPRING && player->lookdir != 0)
