@@ -34,7 +34,11 @@
 #endif
 
 #include <sys/stat.h>
+#ifdef _WIN32
+#include "../win32/win_opendir.h" // the opendir the Windows build links
+#else
 #include <dirent.h>
+#endif
 
 #include "doomtype.h"
 #include "i_psxsnd.h"

@@ -11,7 +11,11 @@
 //
 
 #include <ctype.h>
+#ifdef _WIN32
+#include "../../win32/win_opendir.h" // the opendir the Windows build links
+#else
 #include <dirent.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1741,8 +1745,21 @@ char *PSX_FindDisc(void)
 
         for (k = 0; subs[k] != NULL; k++)
         {
-            char *dir = M_StringJoin(roots[i], DIR_SEPARATOR_S, subs[k], NULL);
+            // one separator exactly: Windows does not tidy long paths
+            const size_t n = strlen(roots[i]);
+            const boolean sep = n > 0 && (roots[i][n - 1] == '/'
+                                       || roots[i][n - 1] == '\\');
+            char *dir = M_StringJoin(roots[i], sep ? "" : DIR_SEPARATOR_S,
+                                     subs[k], NULL);
+            char *c;
 
+            for (c = dir + n; *c; c++)
+            {
+                if (*c == '/')
+                {
+                    *c = DIR_SEPARATOR;
+                }
+            }
             if (IsDir(dir) && ProbeSource(dir))
             {
                 return dir;

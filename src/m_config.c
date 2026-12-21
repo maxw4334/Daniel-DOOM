@@ -3025,7 +3025,7 @@ static void LoadDefaultCollection(default_collection_t *collection)
     FILE *f;
     default_t *def;
     char defname[80];
-    char strparm[100];
+    char strparm[4096]; // [Daniel DOOM] was 100: cut long paths and mod lists
 
     // read the file in, overriding any set defaults
     f = M_fopen(collection->filename, "r");
@@ -3040,7 +3040,7 @@ static void LoadDefaultCollection(default_collection_t *collection)
 
     while (!feof(f))
     {
-        if (fscanf(f, "%79s %99[^\n]\n", defname, strparm) != 2)
+        if (fscanf(f, "%79s %4095[^\n]\n", defname, strparm) != 2)
         {
             // This line doesn't match
 

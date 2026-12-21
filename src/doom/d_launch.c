@@ -95,6 +95,21 @@ static char *ModsDir(void)
     return dir;
 }
 
+// A file or a folder (a PlayStation disc may be a folder).
+static boolean PathExists(const char *path)
+{
+#ifdef _WIN32
+    wchar_t *w = M_ConvertUtf8ToWide(path);
+    const boolean yes = w != NULL
+                     && GetFileAttributesW(w) != INVALID_FILE_ATTRIBUTES;
+
+    free(w);
+    return yes;
+#else
+    return access(path, F_OK) == 0;
+#endif
+}
+
 static boolean IsDeh(const char *name)
 {
     return M_StringEndsWith(name, ".deh") || M_StringEndsWith(name, ".DEH")
@@ -302,8 +317,10 @@ void D_ApplyLauncherChoice(void)
         started_with = Signature(launcher_game, launcher_version,
                                  launcher_mods, M_CheckParm("-hardware") != 0);
     }
-    if (!D_CanRelaunch() || M_CheckParm("-iwad") || launcher_game == NULL
-     || launcher_game[0] == '\0' || !M_FileExists(launcher_game))
+    if (!D_CanRelaunch() || M_CheckParm("-iwad") || M_CheckParm("-psx")
+     || M_CheckParm("-snes") || M_CheckParm("-jaguar") || M_CheckParm("-32x")
+     || M_CheckParm("-gba") || launcher_game == NULL
+     || launcher_game[0] == '\0' || !PathExists(launcher_game))
     {
         return;
     }
@@ -312,10 +329,21 @@ void D_ApplyLauncherChoice(void)
 
     printf("Change Game: starting %s%s%s\n", launcher_game,
            launcher_version[0] ? " as " : "", launcher_version);
-    AddArg("-iwad");
-    AddArg(launcher_game);
+    if (launcher_version[0] == '-')
+    {
+        // a console version: its option (-psx, -snes, ...) and the disc or
+        // ROM; the game finds the PC IWAD it needs
+        AddArg(launcher_version);
+        AddArg(launcher_game);
+    }
+    else
+    {
+        AddArg("-iwad");
+        AddArg(launcher_game);
+    }
 
-    if (launcher_version[0] != '\0' && !M_CheckParm("-gameversion"))
+    if (launcher_version[0] != '\0' && launcher_version[0] != '-'
+     && !M_CheckParm("-gameversion"))
     {
         AddArg("-gameversion");
         AddArg(launcher_version);
@@ -387,9 +415,211 @@ static int version;
 static char *alphas_exe;
 static int launch_hw;
 
+// Console versions of Doom, listed after the IWADs: a PlayStation disc or
+// a WAD converted from one, and cartridge ROMs, in the same places the
+// launcher program looks.
+typedef struct
+{
+    const char *label;
+    const char *arg;        // the option that plays it
+    char *path;
+    const char *iwad;       // the PC IWAD it needs, NULL for none
+} console_t;
+
+#define MAX_CONSOLES 8
+static console_t consoles[MAX_CONSOLES];
+static int numconsoles;
+
+static const console_t *Console(int i)
+{
+    return i >= numgames && i < numgames + numconsoles
+         ? &consoles[i - numgames] : NULL;
+}
+
 static boolean IsAlphas(int i)
 {
-    return alphas_exe != NULL && i == numgames;
+    return alphas_exe != NULL && i == numgames + numconsoles;
+}
+
+static void AddConsole(const char *label, const char *arg, const char *path,
+                       const char *iwad)
+{
+    int i;
+
+    for (i = 0; i < numconsoles; i++)
+    {
+        if (!strcmp(consoles[i].label, label))
+        {
+            return;     // one of each
+        }
+    }
+    if (numconsoles < MAX_CONSOLES)
+    {
+        console_t *c = &consoles[numconsoles++];
+
+        c->label = label;
+        c->arg = arg;
+        c->path = M_StringDuplicate(path);
+        c->iwad = iwad;
+    }
+}
+
+// "DOOM" and spaces in the header at 0x7FC0, after a 512-byte copier
+// header if the file has one.
+static boolean IsSnesRom(const byte *data, long size)
+{
+    const long at = 0x7fc0 + (size & 0x3ff);
+
+    return size >= 0x100000 && size <= 0x400000
+        && !memcmp(data + at, "DOOM                 ", 21);
+}
+
+// Jaguar, 32X and GBA Doom: a WAD with a big-endian directory and a
+// T_START marker among its lump names.
+static boolean IsCartRom(const byte *data, long size)
+{
+    boolean wad = false;
+    long i;
+
+    if (size < 0x100000 || size > 0x1000000)
+    {
+        return false;
+    }
+    for (i = 0; i + 12 <= size && !wad; i += 4)
+    {
+        if (!memcmp(data + i, "IWAD", 4))
+        {
+            const unsigned int n = ((unsigned int) data[i + 4] << 24)
+                                 | (data[i + 5] << 16) | (data[i + 6] << 8)
+                                 | data[i + 7];
+
+            wad = n >= 100 && n <= 10000;
+        }
+    }
+    for (i = 0; i + 8 <= size && wad; i++)
+    {
+        if (data[i] == 'T' && !memcmp(data + i, "T_START", 7))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ScanConsoles(const char *dir)
+{
+    static const struct { const char *ext, *label, *arg, *iwad; } roms[] = {
+        {".sfc", "SNES Doom", "-snes", "doom.wad"},
+        {".smc", "SNES Doom", "-snes", "doom.wad"},
+        {".j64", "Jaguar Doom", "-jaguar", "doom2.wad"},
+        {".jag", "Jaguar Doom", "-jaguar", "doom2.wad"},
+        {".32x", "32X Doom", "-32x", "doom2.wad"},
+        {".gba", "GBA Doom", "-gba", "doom2.wad"},
+    };
+    char **list = M_ListFolder(dir, 1000);
+    int i, k;
+
+    for (i = 0; list != NULL && list[i] != NULL; i++)
+    {
+        const char *dot = strrchr(list[i], '.');
+        char *path;
+
+        if (dot == NULL)
+        {
+            continue;
+        }
+        path = M_StringJoin(dir, DIR_SEPARATOR_S, list[i], NULL);
+        if (!strcasecmp(dot, ".wad") && PSX_ConvertedWad(path))
+        {
+            AddConsole("PlayStation Doom", "-iwad", path, NULL);
+        }
+        for (k = 0; k < (int) arrlen(roms); k++)
+        {
+            FILE *f;
+            long size;
+            byte *data;
+
+            if (strcasecmp(dot, roms[k].ext)
+             || (f = M_fopen(path, "rb")) == NULL)
+            {
+                continue;
+            }
+            size = M_FileLength(f);
+            data = size >= 0x100000 && size <= 0x1000000 ? malloc(size) : NULL;
+            if (data != NULL && fread(data, 1, size, f) == (size_t) size
+             && (!strcmp(roms[k].arg, "-snes") ? IsSnesRom(data, size)
+                                               : IsCartRom(data, size)))
+            {
+                AddConsole(roms[k].label, roms[k].arg, path, roms[k].iwad);
+            }
+            free(data);
+            fclose(f);
+        }
+        free(path);
+    }
+    M_FreeFolderList(list);
+}
+
+static void FindConsoles(void)
+{
+    char *exe = ExeDir(), *moddir = ModsDir(), *disc;
+    int i, n = 0;
+
+    for (i = 0; i < numconsoles; i++)
+    {
+        free(consoles[i].path);
+    }
+    numconsoles = 0;
+
+    disc = PSX_FindDisc();
+#ifdef _WIN32
+    if (disc == NULL)
+    {
+        // the disc picked in the launcher program
+        char *ini = M_StringJoin(exe, "\\daniel-doom-launcher.ini", NULL);
+        wchar_t *wini = M_ConvertUtf8ToWide(ini);
+        wchar_t path[MAX_PATH];
+
+        if (wini != NULL
+         && GetPrivateProfileStringW(L"launcher", L"psxdisc", L"", path,
+                                     MAX_PATH, wini) > 0
+         && GetFileAttributesW(path) != INVALID_FILE_ATTRIBUTES)
+        {
+            disc = M_ConvertWideToUtf8(path);
+        }
+        free(wini);
+        free(ini);
+    }
+#endif
+    if (disc != NULL)
+    {
+        AddConsole("PlayStation Doom", "-psx", disc, "doom2.wad");
+        free(disc);
+    }
+    ScanConsoles(exe);
+    ScanConsoles(moddir);
+    free(moddir);
+    free(exe);
+
+    // only what can be played: the PC IWAD is there too
+    for (i = 0; i < numconsoles; i++)
+    {
+        char *iwad = consoles[i].iwad != NULL
+                   ? D_FindWADByName(consoles[i].iwad) : NULL;
+
+        if (consoles[i].iwad == NULL || iwad != NULL)
+        {
+            consoles[n++] = consoles[i];
+        }
+        else
+        {
+            printf("Change Game: %s needs %s\n", consoles[i].label,
+                   consoles[i].iwad);
+            free(consoles[i].path);
+        }
+        free(iwad);
+    }
+    numconsoles = n;
 }
 
 static char *mods[LAUNCH_MAX_MODS];
@@ -459,6 +689,19 @@ void D_LauncherOpen(void)
             game = i;
         }
     }
+    FindConsoles();
+    for (i = 0; i < numconsoles; i++)
+    {
+        // a console version being played
+        const console_t *c = &consoles[i];
+        const int p = M_CheckParmWithArgs(c->arg, 1);
+
+        if (p > 0 && !strcasecmp(M_BaseName(myargv[p + 1]),
+                                 M_BaseName(c->path)))
+        {
+            game = numgames + i;
+        }
+    }
     PickVersion(launcher_version);
 
     launch_hw = vid_hardware != 0;
@@ -490,7 +733,8 @@ void D_LauncherOpen(void)
         }
     }
     M_FreeFolderList(list);
-    printf("Change Game: %d games; %d mods in %s%s\n", numgames, nummods,
+    printf("Change Game: %d games; %d console versions; %d mods in %s%s\n",
+           numgames, numconsoles, nummods,
            dir, list == NULL ? " (no such folder)" : "");
     free(dir);
     qsort(mods, nummods, sizeof(char *), CompareNames);
@@ -502,7 +746,7 @@ void D_LauncherOpen(void)
 
 int D_LauncherNumGames(void)
 {
-    return numgames + (alphas_exe != NULL);
+    return numgames + numconsoles + (alphas_exe != NULL);
 }
 
 const char *D_LauncherGameName(int i)
@@ -510,6 +754,10 @@ const char *D_LauncherGameName(int i)
     if (IsAlphas(i))
     {
         return "Doom alphas / press beta";
+    }
+    if (Console(i) != NULL)
+    {
+        return Console(i)->label;
     }
     return i >= 0 && i < numgames ? games[i]->description : "None found";
 }
@@ -741,12 +989,14 @@ boolean D_LauncherStart(void)
         I_AfterQuit = Relaunch;
         I_Quit();
     }
-    if (D_CanRelaunch() && numgames > 0)
+    if (D_CanRelaunch() && (Console(game) != NULL || game < numgames))
     {
+        const console_t *const con = Console(game);
         static char *mods_list;
         int count, i;
         const version_t *v;
-        char *path = D_FindWADByName(games[game]->name);
+        char *path = con != NULL ? con->path
+                                 : D_FindWADByName(games[game]->name);
         char *now;
         char *dir;
 
@@ -761,7 +1011,12 @@ boolean D_LauncherStart(void)
             launcher_game = full != NULL ? full : path;
         }
         v = Versions(&count);
-        launcher_version = M_StringDuplicate(v[version < count ? version : 0].name);
+        launcher_version = M_StringDuplicate(con != NULL ? con->arg
+                               : v[version < count ? version : 0].name);
+        if (con != NULL && !strcmp(con->arg, "-iwad"))
+        {
+            launcher_version = "";      // a converted WAD is an IWAD
+        }
 
         free(mods_list);
         mods_list = M_StringDuplicate("");
@@ -791,9 +1046,9 @@ boolean D_LauncherStart(void)
 
         relaunch_exe = NULL;
         relaunch_argc = 0;
-        AddRelaunchArg("-iwad");
+        AddRelaunchArg(con != NULL ? con->arg : "-iwad");
         AddRelaunchArg(launcher_game);
-        if (launcher_version[0] != '\0')
+        if (con == NULL && launcher_version[0] != '\0')
         {
             AddRelaunchArg("-gameversion");
             AddRelaunchArg(launcher_version);

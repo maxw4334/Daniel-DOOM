@@ -2902,7 +2902,7 @@ static void M_DrawChangeGame(void)
                 crispy_menu_text);
     M_snprintf(crispy_menu_text, sizeof(crispy_menu_text), "%sRenderer: %s%s",
                crstr[CR_NONE], crstr[CR_GREEN],
-               D_LauncherHardware() ? "Hardware (OpenGL)" : "Software");
+               D_LauncherHardware() ? "Hardware" : "Software");
     M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_renderer,
                 crispy_menu_text);
     {
@@ -2947,6 +2947,14 @@ static void M_DrawChangeGame(void)
                crstr[CR_NONE]);
     M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_start,
                 crispy_menu_text);
+#ifdef _WIN32
+    // this page stands in for the launcher program: say so
+    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
+               "%sdaniel-doom-launcher.exe is missing", crstr[CR_GOLD]);
+    M_WriteText(LaunchDef.x,
+                LaunchDef.y + CRISPY_LINEHEIGHT * launch_sep_mods_,
+                crispy_menu_text);
+#endif
     dp_translation = NULL;
 }
 
