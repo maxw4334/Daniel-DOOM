@@ -14,8 +14,9 @@
 // DESCRIPTION:
 //   Daniel DOOM Launcher (Windows): pick the game (IWAD), its version,
 //   mods and their order, the level and skill, and the renderer, then
-//   start daniel-doom.exe with them.  The game's own IWAD search finds
-//   the games (daniel-doom.exe -listiwads), so both see the same ones.
+//   start daniel-doom.exe with them.  Part of daniel-doom.exe, which
+//   shows it when started with no arguments (d_launch.c); the game's own
+//   IWAD search finds the games, so both see the same ones.
 //   Works with the mouse, the keyboard, and an Xbox (XInput) controller.
 //
 
@@ -39,6 +40,7 @@
 #include "levelnames.h"
 
 #include "../src/launcher/alphadata.h"
+#include "launcher.h"
 
 #define GAME_EXE   L"daniel-doom.exe"
 #define HERETIC_EXE L"daniel-heretic.exe"
@@ -1701,29 +1703,13 @@ static void AddAlpha(void)
 
 static void FindGames(void)
 {
-    wchar_t tmp[MAX_PATH], list[MAX_PATH], exe[MAX_PATH], cmd[MAX_PATH * 2];
-    STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
+    wchar_t exe[MAX_PATH];
     DWORD n;
     char *text, *line;
 
+    // the game's own IWAD search
     numgames = 0;
-    GetTempPathW(MAX_PATH, tmp);
-    _snwprintf(list, MAX_PATH, L"%sdaniel-doom-iwads-%lu.txt", tmp,
-               GetCurrentProcessId());
-    _snwprintf(exe, MAX_PATH, L"%s\\%s", exedir, GAME_EXE);
-    _snwprintf(cmd, MAX_PATH * 2, L"\"%s\" -listiwads \"%s\"", exe, list);
-    memset(&si, 0, sizeof(si));
-    si.cb = sizeof(si);
-    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL,
-                       exedir, &si, &pi))
-    {
-        WaitForSingleObject(pi.hProcess, 20000);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-    }
-    text = ReadAll(list, &n);
-    DeleteFileW(list);
+    text = D_ListIWADs();
     for (line = text; line != NULL && *line && numgames < 31; )
     {
         char *eol = strchr(line, '\n');
@@ -3453,17 +3439,15 @@ static int GetDpi(void)
     return d;
 }
 
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show)
+int Launcher_Main(void)
 {
+    const HINSTANCE inst = GetModuleHandleW(NULL);
     INITCOMMONCONTROLSEX icc;
     WNDCLASSEXW wc;
     MSG m;
     RECT r;
     wchar_t *slash;
     HWND h;
-
-    (void) prev;
-    (void) cmdline;
 
     GetModuleFileNameW(NULL, exedir, MAX_PATH);
     slash = wcsrchr(exedir, L'\\');
@@ -3511,7 +3495,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, LPWSTR cmdline, int show)
                         | WS_MINIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT,
                         r.right - r.left, r.bottom - r.top, NULL, NULL, inst,
                         NULL);
-    ShowWindow(h, show);
+    ShowWindow(h, SW_SHOWNORMAL);
+    SetForegroundWindow(h);
     UpdateWindow(h);
 
     while (GetMessageW(&m, NULL, 0, 0) > 0)

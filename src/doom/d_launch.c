@@ -36,6 +36,11 @@
 #include "d_iwad.h"
 #include "psx_conv.h" // [Daniel DOOM]
 #include "d_launch.h"
+#ifdef _WIN32
+#include "../../launcher/launcher.h"
+#else
+char *D_ListIWADs(void);
+#endif
 #include "i_system.h"
 #include "m_argv.h"
 #include "m_config.h"
@@ -165,60 +170,54 @@ static char *relaunch_exe;          // NULL: this program
 static char *relaunch_args[64];
 static int relaunch_argc;
 
-// [Daniel DOOM] The launcher program, run before the game (Windows).
+// [Daniel DOOM] The launcher window, shown before the game (Windows).
+// It is part of this program: a separate daniel-doom-launcher.exe was
+// taken for a virus by Windows Defender, and the game, unable to open it,
+// went on as if it were not there.
+boolean D_HasLauncherWindow(void)
+{
 #ifdef _WIN32
-#define LAUNCHER_EXE "daniel-doom-launcher.exe"
+    return true;
+#else
+    return false;
 #endif
-
-static char *ExternalLauncher(void)
-{
-#ifdef LAUNCHER_EXE
-    char *exe = ExeDir();
-    char *path = M_StringJoin(exe, DIR_SEPARATOR_S, LAUNCHER_EXE, NULL);
-
-    free(exe);
-    if (M_FileExists(path))
-    {
-        return path;
-    }
-    free(path);
-#endif
-    return NULL;
 }
 
-boolean D_HasExternalLauncher(void)
+void D_OpenLauncherWindow(void)
 {
-    char *path = ExternalLauncher();
+    static char arg[] = "-launcher";
 
-    free(path);
-    return path != NULL;
-}
-
-void D_OpenExternalLauncher(void)
-{
-    relaunch_exe = ExternalLauncher();
-    if (relaunch_exe == NULL)
-    {
-        return;
-    }
-    relaunch_argc = 0;
-    relaunch_args[0] = NULL;
+    relaunch_exe = NULL;
+    relaunch_args[0] = arg;
+    relaunch_args[1] = NULL;
+    relaunch_argc = 1;
     I_AfterQuit = Relaunch;
     I_Quit();
 }
 
-// -listiwads file: write every IWAD found (path, mission, name), one a
-// line, for the launcher, and stop.
-static void ListIWADs(const char *file)
+// Every IWAD found (path, mission, name), one a line, for the launcher.
+static void AddLine(char **text, const char *path, int mission,
+                    const char *name)
+{
+    char num[16];
+    char *joined;
+
+    M_snprintf(num, sizeof(num), "%d", mission);
+    joined = M_StringJoin(*text, path, "\t", num, "\t", name, "\n", NULL);
+    free(*text);
+    *text = joined;
+}
+
+char *D_ListIWADs(void)
 {
     // [Daniel DOOM] Heretic and Hexen too: the launcher starts their own
     // programs for them
     const iwad_t **list = D_FindAllIWADs(IWAD_MASK_DOOM | IWAD_MASK_HERETIC
                                          | IWAD_MASK_HEXEN);
-    FILE *f = M_fopen(file, "w");
+    char *text = M_StringDuplicate("");
     int i;
 
-    for (i = 0; f != NULL && list[i] != NULL; i++)
+    for (i = 0; list[i] != NULL; i++)
     {
         char *path = D_FindWADByName(list[i]->name);
 
@@ -229,13 +228,13 @@ static void ListIWADs(const char *file)
 #else
             char *full = realpath(path, NULL);
 #endif
-            fprintf(f, "%s\t%d\t%s\n", full != NULL ? full : path,
+            AddLine(&text, full != NULL ? full : path,
                     (int) list[i]->mission, list[i]->description);
         }
     }
     // Hexen: Deathkings of the Dark Citadel (mission 2010), an add-on WAD
     // played over HEXEN.WAD
-    if (f != NULL && D_FindWADByName("hexen.wad") != NULL)
+    if (D_FindWADByName("hexen.wad") != NULL)
     {
         char *dk = D_FindWADByName("hexdd.wad");
 
@@ -246,13 +245,13 @@ static void ListIWADs(const char *file)
 #else
             char *full = realpath(dk, NULL);
 #endif
-            fprintf(f, "%s\t%d\t%s\n", full != NULL ? full : dk, 2010,
+            AddLine(&text, full != NULL ? full : dk, 2010,
                     "Hexen: Deathkings of the Dark Citadel");
         }
     }
     // PlayStation Doom (mission 2000 for the launcher), which needs
     // DOOM2.WAD beside it for menus and sounds
-    if (f != NULL && D_FindWADByName("doom2.wad") != NULL)
+    if (D_FindWADByName("doom2.wad") != NULL)
     {
         char *psx = PSX_FindDisc();
 
@@ -263,15 +262,11 @@ static void ListIWADs(const char *file)
 #else
             char *full = realpath(psx, NULL);
 #endif
-            fprintf(f, "%s\t%d\t%s\n", full != NULL ? full : psx, 2000,
+            AddLine(&text, full != NULL ? full : psx, 2000,
                     "PlayStation Doom");
         }
     }
-    if (f != NULL)
-    {
-        fclose(f);
-    }
-    exit(0);
+    return text;
 }
 
 // Started with no arguments (or only the ones the launcher gives).
@@ -287,30 +282,19 @@ void D_ApplyLauncherChoice(void)
 
     if (plain_start == -1)
     {
-        plain_start = myargc <= 1;
+        plain_start = myargc <= 1
+                   || (myargc == 2 && M_CheckParm("-launcher"));
     }
+#ifdef _WIN32
+    // Started plainly: the launcher picks what to play, then starts the
+    // game with it.
+    if (M_CheckParm("-launcher")
+     || (plain_start == true && launcher_at_startup))
     {
-        const int p = M_CheckParmWithArgs("-listiwads", 1);
-
-        if (p > 0)
-        {
-            ListIWADs(myargv[p + 1]);
-        }
+        Launcher_Main();
+        exit(0);
     }
-    // Started plainly: the launcher program picks what to play, then
-    // starts the game with it.
-    if (plain_start == true && launcher_at_startup
-     && !M_ParmExists("-nolauncher"))
-    {
-        relaunch_exe = ExternalLauncher();
-        if (relaunch_exe != NULL)
-        {
-            relaunch_argc = 0;
-            relaunch_args[0] = NULL;
-            Relaunch();
-            exit(0);
-        }
-    }
+#endif
     if (M_CheckParm("-fromlauncher"))
     {
         // started by the launcher: its arguments are the saved choice

@@ -21,11 +21,7 @@ cmake -B build-winarm -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-arm64-toolchain.cmake -
   -DCMAKE_DISABLE_FIND_PACKAGE_PNG=ON \
   -DCMAKE_DISABLE_FIND_PACKAGE_SampleRate=ON -DCMAKE_DISABLE_FIND_PACKAGE_ZLIB=ON
 cmake --build build-winarm -j8 --target daniel-doom daniel-heretic daniel-hexen daniel-strife
-# the launcher
 B=build-winarm
-$LLVM_MINGW/bin/aarch64-w64-mingw32-windres launcher/launcher.rc -O coff -o $B/launcher-res.o
-$LLVM_MINGW/bin/aarch64-w64-mingw32-clang -O2 -Wall -municode -mwindows -o $B/src/daniel-doom-launcher.exe \
-  launcher/launcher.c src/launcher/alphadata.c src/launcher/inflate.c $B/launcher-res.o -lcomctl32 -lcomdlg32 -lshell32 -lgdi32 -luser32 -static
 cp $D/bin/SDL2.dll $D/bin/SDL2_mixer.dll $B/src/
 cp data/doom12/doom12.deh data/doom12/doom12.txt $B/src/
 mkdir -p $B/src/soundfonts

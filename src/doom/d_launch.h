@@ -42,10 +42,10 @@ boolean D_CanRelaunch(void);
 // Show the launcher now: started with no arguments, and it is wanted.
 boolean D_LauncherAtStartup(void);
 
-// The launcher program (daniel-doom-launcher.exe beside the game, on
-// Windows): whether it is there, and quit the game to it.
-boolean D_HasExternalLauncher(void);
-void D_OpenExternalLauncher(void);
+// The launcher window (Windows, launcher/launcher.c): whether there is
+// one, and quit the game to it.
+boolean D_HasLauncherWindow(void);
+void D_OpenLauncherWindow(void);
 
 // The menu page's state.
 void D_LauncherOpen(void);              // scan games and mods

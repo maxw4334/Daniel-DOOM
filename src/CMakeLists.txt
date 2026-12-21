@@ -215,7 +215,11 @@ if(ANDROID)
     set_target_properties(main PROPERTIES COMPILE_FLAGS "${SDL_FLAGS}")
 else()
 if(WIN32)
-    add_executable("${PROGRAM_PREFIX}doom" WIN32 ${SOURCE_FILES_WITH_DEH} "${CMAKE_CURRENT_BINARY_DIR}/doom-res.rc")
+    add_executable("${PROGRAM_PREFIX}doom" WIN32 ${SOURCE_FILES_WITH_DEH} "${CMAKE_CURRENT_BINARY_DIR}/doom-res.rc"
+        # [Daniel DOOM] the launcher window
+        ../launcher/launcher.c ../launcher/launcher.h
+        launcher/alphadata.c launcher/alphadata.h)
+    target_link_libraries("${PROGRAM_PREFIX}doom" comctl32 comdlg32 shell32 gdi32 user32)
 else()
     add_executable("${PROGRAM_PREFIX}doom" ${SOURCE_FILES_WITH_DEH})
 endif()

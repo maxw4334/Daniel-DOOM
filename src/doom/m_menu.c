@@ -2795,7 +2795,7 @@ static void M_ToLauncherResponse(int key)
     {
         return;
     }
-    D_OpenExternalLauncher();
+    D_OpenLauncherWindow();
 }
 
 // [Daniel DOOM] Options > Console
@@ -2809,8 +2809,8 @@ static void M_ChangeGame(int choice)
 {
     int i;
 
-    // [Daniel DOOM] the launcher program, if it is there
-    if (D_HasExternalLauncher())
+    // [Daniel DOOM] the launcher window, where there is one
+    if (D_HasLauncherWindow())
     {
         M_StartMessage("Quit to the launcher?\n\n" PRESSYN,
                        M_ToLauncherResponse, true);
@@ -2947,14 +2947,6 @@ static void M_DrawChangeGame(void)
                crstr[CR_NONE]);
     M_WriteText(LaunchDef.x, LaunchDef.y + CRISPY_LINEHEIGHT * launch_start,
                 crispy_menu_text);
-#ifdef _WIN32
-    // this page stands in for the launcher program: say so
-    M_snprintf(crispy_menu_text, sizeof(crispy_menu_text),
-               "%sdaniel-doom-launcher.exe is missing", crstr[CR_GOLD]);
-    M_WriteText(LaunchDef.x,
-                LaunchDef.y + CRISPY_LINEHEIGHT * launch_sep_mods_,
-                crispy_menu_text);
-#endif
     dp_translation = NULL;
 }
 
