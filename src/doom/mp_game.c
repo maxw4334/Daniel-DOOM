@@ -483,6 +483,11 @@ typedef struct
     navstep_t step;
     int step_from, step_time;
     mobj_t *goal_mo;            // the item or player it is going for
+    // personality: how it fights (set per bot at the level's start)
+    int aggression;             // 0 keeps its distance, 2 charges
+    int accuracy;               // percent of the skill's aim error
+    int quickness;              // percent of the skill's reaction time
+    int dodge_dir, dodge_until; // strafing away from a missile
     mobj_t *avoid;              // a goal it could not reach, for a while
     int avoid_until;
 } bot_t;
@@ -513,7 +518,22 @@ static void NavReset(void);
 
 void B_LevelStart(void)
 {
+    int i;
+
     memset(bots, 0, sizeof(bots));
+    // each bot its own character, the same each time: Bot 1 balanced,
+    // Bot 2 aggressive and less accurate, Bot 3 careful and sharp-eyed
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        static const int aggression[4] = {1, 2, 0, 1};
+        static const int accuracy[4] = {100, 140, 70, 90};
+        static const int quickness[4] = {100, 80, 120, 100};
+        const int k = i % 4;
+
+        bots[i].aggression = aggression[k];
+        bots[i].accuracy = accuracy[k];
+        bots[i].quickness = quickness[k];
+    }
     NavReset();             // the map is read at the first bot tic
 }
 
@@ -1022,6 +1042,35 @@ static boolean ChooseGoal(player_t *p, bot_t *b, fixed_t *gx, fixed_t *gy)
             }
         }
     }
+    // co-op: keep up with the nearest person at this PC
+    if (!deathmatch)
+    {
+        for (i = 0; i < humans && i < MAXPLAYERS; i++)
+        {
+            mobj_t *h = players[i].mo;
+            int d;
+
+            if (!playeringame[i] || h == NULL || players[i].playerstate != PST_LIVE)
+            {
+                continue;
+            }
+            d = P_AproxDistance(h->x - mo->x, h->y - mo->y) >> FRACBITS;
+            if (d > 384 && 120 > best_score)
+            {
+                best = h;
+                best_score = 120;
+            }
+        }
+    }
+    // an enemy seen or heard lately, when well enough to go after it
+    if (b->have_last && leveltime - b->last_seen < 8 * TICRATE
+     && p->health > 40 && best_score < 120)
+    {
+        b->goal_mo = NULL;
+        *gx = b->last_x;
+        *gy = b->last_y;
+        return true;
+    }
     b->goal_mo = best;
     if (best != NULL)
     {
@@ -1034,6 +1083,11 @@ static boolean ChooseGoal(player_t *p, bot_t *b, fixed_t *gx, fixed_t *gy)
         *gx = b->last_x;
         *gy = b->last_y;
         return true;
+    }
+    if (!deathmatch && humans > 0 && players[0].mo != NULL)
+    {
+        // nothing to do near the people: stay put
+        return false;
     }
     if (numsectors > 0)
     {
@@ -1063,8 +1117,10 @@ static boolean MobjExists(const mobj_t *m)
 }
 
 // Follow the route to the bot's goal.  Returns false when there is none.
-static boolean NavSteer(player_t *p, bot_t *b, ticcmd_t *cmd, int *forward,
-                        int skill)
+// The next point on the route to the bot's goal (pressing use on doors
+// and lifts on the way); false when there is no goal or no route.
+static boolean NavTarget(player_t *p, bot_t *b, ticcmd_t *cmd,
+                         fixed_t *out_x, fixed_t *out_y)
 {
     mobj_t *mo = p->mo;
     sector_t *here = mo->subsector->sector;
@@ -1072,7 +1128,6 @@ static boolean NavSteer(player_t *p, bot_t *b, ticcmd_t *cmd, int *forward,
     navstep_t step;
     fixed_t tx, ty;
     int length;
-    angle_t want;
 
     if (leveltime >= b->replan)
     {
@@ -1143,11 +1198,148 @@ static boolean NavSteer(player_t *p, bot_t *b, ticcmd_t *cmd, int *forward,
             }
         }
     }
-    want = R_PointToAngle2(mo->x, mo->y, tx, ty);
+    *out_x = tx;
+    *out_y = ty;
+    return true;
+}
+
+// Follow the route facing the way it goes.
+static boolean NavSteer(player_t *p, bot_t *b, ticcmd_t *cmd, int *forward,
+                        int skill)
+{
+    fixed_t tx, ty;
+    angle_t want;
+
+    if (!NavTarget(p, b, cmd, &tx, &ty))
+    {
+        return false;
+    }
+    want = R_PointToAngle2(p->mo->x, p->mo->y, tx, ty);
     TurnTo(cmd, p, want, skills[skill].turn);
     *forward = AngleOff(p, want) < 45 ? forwardmove[1]
              : AngleOff(p, want) < 100 ? forwardmove[0] : 0;
     return true;
+}
+
+// Move toward a point whatever way it faces (strafe-running): forward
+// and side moves from the direction against the facing.
+static void MoveToward(const mobj_t *mo, fixed_t tx, fixed_t ty, int speed,
+                       int *forward, int *side)
+{
+    const angle_t dir = R_PointToAngle2(mo->x, mo->y, tx, ty) - mo->angle;
+
+    *forward = FixedMul(speed * FRACUNIT, finecosine[dir >> ANGLETOFINESHIFT]) >> FRACBITS;
+    *side = -(FixedMul(speed * FRACUNIT, finesine[dir >> ANGLETOFINESHIFT]) >> FRACBITS);
+}
+
+// A missile coming at the bot: which way to sidestep (-1 left, 1 right),
+// or 0.
+static int IncomingMissile(const mobj_t *mo)
+{
+    thinker_t *th;
+
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    {
+        const mobj_t *m;
+        double rx, ry, vx, vy, t, cx, cy;
+
+        if (th->function.acp1 != (actionf_p1) P_MobjThinker)
+        {
+            continue;
+        }
+        m = (const mobj_t *) th;
+        if (!(m->flags & MF_MISSILE) || m->target == mo
+         || P_AproxDistance(m->x - mo->x, m->y - mo->y) > 768 * FRACUNIT)
+        {
+            continue;
+        }
+        rx = (double) (mo->x - m->x) / FRACUNIT;
+        ry = (double) (mo->y - m->y) / FRACUNIT;
+        vx = (double) m->momx / FRACUNIT;
+        vy = (double) m->momy / FRACUNIT;
+        if (vx * vx + vy * vy < 1.0)
+        {
+            continue;
+        }
+        // closest approach, if it is ahead and soon
+        t = (rx * vx + ry * vy) / (vx * vx + vy * vy);
+        if (t <= 0.0 || t > 30.0)
+        {
+            continue;
+        }
+        cx = rx - vx * t;
+        cy = ry - vy * t;
+        if (cx * cx + cy * cy < 64.0 * 64.0)
+        {
+            // step to the side away from its line, relative to facing
+            const angle_t a = R_PointToAngle2(0, 0, (fixed_t) (cx * FRACUNIT),
+                                              (fixed_t) (cy * FRACUNIT))
+                              - mo->angle;
+
+            return finesine[a >> ANGLETOFINESHIFT] > 0 ? -1 : 1;
+        }
+    }
+    return 0;
+}
+
+// Whether a friend is in the line of fire (co-op): bots hold their fire.
+static boolean FriendInTheWay(mobj_t *mo, angle_t aim)
+{
+    if (deathmatch)
+    {
+        return false;
+    }
+    P_AimLineAttack(mo, aim, 2048 * FRACUNIT);
+    return linetarget != NULL && linetarget->player != NULL;
+}
+
+// Where to aim with a weapon whose shots fly (rockets, plasma, BFG):
+// where the enemy will be when the shot gets there.
+static void LeadTarget(const mobj_t *mo, const mobj_t *e, weapontype_t w,
+                       fixed_t *x, fixed_t *y)
+{
+    const int speed = w == wp_missile ? 20 : 25;
+    const fixed_t dist = P_AproxDistance(e->x - mo->x, e->y - mo->y);
+    const int t = (dist / speed) >> FRACBITS;
+
+    *x = e->x;
+    *y = e->y;
+    if (w == wp_missile || w == wp_plasma || w == wp_bfg)
+    {
+        *x += e->momx * t;
+        *y += e->momy * t;
+    }
+}
+
+// [Daniel DOOM] a player made a noise (fired): bots in earshot know
+// where, if it is an enemy of theirs
+void MP_HeardNoise(mobj_t *emitter)
+{
+    int i;
+
+    if (!active || emitter == NULL || emitter->player == NULL || !deathmatch)
+    {
+        return;
+    }
+    for (i = humans; i < d_local_players && i < MAXPLAYERS; i++)
+    {
+        mobj_t *mo = players[i].mo;
+
+        if (mo == NULL || mo == emitter
+         || P_AproxDistance(mo->x - emitter->x, mo->y - emitter->y)
+            > 1500 * FRACUNIT)
+        {
+            continue;
+        }
+        if (!bots[i].have_last || leveltime - bots[i].last_seen > TICRATE)
+        {
+            bots[i].last_x = emitter->x;
+            bots[i].last_y = emitter->y;
+            bots[i].last_seen = leveltime;
+            bots[i].have_last = true;
+            bots[i].replan = leveltime;
+        }
+    }
 }
 
 void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
@@ -1185,19 +1377,26 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
     enemy = FindEnemy(p);
     if (enemy != b->enemy)
     {
-        b->reaction = skills[skill].reaction + Rand(skills[skill].reaction);
+        b->reaction = (skills[skill].reaction + Rand(skills[skill].reaction))
+                      * b->quickness / 100;
         b->enemy = enemy;
     }
 
     if (enemy != NULL)
     {
         const fixed_t dist = P_AproxDistance(enemy->x - mo->x, enemy->y - mo->y);
-        const int err = skills[skill].aim_error;
-        angle_t aim = R_PointToAngle2(mo->x, mo->y, enemy->x, enemy->y);
+        const int err = skills[skill].aim_error * b->accuracy / 100;
         const weapontype_t w = BestWeapon(p, dist);
         const boolean melee = w == wp_fist || w == wp_chainsaw;
+        const boolean hurt = p->health < 35 && enemy->health > p->health && !melee;
+        fixed_t ax, ay, tx, ty;
+        angle_t aim;
+        int dodge;
 
-        // aim, with an error that shrinks as it keeps the enemy in sight
+        // aim where the shot will meet it, with an error that shrinks as
+        // it keeps the enemy in sight
+        LeadTarget(mo, enemy, w, &ax, &ay);
+        aim = R_PointToAngle2(mo->x, mo->y, ax, ay);
         if (err > 0)
         {
             aim += (angle_t) ((Rand(2 * err + 1) - err) * (ANG1 / 2)
@@ -1214,32 +1413,52 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
         {
             b->reaction--;
         }
-        else if (AngleOff(p, aim) <= skills[skill].fire_cone)
+        else if (AngleOff(p, aim) <= skills[skill].fire_cone
+              && !FriendInTheWay(mo, mo->angle))
         {
             cmd->buttons |= BT_ATTACK;
         }
 
-        // keep a distance that suits the weapon, and strafe
-        if (melee || dist > 600 * FRACUNIT)
+        if (hurt && NavTarget(p, b, cmd, &tx, &ty))
         {
-            forward = forwardmove[1];
+            // badly hurt: make for health along the route, firing back
+            MoveToward(mo, tx, ty, forwardmove[1], &forward, &side);
+            following = true;
         }
-        else if (dist < 200 * FRACUNIT && w == wp_missile)
+        else
         {
-            forward = -forwardmove[1];
-        }
-        if (leveltime >= b->strafe_until)
-        {
-            b->strafe_dir = Rand(3) - 1;
-            b->strafe_until = leveltime + 20 + Rand(40);
-        }
-        side = b->strafe_dir * sidemove[1];
+            // keep a distance that suits the weapon and the character
+            const fixed_t far = (b->aggression == 2 ? 300 : b->aggression == 1 ? 600 : 900)
+                                * FRACUNIT;
+            const fixed_t near = (b->aggression == 0 ? 400 : 160) * FRACUNIT;
 
-        // back off when badly hurt and the enemy is not
-        if (p->health < 30 && enemy->health > 50 && !melee)
-        {
-            forward = -forwardmove[1];
+            if (melee || dist > far)
+            {
+                forward = forwardmove[1];
+            }
+            else if (dist < near || (dist < 200 * FRACUNIT && w == wp_missile))
+            {
+                forward = -forwardmove[1];
+            }
+            if (leveltime >= b->strafe_until)
+            {
+                b->strafe_dir = Rand(3) - 1;
+                b->strafe_until = leveltime + 20 + Rand(40);
+            }
+            side = b->strafe_dir * sidemove[1];
         }
+
+        // sidestep what is coming at it (better bots see it sooner)
+        if (skill > 0 && (dodge = IncomingMissile(mo)) != 0)
+        {
+            b->dodge_dir = dodge;
+            b->dodge_until = leveltime + 8 + skill * 2;
+        }
+        if (leveltime < b->dodge_until)
+        {
+            side = b->dodge_dir * sidemove[1];
+        }
+
         if (p->readyweapon != w && p->pendingweapon == wp_nochange
          && leveltime >= b->weapon_check)
         {
@@ -1249,18 +1468,6 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
     }
     else
     {
-        if (b->have_last && !b->have_goal && leveltime - b->last_seen < 10 * TICRATE)
-        {
-            goal_x = b->last_x;
-            goal_y = b->last_y;
-            have_goal = P_AproxDistance(goal_x - mo->x, goal_y - mo->y)
-                        > 64 * FRACUNIT;
-            if (!have_goal)
-            {
-                b->have_last = false;
-            }
-        }
-
         if (have_goal)
         {
             const angle_t want = R_PointToAngle2(mo->x, mo->y, goal_x, goal_y);

@@ -26,6 +26,7 @@
 
 #include "doomdef.h"
 #include "p_local.h"
+#include "mp_game.h" // [Daniel DOOM] bots hear gunfire
 #include "d_pwad.h" // [crispy] kex masterlevels
 
 #include "s_sound.h"
@@ -160,6 +161,7 @@ P_NoiseAlert
     if (target && target->player && (target->player->cheats & CF_NOTARGET))
         return;
 
+    MP_HeardNoise(emmiter); // [Daniel DOOM]
     soundtarget = target;
     validcount++;
     P_RecursiveSound (emmiter->subsector->sector, 0);

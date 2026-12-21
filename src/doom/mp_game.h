@@ -74,5 +74,6 @@ int MP_FragLimit(void);         // the one in force, 0 none
 // the bots' ticcmds
 void B_BuildTiccmd(ticcmd_t *cmd, int playernum);
 void B_LevelStart(void);
+void MP_HeardNoise(mobj_t *emitter); // a player fired: bots hear it
 
 #endif
