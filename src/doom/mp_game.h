@@ -23,7 +23,8 @@
 #include "d_ticcmd.h"
 
 // the Multiplayer menu's settings (kept in the config file)
-extern int mp_mode;         // 0 co-op, 1 deathmatch, 2 altdeath
+extern int mp_mode;         // 0 co-op, 1 deathmatch, 2 altdeath,
+                            // 3 team deathmatch, 4 team altdeath
 extern int mp_humans;       // players at this PC, 1 to 4 (split screen)
 extern int mp_bots;         // 0 .. MAXPLAYERS - mp_humans
 extern int mp_botskill;     // 0 easy .. 3 nightmare
@@ -32,6 +33,9 @@ extern int mp_timelimit;    // minutes, 0 none (deathmatch)
 extern int mp_monsters;     // monsters in deathmatch
 extern int mp_skill;        // sk_baby .. sk_nightmare
 extern int mp_map;          // episode * 100 + map
+extern int mp_friendlyfire; // players on one side can hurt each other
+extern int mp_teamsplit;    // team games: 0 the players at this PC
+                            // together, 1 in turn red and blue
 extern int mp_splitlayout;  // two players: 0 top and bottom, 1 side by side
 
 void MP_BindVariables(void);
@@ -44,9 +48,10 @@ void MP_SetupNewGame(void);
 void MP_CommandLine(void);
 
 // saved games keep the local setup (p_extsaveg.c)
-boolean MP_SaveInfo(int *humans, int *bots, int *mode, int *layout);
+boolean MP_SaveInfo(int *humans, int *bots, int *mode, int *layout,
+                    int *teams);
 void MP_BeginLoad(void);
-void MP_SetLoadInfo(int humans, int bots, int mode, int layout);
+void MP_SetLoadInfo(int humans, int bots, int mode, int layout, int teams);
 void MP_FinishLoad(void);
 
 // LAN: start again as the host, or find a host on the LAN and join it
@@ -69,6 +74,15 @@ int MP_Suicides(int playernum);
 int MP_Rank(int playernum);     // 1 = leading
 void MP_Ticker(void);           // frag limit
 void MP_SetNetFragLimit(int limit); // a LAN game's, from the host
+void MP_SetNetTeams(int flags); // and its teams (1) and friendly fire (2)
+// teams
+boolean MP_Teams(void);         // a team game is on
+int MP_Team(int playernum);     // 0 red, 1 blue
+const char *MP_TeamName(int team);
+int MP_TeamFrags(int team);
+boolean MP_Allies(int a, int b);    // on the same side (co-op: always)
+boolean MP_FriendlyFire(void);
+int MP_ColorIndex(int playernum);   // the player's colour, 0 to 7
 int MP_FragLimit(void);         // the one in force, 0 none
 
 // the bots' ticcmds

@@ -252,6 +252,9 @@ extern	line_t**	spechit; // [crispy] remove SPECHIT limit
 extern	int	numspechit;
 
 boolean P_CheckPosition (mobj_t *thing, fixed_t x, fixed_t y);
+// [Daniel DOOM]
+boolean P_MoreThanFour (void);
+void P_SpawnPlayerNear (int playernum, const mapthing_t *start);
 boolean P_TryMove (mobj_t* thing, fixed_t x, fixed_t y);
 boolean P_TeleportMove (mobj_t* thing, fixed_t x, fixed_t y);
 void	P_SlideMove (mobj_t* mo);

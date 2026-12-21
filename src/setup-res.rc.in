@@ -14,7 +14,7 @@ FILETYPE 1
    VALUE "FileVersion", "@PACKAGE_VERSION@.0"
    VALUE "FileDescription", "@PACKAGE_STRING@ Setup"
    VALUE "InternalName", "@PACKAGE_TARNAME@"
-   VALUE "CompanyName", "@PACKAGE_BUGREPORT@"
+   VALUE "CompanyName", "Daniel DOOM (maxw4334)"
    VALUE "LegalCopyright", "GNU General Public License"
    VALUE "ProductName", "@PACKAGE_NAME@ Setup"
    VALUE "ProductVersion", "@PACKAGE_VERSION@"

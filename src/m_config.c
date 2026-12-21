@@ -875,6 +875,8 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(mp_map),
     CONFIG_VARIABLE_STRING(mp_address),
     CONFIG_VARIABLE_INT(mp_splitlayout),
+    CONFIG_VARIABLE_INT(mp_friendlyfire),
+    CONFIG_VARIABLE_INT(mp_teamsplit),
     CONFIG_VARIABLE_INT(fullscreen_exclusive),
 
     //!

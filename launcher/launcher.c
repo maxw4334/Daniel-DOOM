@@ -135,6 +135,10 @@ static const struct
     {L"4, split screen (co-op)", L"-splitscreen 4"},
     {L"You vs 3 bots (deathmatch)", L"-bots 3 -deathmatch"},
     {L"You + 3 bots (co-op)", L"-bots 3"},
+    {L"You vs 7 bots (deathmatch)", L"-bots 7 -deathmatch"},
+    {L"You + 3 bots vs 4 bots (teams)", L"-bots 7 -deathmatch -teams"},
+    {L"2, split screen + 2 bots vs 4 bots (teams)",
+     L"-splitscreen 2 -bots 6 -deathmatch -teams"},
 };
 
 static HWND wnd, w_game, w_version, w_level, w_skill, w_players, w_soft, w_hard;
@@ -2448,7 +2452,7 @@ static BOOL MakePsxCompanion(int g)
     memset(&si, 0, sizeof(si));
     si.cb = sizeof(si);
     old = SetCursor(LoadCursor(NULL, IDC_WAIT));
-    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL,
+    if (CreateProcessW(exe, cmd, NULL, NULL, FALSE, 0, NULL,
                        exedir, &si, &pi))
     {
         WaitForSingleObject(pi.hProcess, 300000);

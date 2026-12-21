@@ -31,7 +31,7 @@
 // Calculate # of glyphs in font.
 #define HU_FONTSIZE	(HU_FONTEND - HU_FONTSTART + 1)	
 
-#define HU_BROADCAST	5
+#define HU_BROADCAST	9	// [Daniel DOOM] past player 8
 
 #define HU_MSGX		(0 - WIDESCREENDELTA)
 #define HU_MSGY		0
@@ -55,7 +55,7 @@ void HU_DrawSplitCrosshair(int playernum); // [Daniel DOOM]
 char HU_dequeueChatChar(void);
 void HU_Erase(void);
 
-extern const char *player_names[4];
+extern const char *player_names[];
 extern char *chat_macros[10];
 
 extern patch_t *hu_font[HU_FONTSIZE];

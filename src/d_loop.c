@@ -710,6 +710,21 @@ void D_SetLocalPlayers(int n)
     {
         local_playeringame[i] = i < d_local_players;
     }
+    // tics built ahead, before the change: without this the new players
+    // would seem to leave the game as those run
+    for (i = 0; i < BACKUPTICS; ++i)
+    {
+        int p;
+
+        for (p = 0; p < NET_MAXPLAYERS; ++p)
+        {
+            if (p != localplayer)
+            {
+                ticdata[i].ingame[p] = p < d_local_players;
+                memset(&ticdata[i].cmds[p], 0, sizeof(ticcmd_t));
+            }
+        }
+    }
 }
 
 

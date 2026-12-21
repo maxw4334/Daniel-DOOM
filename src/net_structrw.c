@@ -87,6 +87,7 @@ void NET_WriteSettings(net_packet_t *packet, net_gamesettings_t *settings)
         NET_WriteInt8(packet, settings->player_classes[i]);
     }
     NET_WriteInt16(packet, settings->fraglimit);    // [Daniel DOOM]
+    NET_WriteInt16(packet, settings->teamflags);
 }
 
 boolean NET_ReadSettings(net_packet_t *packet, net_gamesettings_t *settings)
@@ -130,6 +131,10 @@ boolean NET_ReadSettings(net_packet_t *packet, net_gamesettings_t *settings)
     if (!NET_ReadInt16(packet, (unsigned int *) &settings->fraglimit))
     {
         settings->fraglimit = 0;
+    }
+    if (!NET_ReadInt16(packet, (unsigned int *) &settings->teamflags))
+    {
+        settings->teamflags = 2;    // vanilla: friends can be hurt
     }
 
     return true;

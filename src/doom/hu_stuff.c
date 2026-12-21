@@ -85,7 +85,12 @@ const char *player_names[] =
     HUSTR_PLRGREEN,
     HUSTR_PLRINDIGO,
     HUSTR_PLRBROWN,
-    HUSTR_PLRRED
+    HUSTR_PLRRED,
+    // [Daniel DOOM] players 5 to 8
+    "Blue: ",
+    "Orange: ",
+    "White: ",
+    "Yellow: "
 };
 
 char			chat_char; // remove later.
@@ -1509,7 +1514,7 @@ boolean HU_Responder(event_t *ev)
 	{
 	    for (i=0; i<MAXPLAYERS ; i++)
 	    {
-		if (ev->data2 == key_multi_msgplayer[i])
+		if (key_multi_msgplayer[i] && ev->data2 == key_multi_msgplayer[i])
 		{
 		    if (playeringame[i] && i!=consoleplayer)
 		    {

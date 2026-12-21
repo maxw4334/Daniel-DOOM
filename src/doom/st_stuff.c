@@ -269,7 +269,7 @@ static patch_t*		keys[NUMCARDS+3]; // [crispy] support combined card and skull k
 static patch_t*		faces[ST_NUMFACES];
 
 // face background
-static patch_t*		faceback[MAXPLAYERS]; // [crispy] killough 3/7/98: make array
+static patch_t*		faceback[VANILLAPLAYERS]; // [crispy] killough 3/7/98: make array
 
  // main bar right
 static patch_t*		armsbg;
@@ -406,6 +406,22 @@ static inline int cht_CheckCheatSP (cheatseq_t *cht, char key)
 //
 void ST_Stop(void);
 
+// [Daniel DOOM] the colour behind the face
+static void ST_drawFaceBack (int y)
+{
+    const int c = MP_ColorIndex(displayplayer);
+
+    if (c < VANILLAPLAYERS)
+    {
+	V_DrawPatch(ST_FX, y, faceback[c]);
+	return;
+    }
+    dp_translation = translationtables + 256 * (c - 1);
+    V_DrawPatch(ST_FX, y, faceback[0]);
+    dp_translation = NULL;
+}
+
+
 void ST_refreshBackground(boolean force)
 {
 
@@ -462,7 +478,7 @@ void ST_refreshBackground(boolean force)
 
 	// [crispy] killough 3/7/98: make face background change with displayplayer
 	if (netgame && !gamebeta)
-	    V_DrawPatch(ST_FX, 0, faceback[displayplayer]);
+	    ST_drawFaceBack(0);
 
         V_RestoreBuffer();
 
@@ -1931,7 +1947,7 @@ void ST_drawWidgets(boolean refresh)
     if (st_crispyhud && (screenblocks % 3 == 0))
     {
 		if (netgame)
-		V_DrawPatch(ST_FX, ST_Y + 1, faceback[displayplayer]);
+		ST_drawFaceBack(ST_Y + 1);
 		else
 		V_CopyRect(ST_FX + WIDESCREENDELTA, 1, st_backing_screen, SHORT(faceback[0]->width), ST_HEIGHT - 1, ST_FX + WIDESCREENDELTA, ST_Y + 1);
     }
@@ -2401,7 +2417,9 @@ void ST_DrawSplitHUD(int playernum, int view_y, int view_h)
         ST_DrawScoreLine(playernum, view_y);
         if (p->playerstate == PST_DEAD)
         {
+            // the table needs the room of the numbers below
             ST_DrawScoreboard(view_y, view_h);
+            return;
         }
     }
 
@@ -2441,9 +2459,10 @@ static int SplitTextWidth(const char *text)
 
 static const char *Ordinal(int n)
 {
-    static const char *const names[] = {"1st", "2nd", "3rd", "4th"};
+    static const char *const names[] = {"1st", "2nd", "3rd", "4th",
+                                        "5th", "6th", "7th", "8th"};
 
-    return names[(n - 1) & 3];
+    return names[(n - 1) & 7];
 }
 
 void ST_DrawScoreLine(int playernum, int view_y)
@@ -2451,7 +2470,15 @@ void ST_DrawScoreLine(int playernum, int view_y)
     char text[40];
     const int right = -WIDESCREENDELTA + LORESX(viewwindowx + scaledviewwidth) - 4;
 
-    if (deathmatch)
+    if (MP_Teams())
+    {
+        // one's own team first
+        const int t = MP_Team(playernum);
+
+        M_snprintf(text, sizeof(text), "%s %d  %s %d", MP_TeamName(t),
+                   MP_TeamFrags(t), MP_TeamName(!t), MP_TeamFrags(!t));
+    }
+    else if (deathmatch)
     {
         M_snprintf(text, sizeof(text), "Frags %d  %s", MP_Frags(playernum),
                    Ordinal(MP_Rank(playernum)));
@@ -2464,13 +2491,40 @@ void ST_DrawScoreLine(int playernum, int view_y)
     SplitText(right - SplitTextWidth(text), LORES(view_y) + 1, text);
 }
 
+// before: whether player a goes above player b in the table
+static boolean ScoreBefore(int a, int b)
+{
+    if (MP_Teams() && MP_Team(a) != MP_Team(b))
+    {
+        const int fa = MP_TeamFrags(MP_Team(a)), fb = MP_TeamFrags(MP_Team(b));
+
+        return fa != fb ? fa > fb : MP_Team(a) < MP_Team(b);
+    }
+    return MP_Rank(a) < MP_Rank(b);
+}
+
+static void ScoreNumber(int x, int y, int value)
+{
+    char text[16];
+
+    M_snprintf(text, sizeof(text), "%d", value);
+    SplitText(x, y, text);
+}
+
 void ST_DrawScoreboard(int view_y, int view_h)
 {
-    int order[MAXPLAYERS], n = 0, i, j, y;
-    // centred in the view (the whole screen for the automap)
-    const int x = r_split_views > 1 && view_h < SCREENHEIGHT
-                  ? -WIDESCREENDELTA + LORESX(viewwindowx + scaledviewwidth / 2) - 136
+    const boolean split = r_split_views > 1 && view_h < SCREENHEIGHT;
+    const int width = split ? LORESX(scaledviewwidth) : ORIGWIDTH;
+    // a quarter of the screen: names, frags and deaths only
+    const boolean narrow = width < 280;
+    // the numbers' columns
+    static const int cols_dm[] = {100, 150, 206}, cols_coop[] = {92, 140, 186, 246},
+                     cols_narrow[] = {92, 134};
+    const int *const col = narrow ? cols_narrow : deathmatch ? cols_dm : cols_coop;
+    const int x = split
+                  ? -WIDESCREENDELTA + LORESX(viewwindowx) + width / 2 - (narrow ? 82 : 136)
                   : ORIGWIDTH / 2 - 136;
+    int order[MAXPLAYERS], n = 0, rows, step, i, j, y, place = 0;
     char text[64];
 
     for (i = 0; i < MAXPLAYERS; i++)
@@ -2482,7 +2536,7 @@ void ST_DrawScoreboard(int view_y, int view_h)
     }
     for (i = 1; i < n; i++)
     {
-        for (j = i; j > 0 && MP_Rank(order[j]) < MP_Rank(order[j - 1]); j--)
+        for (j = i; j > 0 && ScoreBefore(order[j], order[j - 1]); j--)
         {
             const int t = order[j];
 
@@ -2491,60 +2545,74 @@ void ST_DrawScoreboard(int view_y, int view_h)
         }
     }
 
-    y = LORES(view_y + view_h / 2) - (n + 1) * 5;
+    rows = n + 1 + (MP_Teams() ? 2 : 0);
+    step = LORES(view_h) < rows * 10 + 24 ? 8 : 10;
+    y = LORES(view_y + view_h / 2) - rows * step / 2;
     if (y < LORES(view_y) + 10)
     {
         y = LORES(view_y) + 10;
     }
     if (deathmatch)
     {
-        SplitText(x + 96, y, "Frags");
-        SplitText(x + 146, y, "Deaths");
-        SplitText(x + 202, y, "Suicides");
+        if (MP_FragLimit() > 0)
+        {
+            M_snprintf(text, sizeof(text), "First to %d", MP_FragLimit());
+            SplitText(x, y, text);
+        }
+        SplitText(x + col[0], y, "Frags");
+        SplitText(x + col[1], y, narrow ? "Died" : "Deaths");
+        if (!narrow)
+        {
+            SplitText(x + col[2], y, "Suicides");
+        }
     }
     else
     {
-        SplitText(x + 92, y, "Kills");
-        SplitText(x + 140, y, "Items");
-        SplitText(x + 186, y, "Secrets");
-        SplitText(x + 246, y, "Deaths");
+        SplitText(x + col[0], y, "Kills");
+        if (narrow)
+        {
+            SplitText(x + col[1], y, "Died");
+        }
+        else
+        {
+            SplitText(x + col[1], y, "Items");
+            SplitText(x + col[2], y, "Secrets");
+            SplitText(x + col[3], y, "Deaths");
+        }
     }
     for (i = 0; i < n; i++)
     {
         const int p = order[i];
 
-        y += 10;
-        if (deathmatch)
+        y += step;
+        if (MP_Teams() && (i == 0 || MP_Team(p) != MP_Team(order[i - 1])))
         {
-            M_snprintf(text, sizeof(text), "%s %s", Ordinal(i + 1),
-                       MP_PlayerName(p));
+            M_snprintf(text, sizeof(text), "%s team", MP_TeamName(MP_Team(p)));
+            dp_translation = cr[MP_Team(p) ? CR_RED2BLUE : CR_NONE];
             SplitText(x, y, text);
-            M_snprintf(text, sizeof(text), "%d", MP_Frags(p));
-            SplitText(x + 104, y, text);
-            M_snprintf(text, sizeof(text), "%d", MP_Deaths(p));
-            SplitText(x + 158, y, text);
-            M_snprintf(text, sizeof(text), "%d", MP_Suicides(p));
-            SplitText(x + 218, y, text);
+            ScoreNumber(x + col[0] + 8, y, MP_TeamFrags(MP_Team(p)));
+            dp_translation = NULL;
+            y += step;
+            place = 0;
+        }
+        place++;
+        M_snprintf(text, sizeof(text), "%s %s", Ordinal(place), MP_PlayerName(p));
+        SplitText(x + (MP_Teams() ? 6 : 0), y, text);
+        ScoreNumber(x + col[0] + 8, y, deathmatch ? MP_Frags(p) : players[p].killcount);
+        if (narrow || deathmatch)
+        {
+            ScoreNumber(x + col[1] + 10, y, MP_Deaths(p));
+            if (!narrow)
+            {
+                ScoreNumber(x + col[2] + 14, y, MP_Suicides(p));
+            }
         }
         else
         {
-            M_snprintf(text, sizeof(text), "%s %s", Ordinal(i + 1),
-                       MP_PlayerName(p));
-            SplitText(x, y, text);
-            M_snprintf(text, sizeof(text), "%d", players[p].killcount);
-            SplitText(x + 98, y, text);
-            M_snprintf(text, sizeof(text), "%d", players[p].itemcount);
-            SplitText(x + 152, y, text);
-            M_snprintf(text, sizeof(text), "%d", players[p].secretcount);
-            SplitText(x + 204, y, text);
-            M_snprintf(text, sizeof(text), "%d", MP_Deaths(p));
-            SplitText(x + 258, y, text);
+            ScoreNumber(x + col[1] + 12, y, players[p].itemcount);
+            ScoreNumber(x + col[2] + 18, y, players[p].secretcount);
+            ScoreNumber(x + col[3] + 12, y, MP_Deaths(p));
         }
-    }
-    if (deathmatch && MP_FragLimit() > 0)
-    {
-        M_snprintf(text, sizeof(text), "Frag limit %d", MP_FragLimit());
-        SplitText(x, y + 14, text);
     }
 }
 
@@ -2653,7 +2721,8 @@ static void ST_loadUnloadGraphics(load_callback_t callback)
     // face backgrounds for different color players
     // [crispy] killough 3/7/98: add better support for spy mode by loading
     // all player face backgrounds and using displayplayer to choose them:
-    for (i=0; i<MAXPLAYERS; i++)
+    // [Daniel DOOM] four: the others are the first one recoloured
+    for (i=0; i<VANILLAPLAYERS; i++)
     {
     DEH_snprintf(namebuf, 9, "STFB%d", i);
     callback(namebuf, &faceback[i]);

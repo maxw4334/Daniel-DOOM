@@ -218,6 +218,8 @@ typedef struct
     // [Daniel DOOM] deathmatch frag limit (0 none); sent after the rest,
     // so other versions read the packet as before
     int fraglimit;
+    // teams (1), friendly fire (2)
+    int teamflags;
 
 } net_gamesettings_t;
 

@@ -922,6 +922,12 @@ P_DamageMobj
     // Some close combat weapons should not
     // inflict thrust and push the victim out of reach,
     // thus kick away unless using the chainsaw.
+    // [Daniel DOOM] friendly fire off: no harm and no push
+    if (player && source && source->player && source != target
+	&& !MP_FriendlyFire()
+	&& MP_Allies(source->player - players, player - players))
+	return;
+
     if (inflictor
 	&& !(target->flags & MF_NOCLIP)
 	&& (!source

@@ -44,6 +44,7 @@
 
 // State.
 #include "doomstat.h"
+#include "mp_game.h" // [Daniel DOOM]
 #include "r_state.h"
 
 // Data.
@@ -1962,7 +1963,8 @@ void AM_drawPlayers(void)
 {
     int		i;
     player_t*	p;
-    static int 	their_colors[] = { GREENS, GRAYS, BROWNS, REDS };
+    static int 	their_colors[] = { GREENS, GRAYS, BROWNS, REDS,
+					  BLUES, 0xd8, WHITE, YELLOWS };
     int		their_color = -1;
     int		color;
     mpoint_t	pt;
@@ -2007,7 +2009,8 @@ void AM_drawPlayers(void)
 	their_color++;
 	p = &players[i];
 
-	if ( (deathmatch && !singledemo) && p != plr)
+	if ( (deathmatch && !singledemo) && p != plr
+	  && !MP_Allies(i, plr - players))
 	    continue;
 
 	if (!playeringame[i])
@@ -2016,7 +2019,7 @@ void AM_drawPlayers(void)
 	if (p->powers[pw_invisibility])
 	    color = 246; // *close* to black
 	else
-	    color = their_colors[their_color];
+	    color = their_colors[MP_ColorIndex(their_color)];
 	
 	// [crispy] interpolate other player arrows
 	if (crispy->uncapped && leveltime > oldleveltime)

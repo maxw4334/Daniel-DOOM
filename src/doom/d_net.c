@@ -120,6 +120,7 @@ static void LoadGameSettings(net_gamesettings_t *settings)
     respawnparm = settings->respawn_monsters;
     timelimit = settings->timelimit;
     MP_SetNetFragLimit(settings->fraglimit);
+    MP_SetNetTeams(settings->teamflags);
     consoleplayer = settings->consoleplayer;
 
     if (lowres_turn)
@@ -153,6 +154,15 @@ static void SaveGameSettings(net_gamesettings_t *settings)
     settings->respawn_monsters = respawnparm;
     settings->timelimit = timelimit;
     settings->fraglimit = deathmatch ? mp_fraglimit : 0;
+
+    //!
+    // @category net
+    //
+    // With -deathmatch or -altdeath: two teams, red and blue.
+    //
+
+    settings->teamflags = (deathmatch && M_ParmExists("-teams") ? 1 : 0)
+                        | (mp_friendlyfire ? 2 : 0);
 
     settings->lowres_turn = (M_ParmExists("-record")
                          && !M_ParmExists("-longtics"))

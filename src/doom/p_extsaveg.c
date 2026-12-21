@@ -464,24 +464,24 @@ static void P_ReadMusInfo (const char *key)
 
 static void P_WriteLocalMP (const char *key)
 {
-	int humans, bots, mode, layout;
+	int humans, bots, mode, layout, teams;
 
-	if (MP_SaveInfo(&humans, &bots, &mode, &layout))
+	if (MP_SaveInfo(&humans, &bots, &mode, &layout, &teams))
 	{
-		M_snprintf(line, MAX_LINE_LEN, "%s %d %d %d %d\n", key, humans,
-		           bots, mode, layout);
+		M_snprintf(line, MAX_LINE_LEN, "%s %d %d %d %d %d\n", key, humans,
+		           bots, mode, layout, teams);
 		fputs(line, save_stream);
 	}
 }
 
 static void P_ReadLocalMP (const char *key)
 {
-	int humans, bots, mode, layout;
+	int humans, bots, mode, layout, teams = 0;
 
-	if (sscanf(line, "%s %d %d %d %d", string, &humans, &bots, &mode,
-	           &layout) == 5 && !strncmp(string, key, MAX_STRING_LEN))
+	if (sscanf(line, "%s %d %d %d %d %d", string, &humans, &bots, &mode,
+	           &layout, &teams) >= 5 && !strncmp(string, key, MAX_STRING_LEN))
 	{
-		MP_SetLoadInfo(humans, bots, mode, layout);
+		MP_SetLoadInfo(humans, bots, mode, layout, teams);
 	}
 }
 

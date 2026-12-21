@@ -111,7 +111,7 @@ byte*		rejectmatrix;
 
 
 // Maintain single and multi player starting spots.
-#define MAX_DEATHMATCH_STARTS	10
+#define MAX_DEATHMATCH_STARTS	MAX_DM_STARTS
 
 mapthing_t	deathmatchstarts[MAX_DEATHMATCH_STARTS];
 mapthing_t*	deathmatch_p;
@@ -489,6 +489,29 @@ void P_LoadNodes (int lump)
 }
 
 
+// [Daniel DOOM] Players 5 to 8 of a co-op game on a map without starts for
+// them (nearly all): beside the start of player 1 to 4.
+static void P_SpawnExtraPlayers (void)
+{
+    int i;
+
+    for (i = VANILLAPLAYERS; i < MAXPLAYERS; i++)
+    {
+	const int with = i % VANILLAPLAYERS;
+
+	if (!playeringame[i] || playerstartsingame[i])
+	    continue;
+	if (playerstarts[with].type == 0)
+	    I_Error("P_LoadThings: Player %d start missing", with + 1);
+	P_SpawnPlayerNear(i, &playerstarts[with]);
+	playerstarts[i] = playerstarts[with];
+	playerstarts[i].type = i + 1;
+	playerstarts[i].x = players[i].mo->x >> FRACBITS;
+	playerstarts[i].y = players[i].mo->y >> FRACBITS;
+	playerstartsingame[i] = true;
+    }
+}
+
 //
 // P_LoadThings
 // [Daniel] Monsters that the original maps place partly inside a solid
@@ -600,9 +623,10 @@ void P_LoadThings (int lump)
 
     if (!deathmatch)
     {
+        P_SpawnExtraPlayers();
         for (i = 0; i < MAXPLAYERS; i++)
         {
-            if (playeringame[i] && !playerstartsingame[i])
+            if (i < VANILLAPLAYERS && playeringame[i] && !playerstartsingame[i])
             {
                 I_Error("P_LoadThings: Player %d start missing (vanilla crashes here)", i + 1);
             }
@@ -645,6 +669,10 @@ void P_LoadThings_Hexen (int lump)
 //	spawnthing.arg5 = mt->arg5;
 
 	P_SpawnMapThing(&spawnthing);
+    }
+    if (!deathmatch)
+    {
+	P_SpawnExtraPlayers();
     }
 
     W_ReleaseLumpNum(lump);
@@ -1454,6 +1482,12 @@ P_SetupLevel
     // [crispy] blinking key or skull in the status bar
     memset(st_keyorskull, 0, sizeof(st_keyorskull));
 
+    // [Daniel DOOM]
+    for (i=VANILLAPLAYERS ; i<MAXPLAYERS ; i++)
+    {
+	playerstarts[i].type = 0;
+	playerstartsingame[i] = false;
+    }
     bodyqueslot = 0;
     deathmatch_p = deathmatchstarts;
     if (crispy_mapformat.hexen)

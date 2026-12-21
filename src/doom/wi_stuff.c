@@ -37,6 +37,8 @@
 #include "s_sound.h"
 
 #include "doomstat.h"
+#include "mp_game.h" // [Daniel DOOM]
+#include "p_local.h"
 
 // Data.
 #include "sounds.h"
@@ -1085,6 +1087,13 @@ void WI_drawDeathmatchStats(void)
     WI_drawAnimatedBack(); 
     WI_drawLF();
 
+    // [Daniel DOOM] teams, or more than four players: the score table
+    if (MP_Teams() || P_MoreThanFour())
+    {
+	ST_DrawScoreboard(0, SCREENHEIGHT);
+	return;
+    }
+
     // draw stat titles (top line)
     V_DrawPatch(DM_TOTALSX-SHORT(total->width)/2,
 		DM_MATRIXY-WI_SPACINGY+10,
@@ -1354,6 +1363,13 @@ void WI_drawNetgameStats(void)
     WI_drawAnimatedBack(); 
 
     WI_drawLF();
+
+    // [Daniel DOOM] teams, or more than four players: the score table
+    if (MP_Teams() || P_MoreThanFour())
+    {
+	ST_DrawScoreboard(0, SCREENHEIGHT);
+	return;
+    }
 
     // draw stat titles (top line)
     V_DrawPatch(NG_STATSX+NG_SPACINGX-SHORT(kills->width),
@@ -1879,7 +1895,7 @@ static void WI_loadUnloadData(load_callback_t callback)
     // "total"
     callback(DEH_String("WIMSTT"), &total);
 
-    for (i=0 ; i<MAXPLAYERS ; i++)
+    for (i=0 ; i<VANILLAPLAYERS ; i++)
     {
 	// "1,2,3,4"
 	DEH_snprintf(name, 9, "STPB%d", i);

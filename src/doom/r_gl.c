@@ -44,6 +44,9 @@
 #include "r_gl.h"
 #include "w_wad.h"
 #include "z_zone.h"
+#include "mp_game.h"
+#include "r_draw.h"
+#include "v_trans.h"
 #include "p_mapformat.h"
 #include "d_loop.h"
 #include "m_bbox.h"
@@ -93,6 +96,10 @@ static gltex_t *flattex;
 static int num_flattex;
 static gltex_t *spritetex;
 static int num_spritetex;
+// Sprites in other colours, a set for each made when first needed: players
+// 2 to 8 (1 to 7), the red team, green and blue blood.
+enum { TINT_NONE, TINT_TEAMRED = 8, TINT_GREENBLOOD, TINT_BLUEBLOOD, NUM_TINTS };
+static gltex_t *tinttex[NUM_TINTS];
 
 static gltex_t **used;
 static int num_used, max_used;
@@ -762,6 +769,17 @@ static void CheckTextureMode(void)
             ResetTextureSet(walltex, num_walltex);
             ResetTextureSet(flattex, num_flattex);
             ResetTextureSet(spritetex, num_spritetex);
+            {
+                int i;
+
+                for (i = 0; i < NUM_TINTS; i++)
+                {
+                    if (tinttex[i] != NULL)
+                    {
+                        ResetTextureSet(tinttex[i], num_spritetex);
+                    }
+                }
+            }
         }
         tex_mode = mode;
     }
@@ -1040,7 +1058,29 @@ static gltex_t *FlatTexture(int flatnum)
     return t;
 }
 
-static gltex_t *SpriteTexture(int lump)
+// The colours a thing's sprite is drawn in: TABLE gets the palette map.
+static int SpriteTint(const mobj_t *thing, const byte **table)
+{
+    byte *blood;
+
+    *table = NULL;
+    if (thing->type == MT_PLAYER && (thing->flags & MF_TRANSLATION))
+    {
+        const int c = (thing->flags & MF_TRANSLATION) >> MF_TRANSSHIFT;
+
+        *table = translationtables + 256 * (c - 1);
+        return c == 3 && MP_Teams() ? TINT_TEAMRED : c;
+    }
+    blood = R_BloodTranslation(thing);
+    if (blood != NULL)
+    {
+        *table = blood;
+        return blood == cr[CR_RED2GREEN] ? TINT_GREENBLOOD : TINT_BLUEBLOOD;
+    }
+    return TINT_NONE;
+}
+
+static gltex_t *SpriteTexture(int lump, int tint, const byte *table)
 {
     gltex_t *t;
 
@@ -1048,7 +1088,18 @@ static gltex_t *SpriteTexture(int lump)
     {
         return NULL;
     }
-    t = &spritetex[lump];
+    if (tint == TINT_NONE)
+    {
+        t = &spritetex[lump];
+    }
+    else
+    {
+        if (tinttex[tint] == NULL)
+        {
+            tinttex[tint] = calloc(num_spritetex, sizeof(gltex_t));
+        }
+        t = &tinttex[tint][lump];
+    }
     if (t->tex == 0)
     {
         const patch_t *patch = W_CacheLumpNum(firstspritelump + lump,
@@ -1058,6 +1109,15 @@ static gltex_t *SpriteTexture(int lump)
         byte *texels = calloc((size_t) w * h, 2);
 
         R_GL_DrawPatchInto(patch, 0, 0, texels, w, h);
+        if (table != NULL)
+        {
+            int i;
+
+            for (i = 0; i < w * h; i++)
+            {
+                texels[i * 2] = table[texels[i * 2]];
+            }
+        }
         Upload(t, texels, w, h, false);
         free(texels);
     }
@@ -2140,7 +2200,12 @@ static void AddThing(mobj_t *thing, const sector_t *sec)
         flip = !flip;
     }
 
-    t = SpriteTexture(lump);
+    {
+        const byte *table;
+        const int tint = SpriteTint(thing, &table);
+
+        t = SpriteTexture(lump, tint, table);
+    }
     if (t == NULL)
     {
         return;

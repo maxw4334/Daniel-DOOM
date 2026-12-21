@@ -576,6 +576,26 @@ R_DrawVisSprite
 
 
 
+// [crispy] the colour of blood that is not red, or NULL (also asked by the
+// hardware renderer)
+byte *R_BloodTranslation (const mobj_t *thing)
+{
+    if (!crispy->coloredblood || !thing->target
+     || !(thing->type == MT_BLOOD || thing->state - states == S_GIBS))
+	return NULL;
+
+    // [crispy] Thorn Things in Hacx bleed green blood
+    if (gamemission == pack_hacx)
+	return thing->target->type == MT_BABY ? cr[CR_RED2GREEN] : NULL;
+
+    // [crispy] Barons of Hell and Hell Knights bleed green blood
+    if (thing->target->type == MT_BRUISER || thing->target->type == MT_KNIGHT)
+	return cr[CR_RED2GREEN];
+
+    // [crispy] Cacodemons bleed blue blood
+    return thing->target->type == MT_HEAD ? cr[CR_RED2BLUE] : NULL;
+}
+
 //
 // R_ProjectSprite
 // Generates a vissprite for a thing
@@ -776,6 +796,9 @@ void R_ProjectSprite (mobj_t* thing)
     vis = R_NewVisSprite ();
     vis->translation = NULL; // [crispy] no color translation
     vis->mobjflags = thing->flags;
+    // [Daniel DOOM] the colours' third bit is for players only
+    if (thing->type != MT_PLAYER)
+	vis->mobjflags &= ~0x10000000;
     vis->psxblend = psxmode ? PSX_BlendMode(thing) + 1 : 0;
     vis->psxweapon = 0;
     vis->scale = yscale<<detailshift;
@@ -840,32 +863,11 @@ void R_ProjectSprite (mobj_t* thing)
     vis->brightmap = R_BrightmapForSprite(thing->sprite);
 
     // [crispy] colored blood
-    if (crispy->coloredblood &&
-        (thing->type == MT_BLOOD || thing->state - states == S_GIBS) &&
-        thing->target)
     {
-	// [crispy] Thorn Things in Hacx bleed green blood
-	if (gamemission == pack_hacx)
-	{
-	    if (thing->target->type == MT_BABY)
-	    {
-		vis->translation = cr[CR_RED2GREEN];
-	    }
-	}
-	else
-	{
-	    // [crispy] Barons of Hell and Hell Knights bleed green blood
-	    if (thing->target->type == MT_BRUISER || thing->target->type == MT_KNIGHT)
-	    {
-		vis->translation = cr[CR_RED2GREEN];
-	    }
-	    else
-	    // [crispy] Cacodemons bleed blue blood
-	    if (thing->target->type == MT_HEAD)
-	    {
-		vis->translation = cr[CR_RED2BLUE];
-	    }
-	}
+	byte *const blood = R_BloodTranslation(thing);
+
+	if (blood != NULL)
+	    vis->translation = blood;
     }
 
 #ifdef CRISPY_TRUECOLOR

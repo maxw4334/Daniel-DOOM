@@ -39,6 +39,7 @@
 #include "m_misc.h"
 #include "mp_game.h"
 #include "p_local.h"
+#include "r_draw.h"
 #include "r_main.h"
 #include "r_state.h"
 #include "tables.h"
@@ -53,6 +54,8 @@ int mp_monsters = 0;
 int mp_skill = sk_medium;
 int mp_map = 1;
 char *mp_address = "";
+int mp_friendlyfire = 0;
+int mp_teamsplit = 0;
 int mp_splitlayout = 0;     // two players: 0 top and bottom, 1 side by side      // the last address joined by hand             // MAP01 / E1M1 (see MP_MapLump)
 
 static boolean pending;     // MP_StartGame was chosen
@@ -61,6 +64,10 @@ static int humans = 1;      // of the game being played
 static int saved_nomonsters;
 
 static int deaths[MAXPLAYERS];
+
+static boolean teams;       // a team game is on
+static int team_of[MAXPLAYERS];     // 0 red, 1 blue
+static boolean net_friendlyfire = true;
 
 extern gameaction_t gameaction;
 
@@ -77,6 +84,8 @@ void MP_BindVariables(void)
     M_BindIntVariable("mp_map", &mp_map);
     M_BindStringVariable("mp_address", &mp_address);
     M_BindIntVariable("mp_splitlayout", &mp_splitlayout);
+    M_BindIntVariable("mp_friendlyfire", &mp_friendlyfire);
+    M_BindIntVariable("mp_teamsplit", &mp_teamsplit);
 }
 
 boolean MP_Active(void)
@@ -104,6 +113,86 @@ const char *MP_PlayerName(int playernum)
     return name;
 }
 
+// --- teams -------------------------------------------------------------------
+
+boolean MP_Teams(void)
+{
+    return teams && netgame && deathmatch && !demoplayback;
+}
+
+int MP_Team(int playernum)
+{
+    return team_of[playernum];
+}
+
+const char *MP_TeamName(int team)
+{
+    return team ? "Blue" : "Red";
+}
+
+boolean MP_Allies(int a, int b)
+{
+    return a == b || !deathmatch || (MP_Teams() && team_of[a] == team_of[b]);
+}
+
+boolean MP_FriendlyFire(void)
+{
+    return demoplayback || !netgame
+        || (active ? mp_friendlyfire != 0 : net_friendlyfire);
+}
+
+int MP_ColorIndex(int playernum)
+{
+    // the fourth player's red (brighter in a team game) and the fifth's blue
+    return MP_Teams() ? 3 + team_of[playernum] : playernum;
+}
+
+static void SetTeams(boolean on)
+{
+    teams = on;
+    if (translationtables != NULL)
+    {
+        R_InitTranslationTables();
+    }
+}
+
+// Two even teams: the players at this PC together (or in turn), then the
+// bots wherever there are fewer.
+static void PickTeams(int n_humans, int total)
+{
+    int count[2] = {0, 0}, i;
+
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        if (i < n_humans && i < total)
+        {
+            team_of[i] = mp_teamsplit ? i & 1 : 0;
+        }
+        else
+        {
+            team_of[i] = count[1] < count[0];
+        }
+        count[team_of[i]]++;
+    }
+}
+
+// a LAN game's rules, from the host: players in turn red and blue
+void MP_SetNetTeams(int flags)
+{
+    int i;
+
+    if (active)
+    {
+        return;     // split screen or bots: Begin has set them
+    }
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        team_of[i] = i & 1;
+    }
+    net_friendlyfire = (flags & 2) != 0;
+    SetTeams((flags & 1) != 0);
+}
+
 // --- starting a game ---------------------------------------------------------
 
 static void LocalTiccmd(ticcmd_t *cmd, int maketic, int playernum)
@@ -123,7 +212,7 @@ static void Begin(int n_humans, int n_bots)
 {
     int total, i;
 
-    n_humans = n_humans < 1 ? 1 : n_humans > MAXPLAYERS ? MAXPLAYERS : n_humans;
+    n_humans = n_humans < 1 ? 1 : n_humans > MAXHUMANS ? MAXHUMANS : n_humans;
     total = n_humans + (n_bots < 0 ? 0 : n_bots);
     if (total > MAXPLAYERS)
     {
@@ -141,6 +230,7 @@ static void Begin(int n_humans, int n_bots)
     R_SetSplitLayout(mp_splitlayout);
     R_SetSplitViews(humans);
     G_ResetSplitPads();
+    PickTeams(humans, total);
     netgame = true;
     for (i = 0; i < total; i++)
     {
@@ -149,6 +239,13 @@ static void Begin(int n_humans, int n_bots)
     printf("MP: %d at this PC, %d bot%s, %s\n", humans, total - humans,
            total - humans == 1 ? "" : "s",
            deathmatch == 2 ? "altdeath" : deathmatch ? "deathmatch" : "co-op");
+    if (teams)
+    {
+        for (i = 0; i < total; i++)
+        {
+            printf("  %s: %s\n", MP_PlayerName(i), MP_TeamName(team_of[i]));
+        }
+    }
 }
 
 static void End(void)
@@ -158,6 +255,7 @@ static void End(void)
         return;
     }
     active = false;
+    SetTeams(false);
     humans = 1;
     i_pad_players = 1;
     D_SetLocalPlayers(1);
@@ -182,13 +280,15 @@ void MP_SetupNewGame(void)
     {
         pending = false;
         saved_nomonsters = nomonsters;
-        deathmatch = mp_mode;
+        deathmatch = mp_mode == 0 ? 0 : (mp_mode & 1) ? 1 : 2;
+        SetTeams(mp_mode >= 3);
         nomonsters = deathmatch && !mp_monsters;
         timelimit = deathmatch ? mp_timelimit : 0;
         Begin(mp_humans, mp_bots);
         if (!active)
         {
             // one player alone: an ordinary game with these rules
+            SetTeams(false);
             deathmatch = 0;
             nomonsters = saved_nomonsters;
             timelimit = 0;
@@ -210,13 +310,17 @@ void MP_HostLAN(void)
 
     args[n++] = "-server";
     args[n++] = "-privateserver";
-    if (mp_mode == 1)
+    if (mp_mode == 1 || mp_mode == 3)
     {
         args[n++] = "-deathmatch";
     }
-    else if (mp_mode == 2)
+    else if (mp_mode == 2 || mp_mode == 4)
     {
         args[n++] = "-altdeath";
+    }
+    if (mp_mode >= 3)
+    {
+        args[n++] = "-teams";
     }
     M_snprintf(skill, sizeof(skill), "%d", mp_skill + 1);
     args[n++] = "-skill";
@@ -272,9 +376,10 @@ void MP_JoinLAN(void)
 // --- saved games ---------------------------------------------------------------
 
 static boolean load_seen;
-static int load_humans, load_bots, load_mode, load_layout;
+static int load_humans, load_bots, load_mode, load_layout, load_teams;
 
-boolean MP_SaveInfo(int *humans_, int *bots, int *mode, int *layout)
+boolean MP_SaveInfo(int *humans_, int *bots, int *mode, int *layout,
+                    int *team_bits)
 {
     if (!active)
     {
@@ -284,6 +389,18 @@ boolean MP_SaveInfo(int *humans_, int *bots, int *mode, int *layout)
     *bots = d_local_players - humans;
     *mode = deathmatch;
     *layout = mp_splitlayout;
+    // bit 8: a team game; bits 0 to 7: who is blue
+    *team_bits = 0;
+    if (teams)
+    {
+        int i;
+
+        *team_bits = 0x100;
+        for (i = 0; i < MAXPLAYERS; i++)
+        {
+            *team_bits |= team_of[i] << i;
+        }
+    }
     return true;
 }
 
@@ -292,24 +409,33 @@ void MP_BeginLoad(void)
     load_seen = false;
 }
 
-void MP_SetLoadInfo(int humans_, int bots, int mode, int layout)
+void MP_SetLoadInfo(int humans_, int bots, int mode, int layout,
+                    int team_bits)
 {
     load_seen = true;
     load_humans = humans_;
     load_bots = bots;
     load_mode = mode;
     load_layout = layout;
+    load_teams = team_bits;
 }
 
 void MP_FinishLoad(void)
 {
+    int i;
+
     End();
     if (load_seen)
     {
         saved_nomonsters = nomonsters;
         deathmatch = load_mode;
         mp_splitlayout = load_layout;
+        SetTeams((load_teams & 0x100) != 0);
         Begin(load_humans, load_bots);
+        for (i = 0; teams && i < MAXPLAYERS; i++)
+        {
+            team_of[i] = (load_teams >> i) & 1;
+        }
     }
 }
 
@@ -321,7 +447,7 @@ void MP_CommandLine(void)
     // @category net
     // @arg <n>
     //
-    // Play against n bots (1 to 3), or with them in co-op.
+    // Play against n bots (1 to 7), or with them in co-op.
     //
     i = M_CheckParmWithArgs("-bots", 1);
     if (i > 0)
@@ -349,6 +475,7 @@ void MP_CommandLine(void)
             }
         }
         saved_nomonsters = nomonsters;
+        SetTeams(deathmatch && M_ParmExists("-teams"));
         Begin(humans, bots);
     }
 }
@@ -376,7 +503,23 @@ int MP_Frags(int playernum)
 
     for (i = 0; i < MAXPLAYERS; i++)
     {
-        frags += i == playernum ? -p->frags[i] : p->frags[i];
+        // oneself and team mates count against
+        frags += i == playernum || (MP_Teams() && MP_Allies(i, playernum))
+                 ? -p->frags[i] : p->frags[i];
+    }
+    return frags;
+}
+
+int MP_TeamFrags(int team)
+{
+    int i, frags = 0;
+
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        if (playeringame[i] && team_of[i] == team)
+        {
+            frags += MP_Frags(i);
+        }
     }
     return frags;
 }
@@ -436,7 +579,8 @@ void MP_Ticker(void)
     }
     for (i = 0; i < MAXPLAYERS; i++)
     {
-        if (playeringame[i] && MP_Frags(i) >= limit)
+        if (playeringame[i]
+         && (MP_Teams() ? MP_TeamFrags(team_of[i]) : MP_Frags(i)) >= limit)
         {
             G_ExitLevel();
             return;
@@ -546,7 +690,7 @@ static boolean Hostile(const player_t *self, const mobj_t *mo)
     }
     if (mo->player != NULL)
     {
-        return deathmatch != 0;
+        return !MP_Allies(self - players, mo->player - players);
     }
     return (mo->flags & MF_COUNTKILL) != 0;
 }
@@ -1282,15 +1426,16 @@ static int IncomingMissile(const mobj_t *mo)
     return 0;
 }
 
-// Whether a friend is in the line of fire (co-op): bots hold their fire.
+// Whether a friend is in the line of fire (co-op, teams): bots hold their fire.
 static boolean FriendInTheWay(mobj_t *mo, angle_t aim)
 {
-    if (deathmatch)
+    if (deathmatch && !MP_Teams())
     {
         return false;
     }
     P_AimLineAttack(mo, aim, 2048 * FRACUNIT);
-    return linetarget != NULL && linetarget->player != NULL;
+    return linetarget != NULL && linetarget->player != NULL
+        && MP_Allies(mo->player - players, linetarget->player - players);
 }
 
 // Where to aim with a weapon whose shots fly (rockets, plasma, BFG):
@@ -1326,6 +1471,7 @@ void MP_HeardNoise(mobj_t *emitter)
         mobj_t *mo = players[i].mo;
 
         if (mo == NULL || mo == emitter
+         || MP_Allies(i, emitter->player - players)
          || P_AproxDistance(mo->x - emitter->x, mo->y - emitter->y)
             > 1500 * FRACUNIT)
         {

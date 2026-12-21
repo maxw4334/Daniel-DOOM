@@ -63,4 +63,7 @@ R_ClipVisSprite
   int			xh );
 
 
+// [Daniel DOOM]
+byte *R_BloodTranslation (const mobj_t *thing);
+
 #endif

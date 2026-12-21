@@ -757,7 +757,8 @@ static void saveg_read_player_t(player_t *str)
     str->backpack = saveg_read32();
 
     // int frags[MAXPLAYERS];
-    for (i=0; i<MAXPLAYERS; ++i)
+    // [Daniel DOOM] vanilla's four unless more play
+    for (i=0; i<(P_MoreThanFour() ? MAXPLAYERS : VANILLAPLAYERS); ++i)
     {
         str->frags[i] = saveg_read32();
     }
@@ -888,7 +889,7 @@ static void saveg_write_player_t(player_t *str)
     saveg_write32(str->backpack);
 
     // int frags[MAXPLAYERS];
-    for (i=0; i<MAXPLAYERS; ++i)
+    for (i=0; i<(P_MoreThanFour() ? MAXPLAYERS : VANILLAPLAYERS); ++i)
     {
         saveg_write32(str->frags[i]);
     }
@@ -1443,8 +1444,10 @@ void P_WriteSaveGameHeader(char *description)
     saveg_write8(gameepisode);
     saveg_write8(gamemap);
 
-    for (i=0 ; i<MAXPLAYERS ; i++) 
-        saveg_write8(playeringame[i]);
+    // [Daniel DOOM] players 5 to 8 are the second bit
+    for (i=0 ; i<VANILLAPLAYERS ; i++)
+        saveg_write8((playeringame[i] ? 1 : 0)
+                   | (playeringame[i + VANILLAPLAYERS] ? 2 : 0));
 
     saveg_write8((leveltime >> 16) & 0xff);
     saveg_write8((leveltime >> 8) & 0xff);
@@ -1479,8 +1482,13 @@ boolean P_ReadSaveGameHeader(void)
     gameepisode = saveg_read8();
     gamemap = saveg_read8();
 
-    for (i=0 ; i<MAXPLAYERS ; i++) 
-	playeringame[i] = saveg_read8();
+    for (i=0 ; i<VANILLAPLAYERS ; i++)
+    {
+	const byte in = saveg_read8();
+
+	playeringame[i] = (in & 1) != 0;
+	playeringame[i + VANILLAPLAYERS] = (in & 2) != 0;
+    }
 
     // get the times 
     a = saveg_read8();

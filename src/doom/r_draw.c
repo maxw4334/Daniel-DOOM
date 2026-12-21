@@ -37,6 +37,7 @@
 
 // State.
 #include "doomstat.h"
+#include "mp_game.h" // [Daniel DOOM]
 #include "i_glvideo.h" // [Daniel DOOM] I_GL_HOLE
 #include "psx_conv.h" // [Daniel DOOM] PSX_Doom2Flat
 
@@ -881,7 +882,26 @@ void R_InitTranslationTables (void)
 {
     int		i;
 	
-    translationtables = Z_Malloc (256*3, PU_STATIC, 0);
+    int		t;
+
+    // [Daniel DOOM] seven tables: three as vanilla's, then blue, orange,
+    // white and yellow; in a team game the red one is a brighter red
+    if (translationtables == NULL)
+	translationtables = Z_Malloc (256*7, PU_STATIC, 0);
+
+    for (t=3 ; t<7 ; t++)
+    {
+	for (i=0 ; i<256 ; i++)
+	{
+	    const int k = i & 0xf;
+
+	    translationtables[t*256+i] =
+		i < 0x70 || i > 0x7f ? i :
+		t == 3 ? 0xc3 + k*12/15 :
+		t == 4 ? 0xd5 + k*10/15 :
+		t == 5 ? 0x50 + k*10/15 : 0xa0 + k/2;
+	}
+    }
     
     // translate just the 16 green colors
     for (i=0 ; i<256 ; i++)
@@ -891,7 +911,7 @@ void R_InitTranslationTables (void)
 	    // map green ramp to gray, brown, red
 	    translationtables[i] = 0x60 + (i&0xf);
 	    translationtables [i+256] = 0x40 + (i&0xf);
-	    translationtables [i+512] = 0x20 + (i&0xf);
+	    translationtables [i+512] = (MP_Teams() ? 0xb0 : 0x20) + (i&0xf);
 	}
 	else
 	{

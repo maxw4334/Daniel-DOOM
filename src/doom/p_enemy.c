@@ -511,7 +511,7 @@ P_LookForPlayers
   boolean	allaround )
 {
     int		c;
-    int		stop;
+    int		stop, mask;
     player_t*	player;
     angle_t	an;
     fixed_t	dist;
@@ -562,9 +562,11 @@ P_LookForPlayers
     }
 
     c = 0;
-    stop = (actor->lastlook-1)&3;
+    // [Daniel DOOM] past vanilla's four players only when there are more
+    mask = P_MoreThanFour() ? MAXPLAYERS-1 : VANILLAPLAYERS-1;
+    stop = (actor->lastlook-1)&mask;
 	
-    for ( ; ; actor->lastlook = (actor->lastlook+1)&3 )
+    for ( ; ; actor->lastlook = (actor->lastlook+1)&mask )
     {
 	if (!playeringame[actor->lastlook])
 	    continue;

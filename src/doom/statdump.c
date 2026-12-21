@@ -45,7 +45,8 @@ static const int doom2_par_times[] =
 /* Player colors. */
 static const char *player_colors[] =
 {
-    "Green", "Indigo", "Brown", "Red"
+    "Green", "Indigo", "Brown", "Red",
+    "Blue", "Orange", "White", "Yellow"
 };
 
 // Array of end-of-level statistics that have been captured.

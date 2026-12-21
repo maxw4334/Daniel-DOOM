@@ -1881,7 +1881,8 @@ void G_Ticker (void)
                 turbodetected[i] = false;
             }
 
-	    if (netgame && !netdemo && !(gametic%ticdup) ) 
+	    // [Daniel DOOM] nothing to compare when everyone is at this PC
+	    if (netgame && !netdemo && !D_AllPlayersLocal() && !(gametic%ticdup) ) 
 	    { 
 		if (gametic > BACKUPTICS 
 		    && consistancy[i][buf] != cmd->consistancy) 
@@ -2111,7 +2112,7 @@ G_CheckSpot
     {
 	// first spawn of level, before corpses
 	for (i=0 ; i<playernum ; i++)
-	    if (players[i].mo->x == mthing->x << FRACBITS
+	    if (playeringame[i] && players[i].mo->x == mthing->x << FRACBITS
 		&& players[i].mo->y == mthing->y << FRACBITS)
 		return false;	
 	return true;
@@ -2226,6 +2227,23 @@ void G_DeathMatchSpawnPlayer (int playernum)
 	} 
     } 
  
+    // [Daniel DOOM] more players than vanilla: every start in turn, then
+    // beside one
+    if (P_MoreThanFour())
+    {
+	for (i=0 ; i<selections ; i++)
+	{
+	    if (G_CheckSpot (playernum, &deathmatchstarts[i]) )
+	    {
+		deathmatchstarts[i].type = playernum+1;
+		P_SpawnPlayer (&deathmatchstarts[i]);
+		return;
+	    }
+	}
+	P_SpawnPlayerNear (playernum, &deathmatchstarts[P_Random() % selections]);
+	return;
+    }
+
     // no good spot, so the player will probably get stuck 
     P_SpawnPlayer (&playerstarts[playernum]); 
 } 
@@ -2286,6 +2304,8 @@ void G_DoReborn (int playernum)
 	// try to spawn at one of the other players spots 
 	for (i=0 ; i<MAXPLAYERS ; i++)
 	{
+	    if (i >= VANILLAPLAYERS && playerstarts[i].type == 0)
+		continue;	// [Daniel DOOM]
 	    if (G_CheckSpot (playernum, &playerstarts[i]) ) 
 	    { 
 		playerstarts[i].type = playernum+1;	// fake as other player 
@@ -2294,6 +2314,11 @@ void G_DoReborn (int playernum)
 		return; 
 	    }	    
 	    // he's going to be inside something.  Too bad.
+	}
+	if (P_MoreThanFour())	// [Daniel DOOM]
+	{
+	    P_SpawnPlayerNear (playernum, &playerstarts[playernum]);
+	    return;
 	}
 	P_SpawnPlayer (&playerstarts[playernum]); 
     } 
@@ -3774,7 +3799,9 @@ void G_BeginRecording (void)
         return;
     }
 
-    for (i=0 ; i<MAXPLAYERS ; i++) 
+    if (P_MoreThanFour())
+        I_Error("Demos hold four players at most.");
+    for (i=0 ; i<VANILLAPLAYERS ; i++) 
 	*demo_p++ = playeringame[i]; 		 
 } 
  
@@ -3974,7 +4001,7 @@ void G_DoPlayDemo (void)
     }
     else
     for (i=0 ; i<MAXPLAYERS ; i++) 
-	playeringame[i] = *demo_p++; 
+	playeringame[i] = i < VANILLAPLAYERS ? *demo_p++ : false; 
 
     if (playeringame[1] || M_CheckParm("-solo-net") > 0
                         || M_CheckParm("-netdemo") > 0)

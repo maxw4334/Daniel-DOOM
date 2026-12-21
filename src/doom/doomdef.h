@@ -42,7 +42,12 @@
 #define RANGECHECK
 
 // The maximum number of players, multiplayer/networking.
-#define MAXPLAYERS 4
+// [Daniel DOOM] eight (vanilla has four: VANILLAPLAYERS, which demos,
+// saved games of up to four players and the monsters' searches keep to)
+#define MAXPLAYERS 8
+#define VANILLAPLAYERS 4
+// players at one PC (split screen)
+#define MAXHUMANS 4
 
 // The current state of the game: whether we are
 // playing, gazing at the intermission screen,

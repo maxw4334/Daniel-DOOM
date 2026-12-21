@@ -2093,9 +2093,10 @@ enum
     mp_row_layout,
     mp_row_bots,
     mp_row_botskill,
-    mp_sep_rules,
+    mp_row_teams,
     mp_row_frag,
     mp_row_time,
+    mp_row_friendly,
     mp_row_monsters,
     mp_row_skill,
     mp_row_map,
@@ -2103,7 +2104,6 @@ enum
     mp_row_host,
     mp_row_join,
     mp_row_address,
-    mp_row_note1,
     mp_rows_end
 } mp_rows_e;
 
@@ -2112,10 +2112,10 @@ static int MP_Step(int value, int choice, int n)
     return (value + (choice ? 1 : n - 1)) % n;
 }
 
-static void MP_Mode(int choice) { mp_mode = MP_Step(mp_mode, choice, 3); }
+static void MP_Mode(int choice) { mp_mode = MP_Step(mp_mode, choice, 5); }
 static void MP_Humans(int choice)
 {
-    mp_humans = 1 + MP_Step(mp_humans - 1, choice, MAXPLAYERS);
+    mp_humans = 1 + MP_Step(mp_humans - 1, choice, MAXHUMANS);
     if (mp_humans + mp_bots > MAXPLAYERS) mp_bots = MAXPLAYERS - mp_humans;
 }
 static void MP_Layout(int choice)
@@ -2149,6 +2149,8 @@ static void MP_Time(int choice)
 {
     mp_timelimit = MP_StepList(mp_timelimit, time_limits, arrlen(time_limits), choice);
 }
+static void MP_TeamSplit(int choice) { (void) choice; mp_teamsplit = !mp_teamsplit; }
+static void MP_Friendly(int choice) { (void) choice; mp_friendlyfire = !mp_friendlyfire; }
 static void MP_Monsters(int choice) { (void) choice; mp_monsters = !mp_monsters; }
 static void MP_Skill(int choice) { mp_skill = MP_Step(mp_skill, choice, 5); }
 
@@ -2296,9 +2298,10 @@ static menuitem_t MultiMenu[] =
     {3,"",	MP_Layout,'l'},
     {3,"",	MP_Bots,'b'},
     {3,"",	MP_BotSkill,'k'},
-    {-1,"",0,'\0'},
+    {3,"",	MP_TeamSplit,'e'},
     {3,"",	MP_Frag,'f'},
     {3,"",	MP_Time,'t'},
+    {3,"",	MP_Friendly,'r'},
     {3,"",	MP_Monsters,'o'},
     {3,"",	MP_Skill,'s'},
     {3,"",	MP_Map,'m'},
@@ -2306,7 +2309,6 @@ static menuitem_t MultiMenu[] =
     {1,"",	MP_Host,'h'},
     {1,"",	MP_Join,'j'},
     {1,"",	MP_Address,'a'},
-    {-1,"",0,'\0'},
 };
 
 static void M_DrawMultiplayer(void);
@@ -2338,7 +2340,8 @@ static void M_Multiplayer(int choice)
 
 static void M_DrawMultiplayer(void)
 {
-    static const char *const modes[] = {"Co-op", "Deathmatch", "Altdeath"};
+    static const char *const modes[] = {"Co-op", "Deathmatch", "Altdeath",
+                                        "Team Deathmatch", "Team Altdeath"};
     static const char *const botskills[] = {"Easy", "Normal", "Hard",
                                             "Nightmare"};
     static const char *const skills[] = {"I'm too young to die",
@@ -2352,7 +2355,7 @@ static void M_DrawMultiplayer(void)
     M_DrawCrispnessHeader("Multiplayer");
 
     M_DrawCrispnessSeparator(mp_sep_players, "Players");
-    M_DrawCrispnessTextItem(mp_row_mode, "Game", modes[mp_mode % 3], true);
+    M_DrawCrispnessTextItem(mp_row_mode, "Game", modes[mp_mode % 5], true);
     if (mp_humans > 1)
         M_snprintf(text, sizeof(text), "%d (split screen)", mp_humans);
     else
@@ -2366,7 +2369,9 @@ static void M_DrawMultiplayer(void)
     M_DrawCrispnessTextItem(mp_row_botskill, "Bot Skill",
                             botskills[mp_botskill & 3], mp_bots > 0);
 
-    M_DrawCrispnessSeparator(mp_sep_rules, "Rules");
+    M_DrawCrispnessTextItem(mp_row_teams, "Players at this PC are",
+                            mp_teamsplit ? "On both teams" : "One team",
+                            mp_mode >= 3 && mp_humans > 1);
     if (mp_fraglimit > 0)
         M_snprintf(text, sizeof(text), "%d", mp_fraglimit);
     else
@@ -2377,6 +2382,9 @@ static void M_DrawMultiplayer(void)
     else
         M_StringCopy(text, "None", sizeof(text));
     M_DrawCrispnessTextItem(mp_row_time, "Time Limit", text, dm);
+    M_DrawCrispnessTextItem(mp_row_friendly, "Friendly Fire",
+                            mp_friendlyfire ? "On" : "Off",
+                            mp_mode == 0 || mp_mode >= 3);
     M_DrawCrispnessTextItem(mp_row_monsters, "Monsters",
                             !dm || mp_monsters ? "On" : "Off", dm);
     M_DrawCrispnessTextItem(mp_row_skill, "Skill", skills[mp_skill % 5], true);
@@ -2399,8 +2407,6 @@ static void M_DrawMultiplayer(void)
         }
         M_DrawCrispnessGoto(mp_row_address, line);
     }
-    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * mp_row_note1,
-                "LAN games use the host's rules and map.");
 
     dp_translation = NULL;
 }

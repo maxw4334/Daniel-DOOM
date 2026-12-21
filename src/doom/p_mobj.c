@@ -38,6 +38,7 @@
 #include "g_game.h" // [crispy] demo_gotonextlvl
 
 #include "doomstat.h"
+#include "mp_game.h" // [Daniel DOOM]
 #include "psx_conv.h"
 #include "psx_spec.h"
 
@@ -692,7 +693,7 @@ P_SpawnMobjSafe
     if (gameversion == exe_doom_1_0)
     mobj->lastlook = 0;
     else
-    mobj->lastlook = safe ? Crispy_Random () % MAXPLAYERS : P_Random () % MAXPLAYERS;
+    mobj->lastlook = safe ? Crispy_Random () % VANILLAPLAYERS : P_Random () % VANILLAPLAYERS;
     // do not set the state with P_SetMobjState,
     // because action routines can not be called yet
     st = &states[safe ? P_LatestSafeState(info->spawnstate) : info->spawnstate];
@@ -937,8 +938,9 @@ void P_SpawnPlayer (mapthing_t* mthing)
     mobj	= P_SpawnMobj (x,y,z, MT_PLAYER);
 
     // set color translations for player sprites
-    if (mthing->type > 1)		
-	mobj->flags |= (mthing->type-1)<<MF_TRANSSHIFT;
+    // [Daniel DOOM] (a team's in a team game)
+    if (MP_ColorIndex(mthing->type-1) > 0)
+	mobj->flags |= MP_ColorIndex(mthing->type-1)<<MF_TRANSSHIFT;
 		
     mobj->angle	= ANG45 * (mthing->angle/45);
     mobj->player = p;
@@ -977,6 +979,77 @@ void P_SpawnPlayer (mapthing_t* mthing)
 }
 
 
+// [Daniel DOOM] whether players beyond vanilla's four are in the game
+boolean P_MoreThanFour (void)
+{
+    int i;
+
+    for (i = VANILLAPLAYERS; i < MAXPLAYERS; i++)
+	if (playeringame[i])
+	    return true;
+    return false;
+}
+
+static mobj_t *near_mo;
+
+// Whether a player can walk over a line (no wall, high enough, no big step).
+static boolean PTR_WalkOver (intercept_t *in)
+{
+    const line_t *const l = in->d.line;
+
+    if (!(l->flags & ML_TWOSIDED) || (l->flags & ML_BLOCKING))
+	return false;
+    P_LineOpening ((line_t *) l);
+    return openrange >= near_mo->height
+        && openbottom - near_mo->floorz <= 24*FRACUNIT;
+}
+
+// [Daniel DOOM] Spawn a player at a start, or, if someone stands there, at
+// the nearest free place beside it: for more players than the map has starts.
+void P_SpawnPlayerNear (int playernum, const mapthing_t *start)
+{
+    mapthing_t spot = *start;
+    mobj_t *mo;
+    int dist, a, pickup;
+
+    spot.type = playernum + 1;
+    P_SpawnPlayer (&spot);
+    mo = near_mo = players[playernum].mo;
+    pickup = mo->flags & MF_PICKUP;
+    mo->flags &= ~MF_PICKUP;	// looking at a place takes nothing there
+
+    if (!P_CheckPosition (mo, mo->x, mo->y))
+    {
+	for (dist = 40; dist <= 240; dist += 40)
+	{
+	    for (a = 0; a < 16; a++)
+	    {
+		const int an = a * (FINEANGLES / 16);
+		const fixed_t x = mo->x + dist * finecosine[an];
+		const fixed_t y = mo->y + dist * finesine[an];
+
+		if (P_CheckPosition (mo, x, y)
+		 && tmceilingz - tmfloorz >= mo->height
+		 && abs(tmfloorz - mo->floorz) <= 24*FRACUNIT
+		 && P_PathTraverse (mo->x, mo->y, x, y, PT_ADDLINES, PTR_WalkOver))
+		{
+		    P_CheckPosition (mo, x, y);
+		    P_UnsetThingPosition (mo);
+		    mo->x = mo->oldx = x;
+		    mo->y = mo->oldy = y;
+		    mo->floorz = tmfloorz;
+		    mo->ceilingz = tmceilingz;
+		    mo->z = mo->oldz = mo->floorz;
+		    P_SetThingPosition (mo);
+		    dist = 1000;
+		    break;
+		}
+	    }
+	}
+    }
+    mo->flags |= pickup;
+}
+
 //
 // P_SpawnMapThing
 // The fields of the mapthing should
@@ -995,7 +1068,8 @@ void P_SpawnMapThing (mapthing_t* mthing)
     // count deathmatch start positions
     if (mthing->type == 11)
     {
-	if (deathmatch_p < &deathmatchstarts[10])
+	// [Daniel DOOM] vanilla keeps ten
+	if (deathmatch_p < &deathmatchstarts[P_MoreThanFour() ? MAX_DM_STARTS : 10])
 	{
 	    memcpy (deathmatch_p, mthing, sizeof(*mthing));
 	    deathmatch_p++;
@@ -1011,6 +1085,19 @@ void P_SpawnMapThing (mapthing_t* mthing)
         return;
     }
 	
+    // [Daniel DOOM] starts for players 5 to 8, as other ports number them
+    if (mthing->type >= 4001 && mthing->type <= 4004 && P_MoreThanFour())
+    {
+	const int num = mthing->type - 4001 + VANILLAPLAYERS;
+
+	playerstarts[num] = *mthing;
+	playerstarts[num].type = num + 1;
+	playerstartsingame[num] = true;
+	if (!deathmatch)
+	    P_SpawnPlayer (&playerstarts[num]);
+	return;
+    }
+
     // check for players specially
     if (mthing->type <= 4)
     {
