@@ -636,6 +636,8 @@ P_CrossSpecialLinePtr
 	switch (line->special)
 	{
 	    case 54: case 57: case 74: case 89:
+	    // nor finish the level: that is for the people
+	    case 52: case 124:
 		return;
 	    default:
 		break;

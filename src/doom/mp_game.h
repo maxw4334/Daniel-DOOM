@@ -87,6 +87,18 @@ int MP_Rank(int playernum);     // 1 = leading
 void MP_Ticker(void);           // frag limit
 void MP_SetNetFragLimit(int limit); // a LAN game's, from the host
 void MP_SetNetTeams(int flags); // and its teams (1) and friendly fire (2)
+// the campaign so far: every level finished since the game was started
+typedef struct
+{
+    int kills, items, secrets, deaths, frags;
+} mp_totals_t;
+extern mp_totals_t mp_totals[MAXPLAYERS];
+extern mp_totals_t mp_totals_max;   // what the levels held (kills, items, secrets)
+extern int mp_totals_levels;
+void MP_LevelStart(void);
+void MP_LevelDone(void);
+void MP_GetDeaths(int *out);        // for saved games
+void MP_SetDeaths(const int *in);
 // teams
 boolean MP_Teams(void);         // a team game is on
 int MP_Team(int playernum);     // 0 red, 1 blue

@@ -934,6 +934,20 @@ int WI_fragSum(int playernum)
 
 
 
+// [Daniel DOOM] games with several players, from the second level on: a
+// second page with the campaign so far
+static boolean	campaign_page;
+
+static boolean WI_ShowCampaign(void)
+{
+    if (campaign_page || mp_totals_levels < 2 || demoplayback || demorecording)
+	return false;
+    campaign_page = true;
+    acceleratestage = 0;
+    S_StartSoundOptional(0, sfx_inttot, sfx_barexp);
+    return true;
+}
+
 static int		dm_state;
 static int		dm_frags[MAXPLAYERS][MAXPLAYERS];
 static int		dm_totals[MAXPLAYERS];
@@ -1050,7 +1064,7 @@ void WI_updateDeathmatchStats(void)
     }
     else if (dm_state == 4)
     {
-	if (acceleratestage)
+	if (acceleratestage && !WI_ShowCampaign())
 	{
 	    S_StartSoundOptional(0, sfx_intdms, sfx_slop); // [NS] Optional inter sounds.
 
@@ -1085,6 +1099,11 @@ void WI_drawDeathmatchStats(void)
     
     // draw animated background
     WI_drawAnimatedBack(); 
+    if (campaign_page)
+    {
+	ST_DrawCampaign();
+	return;
+    }
     WI_drawLF();
 
     // [Daniel DOOM] teams, or more than four players: the score table
@@ -1166,6 +1185,8 @@ void WI_drawDeathmatchStats(void)
 static int	cnt_frags[MAXPLAYERS];
 static int	dofrags;
 static int	ng_state;
+
+
 
 void WI_initNetgameStats(void)
 {
@@ -1329,7 +1350,7 @@ void WI_updateNetgameStats(void)
     }
     else if (ng_state == 10)
     {
-	if (acceleratestage)
+	if (acceleratestage && !WI_ShowCampaign())
 	{
 	    S_StartSoundOptional(0, sfx_intnex, sfx_sgcock); // [NS] Optional inter sounds.
 	    if ( gamemode == commercial )
@@ -1361,6 +1382,12 @@ void WI_drawNetgameStats(void)
     
     // draw animated background
     WI_drawAnimatedBack(); 
+
+    if (campaign_page)
+    {
+	ST_DrawCampaign();
+	return;
+    }
 
     WI_drawLF();
 
@@ -2053,6 +2080,7 @@ void WI_initVariables(wbstartstruct_t* wbstartstruct)
     RNGCHECK(wbs->pnum, 0, MAXPLAYERS);
 #endif
 
+    campaign_page = false;
     acceleratestage = 0;
     cnt = bcnt = 0;
     firstrefresh = 1;

@@ -40,6 +40,7 @@
 #include "mp_game.h"
 #include "p_local.h"
 #include "r_draw.h"
+#include "s_sound.h"
 #include "r_main.h"
 #include "r_state.h"
 #include "tables.h"
@@ -59,6 +60,8 @@ char *mp_address = "";
 int mp_friendlyfire = 0;
 int mp_teamsplit = 0;
 int mp_splitlayout = 0;     // two players: 0 top and bottom, 1 side by side      // the last address joined by hand             // MAP01 / E1M1 (see MP_MapLump)
+
+static void CompanionTicker(void);
 
 static boolean pending;     // MP_StartGame was chosen
 static boolean active;      // a local multiplayer game is on
@@ -424,6 +427,7 @@ boolean MP_SaveInfo(int *humans_, int *bots, int *mode, int *layout,
 
 void MP_BeginLoad(void)
 {
+    MP_ResetScores();
     load_seen = false;
 }
 
@@ -500,9 +504,53 @@ void MP_CommandLine(void)
 
 // --- the score ---------------------------------------------------------------
 
+mp_totals_t mp_totals[MAXPLAYERS];
+mp_totals_t mp_totals_max;
+int mp_totals_levels;
+
 void MP_ResetScores(void)
 {
     memset(deaths, 0, sizeof(deaths));
+    memset(mp_totals, 0, sizeof(mp_totals));
+    memset(&mp_totals_max, 0, sizeof(mp_totals_max));
+    mp_totals_levels = 0;
+}
+
+// The table counts a level's deaths, like its frags.
+void MP_LevelStart(void)
+{
+    memset(deaths, 0, sizeof(deaths));
+}
+
+void MP_LevelDone(void)
+{
+    int i;
+
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        if (playeringame[i])
+        {
+            mp_totals[i].kills += players[i].killcount;
+            mp_totals[i].items += players[i].itemcount;
+            mp_totals[i].secrets += players[i].secretcount;
+            mp_totals[i].deaths += deaths[i];
+            mp_totals[i].frags += MP_Frags(i);
+        }
+    }
+    mp_totals_max.kills += totalkills;
+    mp_totals_max.items += totalitems;
+    mp_totals_max.secrets += totalsecret;
+    mp_totals_levels++;
+}
+
+void MP_GetDeaths(int *out)
+{
+    memcpy(out, deaths, sizeof(deaths));
+}
+
+void MP_SetDeaths(const int *in)
+{
+    memcpy(deaths, in, sizeof(deaths));
 }
 
 void MP_PlayerKilled(int victim, int killer)
@@ -590,6 +638,10 @@ void MP_Ticker(void)
     int i;
     const int limit = MP_FragLimit();
 
+    if (active && !deathmatch && gamestate == GS_LEVEL && !paused)
+    {
+        CompanionTicker();
+    }
     if (!deathmatch || limit <= 0 || gamestate != GS_LEVEL
      || gameaction != ga_nothing)
     {
@@ -652,6 +704,7 @@ typedef struct
     int dodge_dir, dodge_until; // strafing away from a missile
     mobj_t *avoid;              // a goal it could not reach, for a while
     int avoid_until;
+    int lost;                   // co-op: how long it has been away from the people
 } bot_t;
 
 static bot_t bots[MAXPLAYERS];
@@ -1152,6 +1205,115 @@ static void PastLine(const line_t *l, const sector_t *from, fixed_t *x, fixed_t 
     *y = my + ny * 40;
 }
 
+// Co-op: bots keep to what lies near the people, and leave them the rare
+// things and, unless hurt, the health.
+static boolean CompanionMayTake(const player_t *p, const mobj_t *m)
+{
+    int i;
+
+    switch (m->sprite)
+    {
+        case SPR_MEGA: case SPR_SOUL: case SPR_PINV: case SPR_PSTR:
+        case SPR_PINS: case SPR_BPAK:
+            return false;
+        case SPR_MEDI: case SPR_STIM: case SPR_BON1:
+            if (p->health >= 60)
+            {
+                return false;
+            }
+            break;
+        case SPR_ARM1: case SPR_ARM2: case SPR_BON2:
+            if (p->armorpoints >= 50)
+            {
+                return false;
+            }
+            break;
+        default:
+            break;
+    }
+    for (i = 0; i < humans; i++)
+    {
+        const mobj_t *h = players[i].mo;
+
+        if (playeringame[i] && h != NULL
+         && P_AproxDistance(h->x - m->x, h->y - m->y) < 768 * FRACUNIT)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Co-op, once a second: bots have the keys the people have, and one that
+// was left behind (a door that shut, a teleporter, a one-way drop) comes
+// to the nearest person.
+static void CompanionTicker(void)
+{
+    int i, k, c;
+
+    if (leveltime % TICRATE != 0)
+    {
+        return;
+    }
+    for (i = humans; i < d_local_players && i < MAXPLAYERS; i++)
+    {
+        player_t *const p = &players[i];
+        mobj_t *near = NULL;
+        fixed_t dist = 0;
+        navstep_t step;
+        int length;
+        boolean seen = false;
+
+        if (!playeringame[i] || p->mo == NULL || p->playerstate != PST_LIVE)
+        {
+            bots[i].lost = 0;
+            continue;
+        }
+        for (k = 0; k < humans; k++)
+        {
+            mobj_t *const h = players[k].mo;
+            fixed_t d;
+
+            for (c = 0; c < NUMCARDS; c++)
+            {
+                p->cards[c] |= players[k].cards[c];
+            }
+            if (!playeringame[k] || h == NULL
+             || players[k].playerstate != PST_LIVE)
+            {
+                continue;
+            }
+            seen = seen || P_CheckSight(h, p->mo);
+            d = P_AproxDistance(h->x - p->mo->x, h->y - p->mo->y);
+            if (near == NULL || d < dist)
+            {
+                near = h;
+                dist = d;
+            }
+        }
+        if (near == NULL || seen || dist < 512 * FRACUNIT)
+        {
+            bots[i].lost = 0;
+            continue;
+        }
+        // no way there counts double
+        bots[i].lost += nav_numsectors == numsectors
+                     && NavPlan(SectorIndex(p->mo->subsector->sector),
+                                SectorIndex(near->subsector->sector),
+                                &step, &length) ? 1 : 2;
+        if (bots[i].lost >= 16 && P_MoveNear(p->mo, near))
+        {
+            mobj_t *const fog = P_SpawnMobj(p->mo->x, p->mo->y, p->mo->z, MT_TFOG);
+
+            S_StartSound(fog, sfx_telept);
+            bots[i].lost = 0;
+            bots[i].have_goal = false;
+            bots[i].have_last = false;
+            bots[i].replan = leveltime;
+        }
+    }
+}
+
 // Choose where to go when nothing is in sight: the most wanted item on
 // the map, an opponent to hunt, where one was last seen, or anywhere.
 static boolean ChooseGoal(player_t *p, bot_t *b, fixed_t *gx, fixed_t *gy)
@@ -1172,6 +1334,10 @@ static boolean ChooseGoal(player_t *p, bot_t *b, fixed_t *gx, fixed_t *gy)
         m = (mobj_t *) th;
         if (!(m->flags & MF_SPECIAL) || (want = Want(p, m)) == 0
          || (m == b->avoid && leveltime < b->avoid_until))
+        {
+            continue;
+        }
+        if (!deathmatch && !CompanionMayTake(p, m))
         {
             continue;
         }
@@ -1668,6 +1834,25 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
                 cmd->buttons |= BT_CHANGE | (WeaponSlot(w) << BT_WEAPONSHIFT);
             }
             b->weapon_check = leveltime + 35;
+        }
+    }
+
+    // co-op: make room for a person who is close
+    if (!deathmatch && enemy == NULL)
+    {
+        int i;
+
+        for (i = 0; i < humans; i++)
+        {
+            const mobj_t *h = players[i].mo;
+
+            if (playeringame[i] && h != NULL && h->health > 0
+             && P_AproxDistance(h->x - mo->x, h->y - mo->y) < 72 * FRACUNIT)
+            {
+                MoveToward(mo, 2 * mo->x - h->x, 2 * mo->y - h->y,
+                           forwardmove[1], &forward, &side);
+                break;
+            }
         }
     }
 

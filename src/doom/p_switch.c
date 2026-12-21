@@ -37,6 +37,7 @@
 
 // State.
 #include "doomstat.h"
+#include "mp_game.h" // [Daniel DOOM]
 #include "r_state.h"
 #include "psx_conv.h" // [Daniel DOOM]
 
@@ -378,7 +379,13 @@ P_UseSpecialLine
 	}
     }
 
-    
+    // [Daniel DOOM] bots do not finish the level: that is for the people
+    if (thing->player && MP_IsBot(thing->player - players)
+     && (line->special == 11 || line->special == 51))
+    {
+	return false;
+    }
+
     // Switches that other things can activate.
     if (!thing->player)
     {

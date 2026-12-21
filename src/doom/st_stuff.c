@@ -2616,6 +2616,72 @@ void ST_DrawScoreboard(int view_y, int view_h)
     }
 }
 
+// The campaign so far, on the results screen: everyone's totals over the
+// levels finished in this game, and in co-op the share of what was there.
+void ST_DrawCampaign(void)
+{
+    static const int cols_coop[] = {92, 140, 186, 246}, cols_dm[] = {100, 160};
+    const int *const col = deathmatch ? cols_dm : cols_coop;
+    const int x = ORIGWIDTH / 2 - 136, step = 11;
+    const int seconds = totalleveltimes / TICRATE;
+    mp_totals_t all;
+    char text[64];
+    int i, y = 34;
+
+    memset(&all, 0, sizeof(all));
+    M_snprintf(text, sizeof(text), "%s so far: %d levels, %d:%02d:%02d",
+               deathmatch ? "Match" : "Campaign", mp_totals_levels,
+               seconds / 3600, seconds / 60 % 60, seconds % 60);
+    SplitText(ORIGWIDTH / 2 - SplitTextWidth(text) / 2, y, text);
+    y += 2 * step;
+    SplitText(x + col[0], y, deathmatch ? "Frags" : "Kills");
+    SplitText(x + col[1], y, deathmatch ? "Deaths" : "Items");
+    if (!deathmatch)
+    {
+        SplitText(x + col[2], y, "Secrets");
+        SplitText(x + col[3], y, "Deaths");
+    }
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        const mp_totals_t *const t = &mp_totals[i];
+
+        if (!playeringame[i])
+        {
+            continue;
+        }
+        y += step;
+        SplitText(x, y, MP_PlayerName(i));
+        ScoreNumber(x + col[0] + 8, y, deathmatch ? t->frags : t->kills);
+        ScoreNumber(x + col[1] + 12, y, deathmatch ? t->deaths : t->items);
+        if (!deathmatch)
+        {
+            ScoreNumber(x + col[2] + 18, y, t->secrets);
+            ScoreNumber(x + col[3] + 12, y, t->deaths);
+        }
+        all.kills += t->kills;
+        all.items += t->items;
+        all.secrets += t->secrets;
+        all.deaths += t->deaths;
+    }
+    if (!deathmatch)
+    {
+        const int got[] = {all.kills, all.items, all.secrets};
+        const int max[] = {mp_totals_max.kills, mp_totals_max.items,
+                           mp_totals_max.secrets};
+        static const int shift[] = {4, 8, 14};
+
+        y += step + step / 2;
+        SplitText(x, y, "Together");
+        for (i = 0; i < 3; i++)
+        {
+            M_snprintf(text, sizeof(text), "%d%%",
+                       max[i] > 0 ? got[i] * 100 / max[i] : 100);
+            SplitText(x + col[i] + shift[i], y, text);
+        }
+        ScoreNumber(x + col[3] + 12, y, all.deaths);
+    }
+}
+
 void ST_Drawer (boolean fullscreen, boolean refresh)
 {
   

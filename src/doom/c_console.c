@@ -35,6 +35,7 @@
 #include "doomdef.h"
 #include "doomkeys.h"
 #include "doomstat.h"
+#include "mp_game.h"
 #include "dstrings.h"
 #include "g_game.h"
 #include "hu_stuff.h"
@@ -871,7 +872,7 @@ static void Cmd_Clear(int argc, char **argv)
 // Finishes the level as its exit would; "secret" takes the secret exit.
 static void Cmd_ExitLevel(int argc, char **argv)
 {
-    if (gamestate != GS_LEVEL || !CanChangeLevel())
+    if (gamestate != GS_LEVEL || (!MP_Active() && !CanChangeLevel()))
     {
         C_Printf("Start a game first.");
         return;

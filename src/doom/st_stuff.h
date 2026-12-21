@@ -64,6 +64,7 @@ void ST_DrawSplitHUD(int playernum, int view_y, int view_h);
 // [Daniel DOOM] local multiplayer: the score line and table
 void ST_DrawScoreLine(int playernum, int view_y);
 void ST_DrawScoreboard(int view_y, int view_h);
+void ST_DrawCampaign(void);
 
 // Called when the console player is spawned on each level.
 void ST_Start (void);

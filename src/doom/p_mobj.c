@@ -1004,13 +1004,47 @@ static boolean PTR_WalkOver (intercept_t *in)
         && openbottom - near_mo->floorz <= 24*FRACUNIT;
 }
 
-// [Daniel DOOM] Spawn a player at a start, or, if someone stands there, at
-// the nearest free place beside it: for more players than the map has starts.
+// [Daniel DOOM] Put a player at the nearest free place around (cx, cy), on
+// floor height floorz; false if there is none.
+static boolean P_PlaceAround (mobj_t *mo, fixed_t cx, fixed_t cy, fixed_t floorz)
+{
+    int dist, a;
+
+    for (dist = 40; dist <= 240; dist += 40)
+    {
+	for (a = 0; a < 16; a++)
+	{
+	    const int an = a * (FINEANGLES / 16);
+	    const fixed_t x = cx + dist * finecosine[an];
+	    const fixed_t y = cy + dist * finesine[an];
+
+	    if (P_CheckPosition (mo, x, y)
+	     && tmceilingz - tmfloorz >= mo->height
+	     && abs(tmfloorz - floorz) <= 24*FRACUNIT
+	     && P_PathTraverse (cx, cy, x, y, PT_ADDLINES, PTR_WalkOver))
+	    {
+		P_CheckPosition (mo, x, y);
+		P_UnsetThingPosition (mo);
+		mo->x = mo->oldx = x;
+		mo->y = mo->oldy = y;
+		mo->floorz = tmfloorz;
+		mo->ceilingz = tmceilingz;
+		mo->z = mo->oldz = mo->floorz;
+		P_SetThingPosition (mo);
+		return true;
+	    }
+	}
+    }
+    return false;
+}
+
+// Spawn a player at a start, or, if someone stands there, at the nearest
+// free place beside it: for more players than the map has starts.
 void P_SpawnPlayerNear (int playernum, const mapthing_t *start)
 {
     mapthing_t spot = *start;
     mobj_t *mo;
-    int dist, a, pickup;
+    int pickup;
 
     spot.type = playernum + 1;
     P_SpawnPlayer (&spot);
@@ -1020,34 +1054,28 @@ void P_SpawnPlayerNear (int playernum, const mapthing_t *start)
 
     if (!P_CheckPosition (mo, mo->x, mo->y))
     {
-	for (dist = 40; dist <= 240; dist += 40)
-	{
-	    for (a = 0; a < 16; a++)
-	    {
-		const int an = a * (FINEANGLES / 16);
-		const fixed_t x = mo->x + dist * finecosine[an];
-		const fixed_t y = mo->y + dist * finesine[an];
-
-		if (P_CheckPosition (mo, x, y)
-		 && tmceilingz - tmfloorz >= mo->height
-		 && abs(tmfloorz - mo->floorz) <= 24*FRACUNIT
-		 && P_PathTraverse (mo->x, mo->y, x, y, PT_ADDLINES, PTR_WalkOver))
-		{
-		    P_CheckPosition (mo, x, y);
-		    P_UnsetThingPosition (mo);
-		    mo->x = mo->oldx = x;
-		    mo->y = mo->oldy = y;
-		    mo->floorz = tmfloorz;
-		    mo->ceilingz = tmceilingz;
-		    mo->z = mo->oldz = mo->floorz;
-		    P_SetThingPosition (mo);
-		    dist = 1000;
-		    break;
-		}
-	    }
-	}
+	P_PlaceAround (mo, mo->x, mo->y, mo->floorz);
     }
     mo->flags |= pickup;
+}
+
+// Bring a player beside another.
+boolean P_MoveNear (mobj_t *mo, mobj_t *to)
+{
+    const int pickup = mo->flags & MF_PICKUP;
+    boolean ok;
+
+    near_mo = mo;
+    mo->flags &= ~MF_PICKUP;
+    ok = P_PlaceAround (mo, to->x, to->y, to->floorz);
+    mo->flags |= pickup;
+    if (ok)
+    {
+	mo->momx = mo->momy = mo->momz = 0;
+	mo->angle = mo->oldangle = to->angle;
+	mo->player->viewz = mo->z + mo->player->viewheight;
+    }
+    return ok;
 }
 
 //

@@ -1031,6 +1031,7 @@ void G_DoLoadLevel (void)
 {
     int             i; 
 
+    MP_LevelStart();
     B_LevelStart(); // [Daniel DOOM] the bots start afresh
 
     // [crispy] NRFTL / The Master Levels
@@ -2880,6 +2881,7 @@ void G_DoCompleted (void)
     // will agree with Compet-n.
     wminfo.totaltimes = (totalleveltimes += (leveltime - leveltime % TICRATE));
 
+    MP_LevelDone(); // [Daniel DOOM] the campaign so far
     gamestate = GS_INTERMISSION; 
     viewactive = false; 
     automapactive = false; 

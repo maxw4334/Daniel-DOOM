@@ -485,6 +485,60 @@ static void P_ReadLocalMP (const char *key)
 	}
 }
 
+// the scores: deaths on this level, and the campaign so far
+
+static void P_WriteMPTotals (const char *key)
+{
+	int deaths[MAXPLAYERS], i;
+
+	if (!netgame)
+	{
+		return;
+	}
+	MP_GetDeaths(deaths);
+	M_snprintf(line, MAX_LINE_LEN, "%s -1 %d %d %d %d 0 0\n", key,
+	           mp_totals_levels, mp_totals_max.kills, mp_totals_max.items,
+	           mp_totals_max.secrets);
+	fputs(line, save_stream);
+	for (i = 0; i < MAXPLAYERS; i++)
+	{
+		if (playeringame[i])
+		{
+			const mp_totals_t *const t = &mp_totals[i];
+
+			M_snprintf(line, MAX_LINE_LEN, "%s %d %d %d %d %d %d %d\n", key, i,
+			           deaths[i], t->kills, t->items, t->secrets, t->deaths,
+			           t->frags);
+			fputs(line, save_stream);
+		}
+	}
+}
+
+static void P_ReadMPTotals (const char *key)
+{
+	int deaths[MAXPLAYERS], who, first;
+	mp_totals_t t;
+
+	if (sscanf(line, "%s %d %d %d %d %d %d %d", string, &who, &first, &t.kills,
+	           &t.items, &t.secrets, &t.deaths, &t.frags) != 8 ||
+	    strncmp(string, key, MAX_STRING_LEN))
+	{
+		return;
+	}
+	if (who == -1)
+	{
+		mp_totals_levels = first;
+		mp_totals_max = t;
+	}
+	else if (who >= 0 && who < MAXPLAYERS)
+	{
+		MP_GetDeaths(deaths);
+		deaths[who] = first;
+		MP_SetDeaths(deaths);
+		mp_totals[who] = t;
+	}
+}
+
 typedef struct
 {
 	const char *key;
@@ -510,6 +564,7 @@ static const extsavegdata_t extsavegdata[] =
 	{"playerslookdir", P_WritePlayersLookdir, P_ReadPlayersLookdir, 1},
 	{"musinfo", P_WriteMusInfo, P_ReadMusInfo, 0},
 	{"localmp", P_WriteLocalMP, P_ReadLocalMP, 0},
+	{"mptotals", P_WriteMPTotals, P_ReadMPTotals, 1},
 };
 
 void P_WriteExtendedSaveGameData (void)
