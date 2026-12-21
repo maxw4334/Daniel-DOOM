@@ -89,6 +89,7 @@ typedef enum
     MENU_CRISPNESS5,
     MENU_CRISPNESS6,
     MENU_CRISPNESS7,
+    MENU_CRISPNESS8,
     MENU_NONE
 } MenuType_t;
 
@@ -219,6 +220,9 @@ static void DrawCrispnessValue(const char *label, int y, const char *value,
 static void DrawCrispness5(void);
 static void DrawCrispness6(void);
 static void DrawCrispness7(void);
+static void DrawCrispness8(void);
+static void CrispyBlack(int option);
+static void CrispyHud(int option);
 static void CrispyVulkan(int option);
 static void CrispyHDR(int option);
 static void CrispyPaperWhite(int option);
@@ -429,7 +433,7 @@ static Menu_t Options2Menu = {
 
 static int crispnessmenupage;
 
-#define NUM_CRISPNESS_MENUS 7
+#define NUM_CRISPNESS_MENUS 8
 
 static MenuItem_t Crispness1Items[] = {
     {ITT_LRFUNC2, "RESOLUTION:", CrispyHires, 0, MENU_NONE},
@@ -601,7 +605,7 @@ static MenuItem_t Crispness7Items[] = {
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
-    {ITT_EFUNC, "FIRST PAGE", CrispyNextPage, 0, MENU_NONE},
+    {ITT_EFUNC, "HDR CALIBRATION...", CrispyNextPage, 0, MENU_NONE},
     {ITT_EFUNC, "PREV PAGE", CrispyPrevPage, 0, MENU_NONE},
 };
 
@@ -609,6 +613,25 @@ static Menu_t Crispness7Menu = {
     68, 35,
     DrawCrispnessMenu,
     15, Crispness7Items,
+    0,
+    MENU_OPTIONS
+};
+
+// [Daniel DOOM] HDR calibration: test patterns for each display setting,
+// drawn by the Vulkan presenter between the settings and the text
+static MenuItem_t Crispness8Items[] = {
+    {ITT_LRFUNC2, "PAPER WHITE:", CrispyPaperWhite, 0, MENU_NONE},
+    {ITT_LRFUNC2, "PEAK BRIGHTNESS:", CrispyPeak, 0, MENU_NONE},
+    {ITT_LRFUNC2, "BLACK LEVEL:", CrispyBlack, 0, MENU_NONE},
+    {ITT_LRFUNC2, "SATURATION:", CrispySaturation, 0, MENU_NONE},
+    {ITT_LRFUNC2, "STATUS BAR:", CrispyHud, 0, MENU_NONE},
+    {ITT_EFUNC, "PREV PAGE", CrispyPrevPage, 0, MENU_NONE},
+};
+
+static Menu_t Crispness8Menu = {
+    68, 2,
+    DrawCrispnessMenu,
+    6, Crispness8Items,
     0,
     MENU_OPTIONS
 };
@@ -621,6 +644,7 @@ static void (*CrispnessMenuDrawers[])(void) = {
     &DrawCrispness5,
     &DrawCrispness6,
     &DrawCrispness7,
+    &DrawCrispness8,
 };
 
 static MenuType_t CrispnessMenus[] = {
@@ -631,6 +655,7 @@ static MenuType_t CrispnessMenus[] = {
     MENU_CRISPNESS5,
     MENU_CRISPNESS6,
     MENU_CRISPNESS7,
+    MENU_CRISPNESS8,
 };
 
 static const multiitem_t multiitem_bobfactor[NUM_BOBFACTORS] =
@@ -747,6 +772,7 @@ static Menu_t *Menus[] = {
     &Crispness5Menu,
     &Crispness6Menu,
     &Crispness7Menu,
+    &Crispness8Menu,
 };
 
 // [crispy] intermediate gamma levels
@@ -1055,6 +1081,12 @@ void MN_Drawer(void)
     int y;
     MenuItem_t *item;
     const char *selName;
+
+    // [Daniel DOOM] for the Vulkan presenter: the calibration page sets the
+    // first again; where the status bar starts, for its brightness
+    i_vk_calibration = 0;
+    i_vk_hud_top = gamestate == GS_LEVEL && screenblocks <= 10
+                   ? (float) (SCREENHEIGHT - SBARHEIGHT) / SCREENHEIGHT : 2.0f;
 
     if (MenuActive == false)
     {
@@ -2020,6 +2052,16 @@ static void CrispyHDR(int option)
 static void CrispyPaperWhite(int option)
 {
     M_GfxTogglePaperWhite(option);
+}
+
+static void CrispyBlack(int option)
+{
+    M_GfxToggleBlack(option);
+}
+
+static void CrispyHud(int option)
+{
+    M_GfxToggleHud(option);
 }
 
 static void CrispySaturation(int option)
@@ -3531,7 +3573,7 @@ static void DrawCrispnessNumericItem(int item, int x, int y, const char *zero,
 
 static void DrawCrispness1(void)
 {
-    DrawCrispnessHeader("CRISPNESS 1/7");
+    DrawCrispnessHeader("CRISPNESS 1/8");
 
     DrawCrispnessSubheader("RENDERING", 25);
 
@@ -3579,7 +3621,7 @@ static void DrawCrispness1(void)
 
 static void DrawCrispness2(void)
 {
-    DrawCrispnessHeader("CRISPNESS 2/7");
+    DrawCrispnessHeader("CRISPNESS 2/8");
 
     DrawCrispnessSubheader("AUDIBLE", 25);
 
@@ -3618,7 +3660,7 @@ static void DrawCrispness2(void)
 
 static void DrawCrispness3(void)
 {
-    DrawCrispnessHeader("CRISPNESS 3/7");
+    DrawCrispnessHeader("CRISPNESS 3/8");
 
     DrawCrispnessSubheader("CROSSHAIR", 25);
 
@@ -3663,7 +3705,7 @@ static void DrawCrispness4(void)
     const boolean hw = vid_hardware != 0;
     const boolean tc = hw && gl_true_color;
 
-    DrawCrispnessHeader("CRISPNESS 4/7");
+    DrawCrispnessHeader("CRISPNESS 4/8");
 
     DrawCrispnessSubheader("HARDWARE RENDERER", 25);
 
@@ -3722,7 +3764,7 @@ static void DrawCrispness5(void)
     have_out = true;
 #endif
 
-    DrawCrispnessHeader("CRISPNESS 5/7");
+    DrawCrispnessHeader("CRISPNESS 5/8");
 
     DrawCrispnessSubheader("MUSIC", 25);
 
@@ -3740,7 +3782,7 @@ static void DrawCrispness5(void)
 
 static void DrawCrispness6(void)
 {
-    DrawCrispnessHeader("CRISPNESS 6/7");
+    DrawCrispnessHeader("CRISPNESS 6/8");
 
     DrawCrispnessSubheader("AUDIO OUTPUT", 25);
 
@@ -3759,11 +3801,57 @@ static void DrawCrispness6(void)
     MN_DrTextA("SAMPLE RATE, THEN SENT TO THE CARD.", 68, 135);
 }
 
+static void DrawCrispness8(void)
+{
+    // which pattern goes with each setting (encode.glsl)
+    static const int page[] = {2, 3, 1, 4, 5, 0};
+    static const char *const help[][3] = {
+        {"HOW BRIGHT WHITE IS.  RAISE IT UNTIL THE",
+         "WHITE SQUARE IS AS BRIGHT AS YOU LIKE",
+         "A WHITE PAGE."},
+        {"RAISE IT UNTIL THE SMALL SQUARE",
+         "DISAPPEARS INTO THE BIG ONE: YOUR",
+         "DISPLAY'S BRIGHTEST IS REACHED."},
+        {"SQUARES RISE FROM BLACK.  RAISE IT UNTIL",
+         "THE FIRST IS JUST SEEN AND THE",
+         "BACKGROUND STAYS BLACK."},
+        {"COLOURS AT FULL AND HALF STRENGTH.",
+         "RAISE IT IF HDR LOOKS WASHED OUT",
+         "NEXT TO SDR."},
+        {"THE LOWER GREY IS THE STATUS BAR AT THIS",
+         "BRIGHTNESS, THE UPPER THE GAME'S.",
+         "LOWER IT IF THE BAR GLARES."},
+        {"", "", ""},
+    };
+    const boolean vk = I_VK_Active();
+    const boolean hdr = vk && vid_hdr && strcmp(I_VK_OutputName(), "SDR");
+    int i;
+
+    // black everywhere: the presenter draws the patterns there
+    V_DrawFilledBox(0, 0, SCREENWIDTH, SCREENHEIGHT, 0);
+
+    DrawCrispnessValue("PAPER WHITE:", 2, M_GfxPaperWhiteName(), true, hdr);
+    DrawCrispnessValue("PEAK BRIGHTNESS:", 12, M_GfxPeakName(), true, hdr);
+    DrawCrispnessValue("BLACK LEVEL:", 22, M_GfxBlackName(), true, hdr);
+    DrawCrispnessValue("SATURATION:", 32, M_GfxSaturationName(), vid_saturation != 100, vk);
+    DrawCrispnessValue("STATUS BAR:", 42, M_GfxHudName(), true, vk);
+
+    for (i = 0; i < 3; i++)
+    {
+        MN_DrTextA(help[CurrentItPos][i], 48, 166 + i * 10);
+    }
+    if (!hdr && CurrentItPos < 3)
+    {
+        MN_DrTextA("HDR IS OFF: THIS PAGE NEEDS HDR ON.", 48, 154);
+    }
+    i_vk_calibration = vk ? page[CurrentItPos] : 0;
+}
+
 static void DrawCrispness7(void)
 {
     const boolean vk = I_VK_Active();
 
-    DrawCrispnessHeader("CRISPNESS 7/7");
+    DrawCrispnessHeader("CRISPNESS 7/8");
 
     DrawCrispnessSubheader("DISPLAY", 25);
 
