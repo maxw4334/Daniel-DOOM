@@ -50,6 +50,10 @@ const char *M_GfxPaperWhiteName(void);
 void M_GfxTogglePeak(int dir);
 const char *M_GfxPeakName(void);
 void M_GfxToggleSaturation(int dir);
+void M_GfxToggleBlack(int dir);
+const char *M_GfxBlackName(void);
+void M_GfxToggleHud(int dir);
+const char *M_GfxHudName(void);
 const char *M_GfxSaturationName(void);
 
 #endif

@@ -14,5 +14,5 @@ void main()
     ivec2 size = textureSize(screen, 0);
     ivec2 t = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
     int index = int(texelFetch(screen, t, 0).r * 255.0 + 0.5);
-    color = Encode(texelFetch(palette, ivec2(index, 0), 0).rgb);
+    color = EncodeAt(texelFetch(palette, ivec2(index, 0), 0).rgb, uv);
 }

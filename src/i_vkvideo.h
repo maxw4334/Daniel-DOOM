@@ -28,6 +28,13 @@ extern int vid_hdr;             // 0 off, 1 on (HDR10, else scRGB)
 extern int vid_hdr_paperwhite;  // nits for the palette's white
 extern int vid_hdr_peak;        // the display's brightest nits
 extern int vid_saturation;      // colour strength, percent (100 = as is)
+extern int vid_hdr_black;       // tenths of a nit at black (HDR)
+extern int vid_hud_brightness;  // percent, the status bar's
+// [Daniel DOOM] set by the game each frame: the HDR calibration page it
+// shows (0 none), and where its status bar starts (0..1 of the screen
+// buffer's height, >1 none); i_glvideo.c gives the hardware frame's
+extern int i_vk_calibration;
+extern float i_vk_hud_top, i_vk_hud_top_window;
 
 int I_VK_WindowFlags(void);
 boolean I_VK_Init(SDL_Window *window, boolean vsync);

@@ -2737,6 +2737,8 @@ void I_BindVideoVariables(void)
     M_BindIntVariable("vid_hdr_paperwhite",        &vid_hdr_paperwhite);
     M_BindIntVariable("vid_hdr_peak",              &vid_hdr_peak);
     M_BindIntVariable("vid_saturation",            &vid_saturation);
+    M_BindIntVariable("vid_hdr_black",             &vid_hdr_black);
+    M_BindIntVariable("vid_hud_brightness",        &vid_hud_brightness);
     M_BindIntVariable("gl_render_scale",           &gl_render_scale);
     M_BindIntVariable("gl_texture_filter",         &gl_texture_filter);
     M_BindIntVariable("gl_anisotropy",             &gl_anisotropy);

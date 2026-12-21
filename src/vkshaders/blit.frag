@@ -10,5 +10,5 @@ layout(set = 0, binding = 0) uniform sampler2D frame;
 
 void main()
 {
-    color = Encode(texture(frame, uv).rgb);
+    color = EncodeAt(texture(frame, uv).rgb, uv);
 }

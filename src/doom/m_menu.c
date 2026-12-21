@@ -933,11 +933,11 @@ enum
     crispness_paperwhite,
     crispness_peak,
     crispness_saturation,
+    crispness_black,
+    crispness_hudbright,
+    crispness_calibrate,
     crispness_displaynote1,
-    crispness_displaynote2,
-    crispness_displaynote3,
     crispness_sep_display2_,
-    crispness_sep_display3_,
     crispness8_next,
     crispness8_prev,
     crispness8_end
@@ -948,6 +948,49 @@ static void M_CrispyToggleHDR(int choice) { M_GfxToggleHDR(choice); }
 static void M_CrispyTogglePaperWhite(int choice) { M_GfxTogglePaperWhite(choice); }
 static void M_CrispyTogglePeak(int choice) { M_GfxTogglePeak(choice); }
 static void M_CrispyToggleSaturation(int choice) { M_GfxToggleSaturation(choice); }
+static void M_CrispyToggleBlack(int choice) { M_GfxToggleBlack(choice); }
+static void M_CrispyToggleHud(int choice) { M_GfxToggleHud(choice); }
+
+// [Daniel DOOM] HDR calibration: a page of test patterns for each of the
+// display settings, drawn by the Vulkan presenter behind the menu's text
+enum
+{
+    calib_paperwhite,
+    calib_peak,
+    calib_black,
+    calib_saturation,
+    calib_hud,
+    calib_end
+} calib_e;
+
+static void M_CalibPaperWhite(int choice) { M_GfxTogglePaperWhite(choice); }
+static void M_CalibPeak(int choice) { M_GfxTogglePeak(choice); }
+static void M_CalibBlack(int choice) { M_GfxToggleBlack(choice); }
+static void M_CalibSaturation(int choice) { M_GfxToggleSaturation(choice); }
+static void M_CalibHud(int choice) { M_GfxToggleHud(choice); }
+
+static menuitem_t CalibMenu[] =
+{
+    {2,"",	M_CalibPaperWhite,'p'},
+    {2,"",	M_CalibPeak,'k'},
+    {2,"",	M_CalibBlack,'b'},
+    {2,"",	M_CalibSaturation,'s'},
+    {2,"",	M_CalibHud,'h'},
+};
+
+static void M_DrawCalibration(void);
+
+static menu_t CalibDef =
+{
+    calib_end,
+    NULL,           // set to the Display page when opened
+    CalibMenu,
+    M_DrawCalibration,
+    48, 8,
+    0
+};
+
+static void M_HdrCalibration(int choice);
 
 static menuitem_t Crispness8Menu[]=
 {
@@ -958,9 +1001,9 @@ static menuitem_t Crispness8Menu[]=
     {3,"",	M_CrispyTogglePaperWhite,'p'},
     {3,"",	M_CrispyTogglePeak,'b'},
     {3,"",	M_CrispyToggleSaturation,'s'},
-    {-1,"",0,'\0'},
-    {-1,"",0,'\0'},
-    {-1,"",0,'\0'},
+    {3,"",	M_CrispyToggleBlack,'l'},
+    {3,"",	M_CrispyToggleHud,'u'},
+    {1,"",	M_HdrCalibration,'c'},
     {-1,"",0,'\0'},
     {-1,"",0,'\0'},
     {1,"",	M_CrispnessNext,'n'},
@@ -2619,18 +2662,78 @@ static void M_DrawCrispness8(void)
                             vk && vid_hdr);
     M_DrawCrispnessTextItem(crispness_saturation, "Saturation", M_GfxSaturationName(),
                             vk);
+    M_DrawCrispnessTextItem(crispness_black, "Black Level", M_GfxBlackName(),
+                            vk && vid_hdr);
+    M_DrawCrispnessTextItem(crispness_hudbright, "Status Bar Brightness",
+                            M_GfxHudName(), vk);
+    M_DrawCrispnessGoto(crispness_calibrate, "HDR Calibration...");
 
     M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_displaynote1,
-                "Paper White: how bright the game's white is.");
-    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_displaynote2,
-                "Peak: your display's brightest (its HDR rating).");
-    M_WriteText(currentMenu->x, currentMenu->y + CRISPY_LINEHEIGHT * crispness_displaynote3,
-                "Saturation: colour strength (HDR looks duller).");
+                "Calibration: test patterns for each setting.");
 
     M_DrawCrispnessGoto(crispness8_next, "First Page >");
     M_DrawCrispnessGoto(crispness8_prev, "< Prev Page");
 
     dp_translation = NULL;
+}
+
+static void M_HdrCalibration(int choice)
+{
+    (void) choice;
+    CalibDef.prevMenu = currentMenu;
+    CalibDef.lastOn = vid_hdr && I_VK_Active() ? calib_paperwhite : calib_saturation;
+    M_SetupNextMenu(&CalibDef);
+}
+
+static void M_DrawCalibration(void)
+{
+    static const char *const help[calib_end][3] = {
+        {"Paper White: how bright white is.",
+         "Raise it until the white square is",
+         "as bright as you like a white page."},
+        {"Peak: raise it until the small",
+         "square disappears into the big one:",
+         "your display's brightest is reached."},
+        {"Black Level: squares rise from black.",
+         "Raise it until the first is just seen",
+         "and the background stays black."},
+        {"Saturation: colours at full and half",
+         "strength. Raise it if HDR looks",
+         "washed out next to SDR."},
+        {"Status Bar: the lower grey is the bar",
+         "at this brightness, the upper the",
+         "game's. Lower it if the bar glares."},
+    };
+    const boolean hdr = I_VK_Active() && vid_hdr && strcmp(I_VK_OutputName(), "SDR");
+    int i;
+
+    // black everywhere: the presenter draws the patterns there
+    V_DrawFilledBox(0, 0, SCREENWIDTH, SCREENHEIGHT, 0);
+    inhelpscreens = true;
+
+    M_DrawCrispnessTextItem(calib_paperwhite, "Paper White", M_GfxPaperWhiteName(), hdr);
+    M_DrawCrispnessTextItem(calib_peak, "Peak Brightness", M_GfxPeakName(), hdr);
+    M_DrawCrispnessTextItem(calib_black, "Black Level", M_GfxBlackName(), hdr);
+    M_DrawCrispnessTextItem(calib_saturation, "Saturation", M_GfxSaturationName(), true);
+    M_DrawCrispnessTextItem(calib_hud, "Status Bar", M_GfxHudName(), true);
+
+    for (i = 0; i < 3; i++)
+    {
+        M_WriteText(16, 164 + i * 10, help[itemOn][i]);
+    }
+    if (!hdr && itemOn <= calib_black)
+    {
+        M_WriteText(16, 60, "HDR is off: these pages need HDR on.");
+    }
+    dp_translation = NULL;
+
+    // which pattern: the shader's pages are paper white 2, peak 3,
+    // black 1, saturation 4, status bar 5
+    {
+        static const int page[calib_end] = {2, 3, 1, 4, 5};
+
+        i_vk_calibration = I_VK_Active() ? page[itemOn] : 0;
+    }
 }
 
 static void M_DrawCrispness4(void)
@@ -4356,6 +4459,7 @@ static int M_ItemY(const menu_t *menu, int item)
 
 void M_Drawer (void)
 {
+    i_vk_calibration = 0;   // [Daniel DOOM] set again by the calibration page
     static short	x;
     static short	y;
     unsigned int	i;
@@ -4468,7 +4572,8 @@ void M_Drawer (void)
     
     // DRAW SKULL
     if (currentMenu == CrispnessMenus[crispness_cur]
-     || currentMenu == &LaunchDef || currentMenu == &MultiDef) // [Daniel DOOM]
+     || currentMenu == &LaunchDef || currentMenu == &MultiDef
+     || currentMenu == &CalibDef) // [Daniel DOOM]
     {
 	char item[4];
 	M_snprintf(item, sizeof(item), "%s>", whichSkull ? crstr[CR_NONE] : crstr[CR_DARK]);

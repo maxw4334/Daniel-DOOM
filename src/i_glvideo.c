@@ -558,6 +558,9 @@ void I_GL_Present(const byte *buffer, int w, int h, int display_h,
     // SDR or HDR
     if (gl_use_vulkan)
     {
+        // where the status bar starts, in the frame (rows go up in GL)
+        i_vk_hud_top_window = i_vk_hud_top > 1.0f ? 2.0f
+            : ((fbo_h - disp_y - disp_h) + i_vk_hud_top * disp_h) / (float) fbo_h;
         I_VKGL_SwapBuffers(fbo);
         BindFrame();
         return;

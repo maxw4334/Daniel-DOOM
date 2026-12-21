@@ -330,3 +330,36 @@ const char *M_GfxSaturationName(void)
     M_snprintf(name, sizeof(name), "%d%%", vid_saturation);
     return name;
 }
+
+// [Daniel DOOM] black level: nits at the palette's black, in HDR
+void M_GfxToggleBlack(int dir)
+{
+    vid_hdr_black += dir == 1 ? 1 : -1;
+    if (vid_hdr_black > 50) vid_hdr_black = 0;
+    if (vid_hdr_black < 0) vid_hdr_black = 50;
+}
+
+const char *M_GfxBlackName(void)
+{
+    static char name[16];
+
+    M_snprintf(name, sizeof(name), "%d.%d nits", vid_hdr_black / 10,
+               vid_hdr_black % 10);
+    return name;
+}
+
+// the status bar's brightness, against the game's
+void M_GfxToggleHud(int dir)
+{
+    vid_hud_brightness += dir == 1 ? 5 : -5;
+    if (vid_hud_brightness > 100) vid_hud_brightness = 30;
+    if (vid_hud_brightness < 30) vid_hud_brightness = 100;
+}
+
+const char *M_GfxHudName(void)
+{
+    static char name[16];
+
+    M_snprintf(name, sizeof(name), "%d%%", vid_hud_brightness);
+    return name;
+}

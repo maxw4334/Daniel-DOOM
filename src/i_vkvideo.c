@@ -45,6 +45,11 @@ int vid_hdr = 0;
 int vid_hdr_paperwhite = 200;
 int vid_hdr_peak = 1000;
 int vid_saturation = 100;
+int vid_hdr_black = 0;          // tenths of a nit at black (HDR)
+int vid_hud_brightness = 100;   // percent, the status bar's
+int i_vk_calibration = 0;       // the HDR calibration page shown, 0 none
+float i_vk_hud_top = 2.0f;      // the 8-bit buffer's status bar, 0..1
+float i_vk_hud_top_window = 2.0f; // the same in the hardware frame
 
 #define FRAMES I_VK_FRAMES  // frames the CPU may get ahead of the GPU
 #define MAX_IMAGES 8        // swapchain images
@@ -144,7 +149,20 @@ typedef struct
     float peak;
     float gamma;
     float saturation;
+    float black;        // nits at black
+    float hud;          // status bar brightness
+    float hud_top;      // where the status bar starts, 0..1 (>1 none)
+    int32_t calib;      // HDR calibration page, 0 none
 } pushconst_t;
+
+// [Daniel DOOM] black level, status bar brightness and calibration page
+static void SetCommonParams(pushconst_t *pc, float hud_top)
+{
+    pc->black = vid_hdr_black / 10.0f;
+    pc->hud = vid_hud_brightness / 100.0f;
+    pc->hud_top = vid_hud_brightness == 100 ? 2.0f : hud_top;
+    pc->calib = i_vk_calibration;
+}
 
 static boolean Fail(const char *why, VkResult r)
 {
@@ -1627,6 +1645,7 @@ void I_VK_Present(const byte *buffer, int w, int h, int display_h,
     pc.peak = (float) vid_hdr_peak;
     pc.gamma = 2.2f;
     pc.saturation = vid_saturation / 100.0f;
+    SetCommonParams(&pc, i_vk_hud_top);
     vkCmdPushConstants(f->cmd, pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                        0, sizeof(pc), &pc);
     vkCmdDraw(f->cmd, 3, 1, 0, 0);
@@ -1738,6 +1757,7 @@ boolean I_VK_PresentImage(VkCommandBuffer cmd, VkImageView view, VkFence fence)
         pc.peak = (float) vid_hdr_peak;
         pc.gamma = 2.2f;
         pc.saturation = vid_saturation / 100.0f;
+        SetCommonParams(&pc, i_vk_hud_top_window);
         vkCmdPushConstants(cmd, pipeline_layout, VK_SHADER_STAGE_FRAGMENT_BIT,
                            0, sizeof(pc), &pc);
         vkCmdDraw(cmd, 3, 1, 0, 0);

@@ -72,6 +72,7 @@
 #include "v_snow.h"
 #include "wi_stuff.h"
 #include "st_stuff.h"
+#include "i_vkvideo.h"
 #include "mp_game.h"
 #include "am_map.h"
 #include "net_client.h"
@@ -270,6 +271,12 @@ boolean D_Display (void)
     if (gamestate == GS_LEVEL && gametic)
 	HU_Erase();
     
+    // [Daniel DOOM] where the status bar starts, for its brightness in
+    // the Vulkan presenter
+    i_vk_hud_top = gamestate == GS_LEVEL && screenblocks <= 10 && r_split_views < 2
+                   ? (float) (SCREENHEIGHT - HIRES(ST_HEIGHT)) / SCREENHEIGHT
+                   : 2.0f;
+
     // do buffered drawing
     switch (gamestate)
     {

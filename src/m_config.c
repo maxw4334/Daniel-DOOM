@@ -862,6 +862,8 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(vid_hdr_paperwhite),
     CONFIG_VARIABLE_INT(vid_hdr_peak),
     CONFIG_VARIABLE_INT(vid_saturation),
+    CONFIG_VARIABLE_INT(vid_hdr_black),
+    CONFIG_VARIABLE_INT(vid_hud_brightness),
     CONFIG_VARIABLE_INT(mp_mode),
     CONFIG_VARIABLE_INT(mp_humans),
     CONFIG_VARIABLE_INT(mp_bots),
