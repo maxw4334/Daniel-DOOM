@@ -43,7 +43,7 @@
 
 jagconsole_t jagmode = JAG_NONE;
 
-#define VERSION 8
+#define VERSION 9
 #define MAXMAPS 32
 
 typedef struct
@@ -474,9 +474,17 @@ static boolean AddSprite(int i, const char *name)
     return true;
 }
 
-// Sprites made for multiplayer colours (GBA) that Doom has no use for.
+// Sprites made for multiplayer colours (GBA) that Doom has no use for, and
+// two of the 32X's: a game for one player, it has an 8x8 dummy for the
+// player and for the fog of returning items.  DOOM2.WAD's stand in (hits
+// are judged by the sprite's height, so nobody could be shot either).
 static boolean SkipSprite(const char *name)
 {
+    if (jagmode == JAG_32X
+     && (!strcmp(name, "PLAYA0") || !strcmp(name, "IFOGA0")))
+    {
+        return true;
+    }
     return !strncmp(name, "RLAY", 4) || !strncmp(name, "BLAY", 4)
         || !strncmp(name, "YLAY", 4);
 }

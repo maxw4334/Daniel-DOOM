@@ -489,20 +489,27 @@ void P_LoadNodes (int lump)
 }
 
 
-// [Daniel DOOM] Players 5 to 8 of a co-op game on a map without starts for
-// them (nearly all): beside the start of player 1 to 4.
+// [Daniel DOOM] Co-op players the map has no starts for: 5 to 8 on nearly
+// all, and 3 and 4 on most console maps, which were made for two.  They
+// begin beside those it has.
 static void P_SpawnExtraPlayers (void)
 {
-    int i;
+    int has[MAXPLAYERS];
+    int i, num = 0;
 
-    for (i = VANILLAPLAYERS; i < MAXPLAYERS; i++)
+    for (i = 0; i < MAXPLAYERS; i++)
+	if (playerstartsingame[i])
+	    has[num++] = i;
+    if (num == 0)
+	return;
+
+    for (i = 0; i < MAXPLAYERS; i++)
     {
-	const int with = i % VANILLAPLAYERS;
+	const int with = i % VANILLAPLAYERS < num ? has[i % VANILLAPLAYERS]
+						  : has[i % num];
 
 	if (!playeringame[i] || playerstartsingame[i])
 	    continue;
-	if (playerstarts[with].type == 0)
-	    I_Error("P_LoadThings: Player %d start missing", with + 1);
 	P_SpawnPlayerNear(i, &playerstarts[with]);
 	playerstarts[i] = playerstarts[with];
 	playerstarts[i].type = i + 1;
@@ -510,6 +517,78 @@ static void P_SpawnExtraPlayers (void)
 	playerstarts[i].y = players[i].mo->y >> FRACBITS;
 	playerstartsingame[i] = true;
     }
+}
+
+// [Daniel DOOM] Deathmatch on a map with fewer than the four starts it
+// takes (the press beta's, some 32X maps, many single-player WADs): the
+// co-op starts, then places where items lie, each as far as can be from
+// the starts there are.  The same on every PC of a network game.
+#define FILLEDSTARTS 8
+
+static void P_FillDeathmatchStarts (void)
+{
+    int num = deathmatch_p - deathmatchstarts;
+    int i;
+
+    if (num >= VANILLAPLAYERS)
+	return;
+
+    for (i = 0; i < VANILLAPLAYERS && num < FILLEDSTARTS; i++)
+	if (playerstartsingame[i])
+	    deathmatchstarts[num++] = playerstarts[i];
+
+    while (num < FILLEDSTARTS)
+    {
+	thinker_t *th;
+	mobj_t *best = NULL;
+	int bestd = 256;
+
+	for (th = thinkercap.next; th != &thinkercap; th = th->next)
+	{
+	    mobj_t *const mo = (mobj_t *) th;
+	    int nearest = INT_MAX;
+
+	    if (th->function.acp1 != (actionf_p1) P_MobjThinker
+	     || !(mo->flags & MF_SPECIAL)
+	     || mo->subsector->sector->special != 0
+	     || mo->ceilingz - mo->floorz < 56*FRACUNIT
+	     || !P_CheckPosition(mo, mo->x, mo->y))
+		continue;
+	    for (i = 0; i < num; i++)
+	    {
+		const int d = P_AproxDistance(
+		    mo->x - (deathmatchstarts[i].x << FRACBITS),
+		    mo->y - (deathmatchstarts[i].y << FRACBITS)) >> FRACBITS;
+
+		nearest = MIN(nearest, d);
+	    }
+	    if (nearest > bestd)
+	    {
+		best = mo;
+		bestd = nearest;
+	    }
+	}
+	if (best == NULL)
+	    break;
+	memset(&deathmatchstarts[num], 0, sizeof(deathmatchstarts[num]));
+	deathmatchstarts[num].x = best->x >> FRACBITS;
+	deathmatchstarts[num].y = best->y >> FRACBITS;
+	deathmatchstarts[num].type = 11;
+	deathmatchstarts[num].options = 7;
+	if (num > 0)
+	{
+	    // looking back into the map, not at a wall behind the item
+	    deathmatchstarts[num].angle = 45 * (R_PointToAngle2(best->x, best->y,
+		deathmatchstarts[0].x << FRACBITS,
+		deathmatchstarts[0].y << FRACBITS) / ANG45);
+	}
+	num++;
+    }
+    // a very small map: the same places again
+    for (i = 0; num > 0 && num < VANILLAPLAYERS; i++, num++)
+	deathmatchstarts[num] = deathmatchstarts[i];
+
+    deathmatch_p = deathmatchstarts + num;
 }
 
 //
@@ -1488,6 +1567,8 @@ P_SetupLevel
 	playerstarts[i].type = 0;
 	playerstartsingame[i] = false;
     }
+    for (i=0 ; i<VANILLAPLAYERS ; i++)
+	playerstartsingame[i] = false;
     bodyqueslot = 0;
     deathmatch_p = deathmatchstarts;
     if (crispy_mapformat.hexen)
@@ -1498,6 +1579,7 @@ P_SetupLevel
     // if deathmatch, randomly spawn the active players
     if (deathmatch)
     {
+	P_FillDeathmatchStarts();
 	for (i=0 ; i<MAXPLAYERS ; i++)
 	    if (playeringame[i])
 	    {

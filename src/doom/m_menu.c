@@ -2173,7 +2173,21 @@ static const char *MP_MapLump(int value)
 
 static int MP_FirstMap(void)
 {
-    return gamemode == commercial ? 1 : 101;
+    int v;
+
+    if (gamemode == commercial)
+    {
+        return 1;
+    }
+    // the press beta has no E1M1
+    for (v = 101; v < 610; v++)
+    {
+        if (v % 100 >= 1 && v % 100 <= 9 && MP_MapLump(v) != NULL)
+        {
+            return v;
+        }
+    }
+    return 101;
 }
 
 static void MP_Map(int choice)
