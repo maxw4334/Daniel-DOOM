@@ -1600,20 +1600,27 @@ static int CompareEdgeAtY(const void *a, const void *b)
 // of its vertices, pair up the edges crossing each strip (even-odd), and
 // grow a trapezoid upward for as long as the same two edges bound it.
 // Returns false if the outline is not closed.
+//
+// Some outlines in id's own maps are not.  Two ways to mend one: drop the
+// loose lines (bridge false), or bridge the gaps between the loose ends
+// (bridge true).  FitSectorPolys tries both and keeps the better.
 
-static boolean BuildSectorPolys(const sector_t *sec, secpoly_t *out)
+static boolean BuildSectorPolys(const sector_t *sec, secpoly_t *out,
+                                boolean bridge)
 {
     sedge_t *edges;
     double *ys;
     int *active;
     strip_t *open, *next;
     int numedges = 0, numys = 0, numopen = 0, i, j, k;
-    int balance_bad = 0;
+    int balance_bad = 0, numgaps = 0;
     boolean pruned, *keep;
+    const vertex_t **ends = NULL;
 
     out->num = 0;
-    edges = malloc((sec->linecount + 1) * sizeof(*edges));
-    ys = malloc((sec->linecount * 2 + 2) * sizeof(*ys));
+    // (room for the bridges: at most one for each line)
+    edges = malloc((sec->linecount * 2 + 1) * sizeof(*edges));
+    ys = malloc((sec->linecount * 4 + 2) * sizeof(*ys));
 
     // Mapper errors leave dangling chains of lines (a line whose far
     // end no other line of the sector touches, e.g. Doom 2 MAP22's
@@ -1624,7 +1631,35 @@ static boolean BuildSectorPolys(const sector_t *sec, secpoly_t *out)
     {
         keep[i] = sec->lines[i]->frontsector != sec->lines[i]->backsector;
     }
-    do
+    if (bridge)
+    {
+        // The vertices used an odd number of times, joined up in pairs,
+        // the closest first.  (E1M3's big room has a gap of 8 units in
+        // its outer wall; dropping lines from there unravels all of it.)
+        ends = malloc((sec->linecount * 2 + 1) * sizeof(*ends));
+        for (i = 0; i < sec->linecount * 2; ++i)
+        {
+            const line_t *ld = sec->lines[i / 2];
+            const vertex_t *v = (i & 1) ? ld->v2 : ld->v1;
+
+            if (!keep[i / 2])
+            {
+                continue;
+            }
+            for (j = 0; j < numgaps && ends[j] != v; ++j)
+            {
+            }
+            if (j < numgaps)
+            {
+                ends[j] = ends[--numgaps];
+            }
+            else
+            {
+                ends[numgaps++] = v;
+            }
+        }
+    }
+    else do
     {
         pruned = false;
         for (i = 0; i < sec->linecount; ++i)
@@ -1664,19 +1699,49 @@ static boolean BuildSectorPolys(const sector_t *sec, secpoly_t *out)
         }
     } while (pruned);
 
-    for (i = 0; i < sec->linecount; ++i)
+    for (i = 0; i < sec->linecount || numgaps > 1; ++i)
     {
-        const line_t *ld = sec->lines[i];
+        const vertex_t *v1, *v2;
         double x1, y1, x2, y2;
 
-        if (!keep[i])
+        if (i < sec->linecount)
         {
-            continue;
+            if (!keep[i])
+            {
+                continue;
+            }
+            v1 = sec->lines[i]->v1;
+            v2 = sec->lines[i]->v2;
         }
-        x1 = ld->v1->x / 65536.0;
-        y1 = ld->v1->y / 65536.0;
-        x2 = ld->v2->x / 65536.0;
-        y2 = ld->v2->y / 65536.0;
+        else
+        {
+            double best = 1e30;
+            int a = 0, b = 1;
+
+            for (j = 0; j < numgaps; ++j)
+            {
+                for (k = j + 1; k < numgaps; ++k)
+                {
+                    const double dx = (ends[j]->x - (double) ends[k]->x);
+                    const double dy = (ends[j]->y - (double) ends[k]->y);
+
+                    if (dx * dx + dy * dy < best)
+                    {
+                        best = dx * dx + dy * dy;
+                        a = j;
+                        b = k;
+                    }
+                }
+            }
+            v1 = ends[a];
+            v2 = ends[b];
+            ends[b] = ends[--numgaps];
+            ends[a] = ends[--numgaps];
+        }
+        x1 = v1->x / 65536.0;
+        y1 = v1->y / 65536.0;
+        x2 = v2->x / 65536.0;
+        y2 = v2->y / 65536.0;
         ys[numys++] = y1;
         ys[numys++] = y2;
         if (y1 == y2)
@@ -1695,6 +1760,7 @@ static boolean BuildSectorPolys(const sector_t *sec, secpoly_t *out)
         ++numedges;
     }
 
+    free(ends);
     free(keep);
     if (balance_bad || numedges < 2)
     {
@@ -1792,6 +1858,116 @@ static boolean BuildSectorPolys(const sector_t *sec, secpoly_t *out)
     return true;
 }
 
+static boolean InTriangles(const secpoly_t *sp, double x, double y)
+{
+    int i;
+
+    for (i = 0; i < sp->num; i += 3)
+    {
+        const float *p = &sp->xy[i * 2];
+        const double a = (p[2] - p[0]) * (y - p[1]) - (p[3] - p[1]) * (x - p[0]);
+        const double b = (p[4] - p[2]) * (y - p[3]) - (p[5] - p[3]) * (x - p[2]);
+        const double c = (p[0] - p[4]) * (y - p[5]) - (p[1] - p[5]) * (x - p[4]);
+
+        if ((a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// How far a sector's polygons are from what the BSP says is the sector (its
+// subsectors): the area left out, plus the area too much.  *total is the
+// sector's area in the BSP.
+
+static double SectorPolyError(const sector_t *sec, const secpoly_t *sp,
+                              double *total)
+{
+    double missed = 0.0, area = 0.0;
+    int i, j;
+
+    *total = 0.0;
+    for (i = 0; i < num_sspolys; ++i)
+    {
+        const sspoly_t *p = &sspolys[i];
+
+        if (subsectors[i].sector != sec)
+        {
+            continue;
+        }
+        for (j = 1; j < p->num - 1; ++j)
+        {
+            const float *a = &p->xy[0], *b = &p->xy[j * 2], *c = b + 2;
+            const double t = fabs((b[0] - a[0]) * (double) (c[1] - a[1])
+                                  - (c[0] - a[0]) * (double) (b[1] - a[1])) / 2;
+            int k, hits = 0;
+
+            // the middle, and a point toward each corner
+            for (k = 0; k < 4; ++k)
+            {
+                const double wa = k == 0 ? 1 / 3.0 : k == 1 ? 0.8 : 0.1;
+                const double wb = k == 0 ? 1 / 3.0 : k == 2 ? 0.8 : 0.1;
+
+                hits += InTriangles(sp, a[0] * wa + b[0] * wb
+                                        + c[0] * (1 - wa - wb),
+                                    a[1] * wa + b[1] * wb
+                                        + c[1] * (1 - wa - wb));
+            }
+            *total += t;
+            missed += t * (4 - hits) / 4;
+        }
+    }
+    for (i = 0; i < sp->num; i += 3)
+    {
+        const float *p = &sp->xy[i * 2];
+
+        area += fabs((p[2] - p[0]) * (double) (p[5] - p[1])
+                     - (p[4] - p[0]) * (double) (p[3] - p[1])) / 2;
+    }
+    return missed + MAX(area - (*total - missed), 0.0);
+}
+
+// The best polygons for a sector, or none if its subsectors do better.
+
+static boolean FitSectorPolys(const sector_t *sec, secpoly_t *out)
+{
+    secpoly_t other = { 0 };
+    double total, error = 1e30, othererror;
+
+    if (BuildSectorPolys(sec, out, false))
+    {
+        error = SectorPolyError(sec, out, &total);
+        if (error <= MAX(total * 0.02, 64.0))
+        {
+            return true;
+        }
+    }
+    if (BuildSectorPolys(sec, &other, true))
+    {
+        othererror = SectorPolyError(sec, &other, &total);
+        if (othererror < error)
+        {
+            free(out->xy);
+            out->xy = other.xy;
+            out->num = other.num;
+            error = othererror;
+        }
+        else
+        {
+            free(other.xy);
+        }
+    }
+    if (out->num > 0 && error <= MAX(total * 0.1, 256.0))
+    {
+        return true;
+    }
+    free(out->xy);
+    out->xy = NULL;
+    out->num = 0;
+    return false;
+}
+
 static void BuildAllSectorPolys(void)
 {
     int i, fallback = 0;
@@ -1808,7 +1984,7 @@ static void BuildAllSectorPolys(void)
     for (i = 0; i < numsectors; ++i)
     {
         secpolys[i].drawn = -1;
-        if (!BuildSectorPolys(&sectors[i], &secpolys[i]))
+        if (!FitSectorPolys(&sectors[i], &secpolys[i]))
         {
             ++fallback;
         }
