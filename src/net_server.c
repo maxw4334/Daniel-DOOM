@@ -165,6 +165,23 @@ static net_client_recv_t recvwindow[BACKUPTICS][NET_MAXPLAYERS];
 
 #define NET_SV_ExpandTicNum(b) NET_ExpandTicNum(recvwindow_start, (b))
 
+// [Daniel DOOM] bots: players without a client (see net_server.h)
+
+static int want_bots;                       // asked for
+static int first_bot, num_bots;             // in the game being played
+static ticcmd_t bot_last_cmd[NET_MAXPLAYERS];
+
+static boolean IsBotSlot(int player)
+{
+    return server_state == SERVER_IN_GAME && player >= first_bot
+        && player < first_bot + num_bots;
+}
+
+void NET_SV_SetBots(int n)
+{
+    want_bots = n < 0 ? 0 : n >= NET_MAXPLAYERS ? NET_MAXPLAYERS - 1 : n;
+}
+
 static void NET_SV_DisconnectClient(net_client_t *client)
 {
     if (client->active)
@@ -476,6 +493,15 @@ static void NET_SV_SendWaitingData(net_client_t *client)
         }
     }
 
+    // [Daniel DOOM] the bots that will play
+    for (i = 1; i <= want_bots && wait_data.num_players < NET_MAXPLAYERS; ++i)
+    {
+        M_snprintf(wait_data.player_names[wait_data.num_players],
+                   MAXPLAYERNAME, "Bot %d", i);
+        wait_data.player_addrs[wait_data.num_players][0] = '\0';
+        ++wait_data.num_players;
+    }
+
     // Construct packet:
 
     packet = NET_NewPacket(10);
@@ -539,7 +565,8 @@ static void NET_SV_AdvanceWindow(void)
 
         for (i=0; i<NET_MAXPLAYERS; ++i)
         {
-            if (sv_players[i] == NULL || !ClientConnected(sv_players[i]))
+            if (!IsBotSlot(i)
+             && (sv_players[i] == NULL || !ClientConnected(sv_players[i])))
             {
                 continue;
             }
@@ -910,6 +937,14 @@ static void StartGame(void)
 
     sv_settings.num_players = NET_SV_NumPlayers();
 
+    // [Daniel DOOM] the host's bots, where there is room
+    first_bot = sv_settings.num_players;
+    num_bots = NET_MAXPLAYERS - first_bot;
+    num_bots = want_bots < num_bots ? want_bots : num_bots;
+    sv_settings.num_players += num_bots;
+    sv_settings.teamflags = (sv_settings.teamflags & ~0x70) | (num_bots << 4);
+    memset(bot_last_cmd, 0, sizeof(bot_last_cmd));
+
     // Copy player classes:
 
     for (i = 0; i < NET_MAXPLAYERS; ++i)
@@ -1157,6 +1192,25 @@ static void NET_SV_CheckResends(net_client_t *client)
 }
 
 // Process game data from a client
+
+// [Daniel DOOM] A bot's ticcmd, from the host's own game.
+
+void NET_SV_BotTiccmd(int player, unsigned int seq, ticcmd_t *cmd)
+{
+    const int index = seq - recvwindow_start;
+    net_client_recv_t *recvobj;
+
+    if (!IsBotSlot(player) || index < 0 || index >= BACKUPTICS)
+    {
+        return;
+    }
+
+    recvobj = &recvwindow[index][player];
+    NET_TiccmdDiff(&bot_last_cmd[player], cmd, &recvobj->diff);
+    recvobj->latency = 0;
+    recvobj->active = true;
+    bot_last_cmd[player] = *cmd;
+}
 
 static void NET_SV_ParseGameData(net_packet_t *packet, net_client_t *client)
 {
@@ -1642,7 +1696,8 @@ static void NET_SV_PumpSendQueue(net_client_t *client)
             continue;
         }
 
-        if (sv_players[i] == NULL || !ClientConnected(sv_players[i]))
+        if (!IsBotSlot(i)
+         && (sv_players[i] == NULL || !ClientConnected(sv_players[i])))
         {
             continue;
         }
@@ -1689,7 +1744,8 @@ static void NET_SV_PumpSendQueue(net_client_t *client)
             continue;
         }
         
-        if (sv_players[i] == NULL || !recvwindow[recv_index][i].active)
+        if ((sv_players[i] == NULL && !IsBotSlot(i))
+         || !recvwindow[recv_index][i].active)
         {
             cmd.playeringame[i] = false;
             continue;

@@ -115,6 +115,7 @@ static loop_interface_t *loop_interface = NULL;
 static boolean local_playeringame[NET_MAXPLAYERS];
 
 int d_local_players = 1;
+int d_net_first_bot, d_net_bots;
 void (*D_BuildLocalTiccmd)(ticcmd_t *cmd, int maketic, int player);
 
 // Requested player class "sent" to the server on connect.
@@ -190,6 +191,22 @@ static boolean BuildNewTic(void)
     if (net_client_connected)
     {
         NET_CL_SendTiccmd(&cmd, maketic);
+    }
+
+    // [Daniel DOOM] hosting a LAN game with bots: they play here, and what
+    // they do comes back from the server like everyone else's
+    if (net_client_connected && D_BuildLocalTiccmd != NULL)
+    {
+        int p;
+
+        for (p = d_net_first_bot; p < d_net_first_bot + d_net_bots; ++p)
+        {
+            ticcmd_t bot;
+
+            memset(&bot, 0, sizeof(ticcmd_t));
+            D_BuildLocalTiccmd(&bot, maketic, p);
+            NET_SV_BotTiccmd(p, maketic, &bot);
+        }
     }
 
     ticdata[maketic % BACKUPTICS].cmds[localplayer] = cmd;

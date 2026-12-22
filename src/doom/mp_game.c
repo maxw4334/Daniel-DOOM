@@ -39,6 +39,7 @@
 #include "m_misc.h"
 #include "mp_game.h"
 #include "mp_nav.h"
+#include "net_client.h"
 #include "p_local.h"
 #include "r_draw.h"
 #include "s_sound.h"
@@ -68,6 +69,7 @@ static void CompanionTicker(void);
 static boolean pending;     // MP_StartGame was chosen
 static boolean active;      // a local multiplayer game is on
 static int humans = 1;      // of the game being played
+static int bots_end;        // the bots: players humans .. bots_end-1
 static int saved_nomonsters;
 
 static int deaths[MAXPLAYERS];
@@ -120,7 +122,17 @@ boolean MP_Active(void)
 
 boolean MP_IsBot(int playernum)
 {
-    return active && playernum >= humans && playernum < d_local_players;
+    return playernum >= humans && playernum < bots_end && !demoplayback;
+}
+
+boolean MP_HasBots(void)
+{
+    return bots_end > humans && netgame && !demoplayback;
+}
+
+boolean MP_Hosting(void)
+{
+    return M_ParmExists("-server") || M_ParmExists("-privateserver");
 }
 
 const char *MP_PlayerName(int playernum)
@@ -201,8 +213,10 @@ static void PickTeams(int n_humans, int total)
     }
 }
 
+static void LocalTiccmd(ticcmd_t *cmd, int maketic, int playernum);
+
 // a LAN game's rules, from the host: players in turn red and blue
-void MP_SetNetTeams(int flags)
+void MP_SetNetGame(int flags, int total)
 {
     int i;
 
@@ -217,13 +231,28 @@ void MP_SetNetTeams(int flags)
     net_friendlyfire = (flags & 2) != 0;
     net_exitsoff = (flags & 4) != 0;
     SetTeams((flags & 1) != 0);
+
+    // The bots.  Their moves come from the host; what the game itself does
+    // for them (CompanionTicker) runs everywhere.
+    {
+        const int n = (flags >> 4) & 7;
+
+        humans = n > 0 ? total - n : 1;
+        bots_end = n > 0 ? total : 0;
+        if (MP_Hosting() && net_client_connected)
+        {
+            d_net_first_bot = humans;
+            d_net_bots = n;
+            D_BuildLocalTiccmd = LocalTiccmd;
+        }
+    }
 }
 
 // --- starting a game ---------------------------------------------------------
 
 static void LocalTiccmd(ticcmd_t *cmd, int maketic, int playernum)
 {
-    if (playernum < humans)
+    if (playernum < humans)     // (never in a LAN game)
     {
         G_BuildSplitTiccmd(cmd, maketic, playernum);
     }
@@ -253,6 +282,7 @@ static void Begin(int n_humans, int n_bots)
     active = true;
     D_BuildLocalTiccmd = LocalTiccmd;
     D_SetLocalPlayers(total);
+    bots_end = total;
     R_SetSplitLayout(mp_splitlayout);
     R_SetSplitViews(humans);
     G_ResetSplitPads();
@@ -283,6 +313,7 @@ static void End(void)
     active = false;
     SetTeams(false);
     humans = 1;
+    bots_end = 0;
     i_pad_players = 1;
     D_SetLocalPlayers(1);
     R_SetSplitViews(1);
@@ -330,8 +361,8 @@ void MP_SetupNewGame(void)
 
 void MP_HostLAN(void)
 {
-    static char skill[4], map[8], timer[8];
-    const char *args[16];
+    static char skill[4], map[8], timer[8], bots_[4];
+    const char *args[20];
     int n = 0;
 
     args[n++] = "-server";
@@ -369,6 +400,12 @@ void MP_HostLAN(void)
     if (mp_mode != 0 && !mp_monsters)
     {
         args[n++] = "-nomonsters";
+    }
+    if (mp_bots > 0)
+    {
+        M_snprintf(bots_, sizeof(bots_), "%d", mp_bots);
+        args[n++] = "-bots";
+        args[n++] = bots_;
     }
     if (mp_mode != 0 && mp_timelimit > 0)
     {
@@ -776,7 +813,7 @@ void MP_Ticker(void)
     int i;
     const int limit = MP_FragLimit();
 
-    if (active && !deathmatch && gamestate == GS_LEVEL && !paused)
+    if (MP_HasBots() && !deathmatch && gamestate == GS_LEVEL && !paused)
     {
         CompanionTicker();
     }
@@ -1151,7 +1188,7 @@ static void CompanionTicker(void)
     {
         return;
     }
-    for (i = humans; i < d_local_players && i < MAXPLAYERS; i++)
+    for (i = humans; i < bots_end && i < MAXPLAYERS; i++)
     {
         player_t *const p = &players[i];
         mobj_t *near = NULL;
@@ -1191,8 +1228,9 @@ static void CompanionTicker(void)
             bots[i].lost = 0;
             continue;
         }
-        // no way there counts double
-        bots[i].lost += NAV_Goal(i, &goal) && goal.mo != NULL
+        // no way there counts double (in a LAN game only the host knows the
+        // way, and everyone must count the same)
+        bots[i].lost += !active ? 1 : NAV_Goal(i, &goal) && goal.mo != NULL
                      && MobjExists(goal.mo) && goal.mo->player != NULL ? 1 : 2;
         if (bots[i].lost >= 16 && P_MoveNear(p->mo, near))
         {
@@ -1722,11 +1760,11 @@ void MP_HeardNoise(mobj_t *emitter)
 {
     int i;
 
-    if (!active || emitter == NULL || emitter->player == NULL || !deathmatch)
+    if (!MP_HasBots() || emitter == NULL || emitter->player == NULL || !deathmatch)
     {
         return;
     }
-    for (i = humans; i < d_local_players && i < MAXPLAYERS; i++)
+    for (i = humans; i < bots_end && i < MAXPLAYERS; i++)
     {
         mobj_t *mo = players[i].mo;
 

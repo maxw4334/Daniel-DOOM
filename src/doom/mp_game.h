@@ -87,8 +87,11 @@ int MP_Suicides(int playernum);
 int MP_Rank(int playernum);     // 1 = leading
 void MP_Ticker(void);           // frag limit
 void MP_SetNetFragLimit(int limit); // a LAN game's, from the host
-void MP_SetNetTeams(int flags); // and its teams (1), friendly fire (2),
-                                // exits do not end the match (4)
+// and its teams (1), friendly fire (2), exits do not end the match (4), and
+// how many of its PLAYERS are bots, the last ones (bits 4 to 6)
+void MP_SetNetGame(int flags, int total);
+boolean MP_Hosting(void);       // this program runs the LAN game's server
+boolean MP_HasBots(void);       // here or in a LAN game
 boolean MP_ExitsOff(void);      // the map's exits do not end this game
 boolean MP_FreshStart(void);    // each map starts with a pistol
 // the campaign so far: every level finished since the game was started

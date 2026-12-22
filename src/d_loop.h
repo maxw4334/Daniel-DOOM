@@ -58,6 +58,8 @@ void D_RegisterLoopCallbacks(loop_interface_t *i);
 // from D_BuildLocalTiccmd.  Takes effect at D_StartNetGame, or at once
 // through D_SetLocalPlayers (not in a network game).
 extern int d_local_players;
+// The bots in a LAN game, on the host: players FIRST .. FIRST+N-1.
+extern int d_net_first_bot, d_net_bots;
 extern void (*D_BuildLocalTiccmd)(ticcmd_t *cmd, int maketic, int player);
 void D_SetLocalPlayers(int n);
 boolean D_AllPlayersLocal(void);

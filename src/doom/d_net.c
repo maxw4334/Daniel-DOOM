@@ -126,7 +126,7 @@ static void LoadGameSettings(net_gamesettings_t *settings)
     respawnparm = settings->respawn_monsters;
     timelimit = settings->timelimit;
     MP_SetNetFragLimit(settings->fraglimit);
-    MP_SetNetTeams(settings->teamflags);
+    MP_SetNetGame(settings->teamflags, settings->num_players);
     consoleplayer = settings->consoleplayer;
 
     if (lowres_turn)
@@ -248,6 +248,14 @@ void D_ConnectNetGame(void)
     net_own_lobby = true;       // [Daniel DOOM] see Lobby
     netgame = D_InitNetGame(&connect_data);
 
+    // [Daniel DOOM] a LAN game's host may bring bots (-bots, see mp_game.c)
+    if (netgame && MP_Hosting())
+    {
+        const int p = M_CheckParmWithArgs("-bots", 1);
+
+        NET_SV_SetBots(p > 0 ? atoi(myargv[p + 1]) : 0);
+    }
+
     //!
     // @category net
     //
@@ -311,6 +319,7 @@ static void Lobby(void)
             break;
         }
 
+        // (the bots count as players here)
         if (net_client_received_wait_data && w->is_controller
          && autostart_nodes > 0
          && w->num_players + w->num_drones >= autostart_nodes)

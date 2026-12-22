@@ -25,6 +25,14 @@ void NET_SV_Init(void);
 
 void NET_SV_Run(void);
 
+// [Daniel DOOM] Bots of the host's: N of them take the player numbers after
+// the people when the game starts (as many as there is room for; the
+// settings' teamflags tell everyone, in bits 4 to 6).  The host plays
+// them, and gives the server their ticcmds, one after the other.
+
+void NET_SV_SetBots(int n);
+void NET_SV_BotTiccmd(int player, unsigned int seq, ticcmd_t *cmd);
+
 // Shut down the server
 // Blocks until all clients disconnect, or until a 5 second timeout
 

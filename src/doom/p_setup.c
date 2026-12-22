@@ -553,7 +553,7 @@ static void P_PeopleInFront (void)
 {
     int h, b;
 
-    if (!MP_Active() || demoplayback)
+    if (!MP_HasBots())
 	return;
 
     for (h = 0; h < MAXPLAYERS && playeringame[h] && !MP_IsBot(h); h++)
