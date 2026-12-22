@@ -38,6 +38,7 @@
 #include "doomstat.h"
 #include "i_system.h"
 #include "m_bbox.h"
+#include "mp_game.h"
 #include "p_local.h"
 #include "p_spec.h"
 #include "r_state.h"
@@ -150,7 +151,8 @@ typedef struct
     int action;             // at the end of the path, or -1
     int action_until;       // give up on it then
     int use_after;          // no use press before this
-    int off_since;          // off the route since
+    int off_since;
+    int tele_since;         // waiting for a teleporter          // off the route since
     int facing;             // tics it has turned to a line without reaching it
 } navbot_t;
 
@@ -1606,6 +1608,57 @@ static boolean Moving(int n)
     return false;
 }
 
+// Bots on one side take a teleporter one at a time: PN waits while a
+// teammate is nearer to the line or still stands where it leads.
+static boolean TeleportBusy(int pn, const teleline_t *t)
+{
+    navbot_t *const b = &navbot[pn];
+    const mobj_t *const mo = players[pn].mo;
+    double nx, ny;
+    const double mine = LineDistance(t->line, mo->x / 65536.0, mo->y / 65536.0,
+                                     &nx, &ny);
+    boolean busy = false;
+    int i;
+
+    if (mine > 88)
+    {
+        return false;       // not there yet
+    }
+    for (i = 0; i < MAXPLAYERS && !busy; i++)
+    {
+        const mobj_t *const o = players[i].mo;
+        double d;
+
+        if (i == pn || !playeringame[i] || o == NULL || o->health <= 0
+         || !MP_Allies(pn, i))
+        {
+            continue;
+        }
+        if (t->dest >= 0 && P_AproxDistance(o->x - NodeX(t->dest),
+                                            o->y - NodeY(t->dest)) < 48 * FRACUNIT)
+        {
+            busy = true;
+        }
+        else if (MP_IsBot(i) && abs(o->z - mo->z) < 64 * FRACUNIT
+              && P_AproxDistance(o->x - mo->x, o->y - mo->y) < 160 * FRACUNIT)
+        {
+            d = LineDistance(t->line, o->x / 65536.0, o->y / 65536.0, &nx, &ny);
+            busy = d < mine || (d == mine && i < pn);
+        }
+    }
+    if (!busy)
+    {
+        b->tele_since = 0;
+        return false;
+    }
+    if (!b->tele_since || leveltime - b->tele_since > 6 * TICRATE)
+    {
+        b->tele_since = leveltime;
+    }
+    // somebody may stay there: 2 seconds is enough manners
+    return leveltime - b->tele_since < 2 * TICRATE;
+}
+
 navresult_t NAV_Follow(int pn, fixed_t *x, fixed_t *y)
 {
     navbot_t *b = &navbot[pn];
@@ -1715,6 +1768,11 @@ navresult_t NAV_Follow(int pn, fixed_t *x, fixed_t *y)
         {
             const line_t *l = teles[t - 1].line;
             double nx, ny;
+
+            if (TeleportBusy(pn, &teles[t - 1]))
+            {
+                return NAV_WAIT;
+            }
             const double len = hypot(l->dx / 65536.0, l->dy / 65536.0);
 
             LineDistance(l, mo->x / 65536.0, mo->y / 65536.0, &nx, &ny);

@@ -181,6 +181,24 @@ index ba10bab..3d302ba 100644
  	}
  	else
  	{
+diff --git a/src/common/scripting/backend/codegen.cpp b/src/common/scripting/backend/codegen.cpp
+index b87b1e5..70463ea 100644
+--- a/src/common/scripting/backend/codegen.cpp
++++ b/src/common/scripting/backend/codegen.cpp
+@@ -9219,6 +9219,13 @@ FxExpression *FxMemberFunctionCall::Resolve(FCompileContext& ctx)
+ 					}
+ 				}
+ 
++				// Arrays of names used to take their items as ints, so older mods pass Int(name) (MyHouse does).
++				if (elementType == TypeName && a->ValueType == TypeSInt32 && !a->isConstant()
++					&& ((MethodName == NAME_Push) || (MethodName == NAME_Insert && idx == 1)))
++				{
++					a->ValueType = TypeName;
++				}
++
+ 				if (isDynArrayObj && ((MethodName == NAME_Push && idx == 0) || (MethodName == NAME_Insert && idx == 1)))
+ 				{
+ 					// Null pointers are always valid.
 diff --git a/src/common/scripting/jit/jit_runtime.cpp b/src/common/scripting/jit/jit_runtime.cpp
 index 9065426..3290b51 100644
 --- a/src/common/scripting/jit/jit_runtime.cpp

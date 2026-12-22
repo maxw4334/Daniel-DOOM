@@ -6,7 +6,8 @@
 # UZDoom (GPLv3) and the libraries it loads for sound (OpenAL Soft and
 # libsndfile, LGPL; mpg123, LGPL; Ogg, Vorbis, FLAC, Opus, BSD) are fetched
 # from their own repositories.  uzdoom-daniel.patch has what UZDoom needs to
-# build with llvm-mingw, and a setting for the brightness of white in HDR.
+# build with llvm-mingw, a setting for the brightness of white in HDR, and
+# a relaxed script check that MyHouse needs.
 # Needs: cmake, ninja, git, curl, a compiler for this machine, nasm and
 # UZDoom's own Linux build dependencies (for the tools it runs while building).
 set -e
@@ -159,8 +160,8 @@ cat > "$O/SOURCE.txt" <<EOF
 UZDoom 5.0.4, built from its source (https://github.com/UZDoom/UZDoom, tag
 5.0.4) for Daniel DOOM, with the changes in tools/uzdoom/uzdoom-daniel.patch of
 https://github.com/maxw4334/Daniel-DOOM; tools/uzdoom/build.sh there builds
-this folder.  They make it compile with llvm-mingw and add a brightness for HDR
-(vk_hdr_paperwhite).  UZDoom is under the
+this folder.  They make it compile with llvm-mingw, add a brightness for HDR
+(vk_hdr_paperwhite) and accept the scripts of MyHouse.  UZDoom is under the
 GNU GPL version 3; the licenses folder has its and its libraries' licences.
 EOF
 echo "$O"

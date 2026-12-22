@@ -1093,6 +1093,22 @@ void P_SwapPlayers (int a, int b)
 }
 
 // Bring a player beside another.
+// ... beside a teleport's destination
+boolean P_PlaceBeside (mobj_t *mo, const mobj_t *spot)
+{
+    const int pickup = mo->flags & MF_PICKUP;
+    boolean ok;
+
+    near_mo = mo;
+    mo->flags &= ~MF_PICKUP;
+    ok = P_PlaceAround (mo, spot->x, spot->y,
+                        spot->subsector->sector->floorheight,
+                        spot->angle + ANG180);
+    mo->flags |= pickup;
+    numspechit = 0; // P_TryMove is still going through the old place's lines
+    return ok;
+}
+
 boolean P_MoveNear (mobj_t *mo, mobj_t *to)
 {
     const int pickup = mo->flags & MF_PICKUP;

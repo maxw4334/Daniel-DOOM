@@ -385,6 +385,20 @@ boolean PIT_CheckThing (mobj_t* thing)
 	return false;				
     }
     
+    // [Daniel DOOM] two players inside each other (a teleporter with friendly
+    // fire off) can walk apart
+    if (tmthing->player && thing->player && netgame && !demoplayback)
+    {
+	const fixed_t was = MAX(abs(thing->x - tmthing->x),
+	                        abs(thing->y - tmthing->y));
+
+	if (was < blockdist && ((tmx == tmthing->x && tmy == tmthing->y)
+	 || MAX(abs(thing->x - tmx), abs(thing->y - tmy)) > was))
+	{
+	    return true;
+	}
+    }
+
     // check for special pickup
     if (thing->flags & MF_SPECIAL)
     {

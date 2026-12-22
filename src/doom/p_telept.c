@@ -39,6 +39,31 @@
 
 
 
+// [Daniel DOOM] Is a teammate in the way at X, Y whom friendly fire off
+// keeps from being telefragged?
+static boolean P_TeammateAt(const mobj_t *thing, fixed_t x, fixed_t y)
+{
+    int i;
+
+    if (!thing->player || !netgame || demoplayback || MP_FriendlyFire())
+    {
+	return false;
+    }
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+	const mobj_t *const mo = players[i].mo;
+
+	if (playeringame[i] && mo != NULL && mo != thing && mo->health > 0
+	 && MP_Allies(thing->player - players, i)
+	 && abs(mo->x - x) < mo->radius + thing->radius
+	 && abs(mo->y - y) < mo->radius + thing->radius)
+	{
+	    return true;
+	}
+    }
+    return false;
+}
+
 //
 // TELEPORTATION
 //
@@ -97,6 +122,12 @@ EV_Teleport
 		oldy = thing->y;
 		oldz = thing->z;
 				
+		// [Daniel DOOM] a teammate stands there who can not be
+		// telefragged: arrive beside, not inside
+		if (P_TeammateAt(thing, m->x, m->y)
+		 && P_PlaceBeside(thing, m))
+		    ;
+		else
 		if (!P_TeleportMove (thing, m->x, m->y))
 		    return 0;
 
@@ -119,7 +150,7 @@ EV_Teleport
 		fog = P_SpawnMobj (oldx, oldy, oldz, MT_TFOG);
 		S_StartSound (fog, sfx_telept);
 		an = m->angle >> ANGLETOFINESHIFT;
-		fog = P_SpawnMobj (m->x+20*finecosine[an], m->y+20*finesine[an]
+		fog = P_SpawnMobj (thing->x+20*finecosine[an], thing->y+20*finesine[an]
 				   , thing->z, MT_TFOG);
 
 		// emit sound, where?
