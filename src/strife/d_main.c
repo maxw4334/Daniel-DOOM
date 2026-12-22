@@ -138,7 +138,7 @@ boolean         isdemoversion;
 //boolean         storedemo;
 
 
-int             show_endoom = 1;
+int             show_endoom = 0;     // [Daniel DOOM] off
 int             show_diskicon = 1;
 int             graphical_startup = 0;
 static boolean  using_text_startup;
@@ -522,7 +522,7 @@ void D_BindVariables(void)
     M_BindIntVariable("a11y_weapon_palette",    &a11y_weapon_palette); // [crispy]
     M_BindIntVariable("vanilla_savegame_limit", &vanilla_savegame_limit);
     M_BindIntVariable("vanilla_demo_limit",     &vanilla_demo_limit);
-    M_BindIntVariable("show_endoom",            &show_endoom);
+    M_BindIntVariable("end_screen",             &show_endoom);
     M_BindIntVariable("show_diskicon",          &show_diskicon);
     M_BindIntVariable("graphical_startup",      &graphical_startup);
 

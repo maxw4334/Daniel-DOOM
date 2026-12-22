@@ -3277,7 +3277,9 @@ void G_DoNewGame (void)
     deathmatch = false;
     // [crispy] reset game speed after demo fast-forward
     singletics = false;
-    playeringame[1] = playeringame[2] = playeringame[3] = 0;
+    // [Daniel DOOM] all but the first: 5 to 8 of the game before stayed in the
+    // next one as marines nobody moved
+    memset(&playeringame[1], 0, sizeof(playeringame) - sizeof(playeringame[0]));
     // [Daniel DOOM] a local multiplayer game from the Multiplayer menu,
     // or back to one player
     MP_SetupNewGame();
@@ -4278,7 +4280,7 @@ boolean G_CheckDemoStatus (void)
 	netdemo = false;
 	netgame = false;
 	deathmatch = false;
-	playeringame[1] = playeringame[2] = playeringame[3] = 0;
+	memset(&playeringame[1], 0, sizeof(playeringame) - sizeof(playeringame[0]));
 	// [crispy] leave game parameters intact when continuing a demo
 	if (!demorecording)
 	{

@@ -1005,16 +1005,23 @@ static boolean PTR_WalkOver (intercept_t *in)
 }
 
 // [Daniel DOOM] Put a player at the nearest free place around (cx, cy), on
-// floor height floorz; false if there is none.
-static boolean P_PlaceAround (mobj_t *mo, fixed_t cx, fixed_t cy, fixed_t floorz)
+// floor height floorz; false if there is none.  Behind and beside the one
+// that is there, who faces a way, before in front of it.
+static boolean P_PlaceAround (mobj_t *mo, fixed_t cx, fixed_t cy, fixed_t floorz,
+			      angle_t facing)
 {
-    int dist, a;
+    int k, a;
 
-    for (dist = 40; dist <= 240; dist += 40)
+    for (k = 0; k < 4 + 6; k++)
     {
-	for (a = 0; a < 16; a++)
+	const int dist = 40 + 40 * (k < 4 ? k : k - 4);
+
+	for (a = 0; a < (k < 4 ? 9 : 16); a++)
 	{
-	    const int an = a * (FINEANGLES / 16);
+	    // straight behind, then a little to each side in turn
+	    const int off = (a & 1) ? (a + 1) / 2 : -(a / 2);
+	    const int an = (((facing + ANG180) >> ANGLETOFINESHIFT)
+			    + off * (FINEANGLES / 16)) & FINEMASK;
 	    const fixed_t x = cx + dist * finecosine[an];
 	    const fixed_t y = cy + dist * finesine[an];
 
@@ -1054,9 +1061,35 @@ void P_SpawnPlayerNear (int playernum, const mapthing_t *start)
 
     if (!P_CheckPosition (mo, mo->x, mo->y))
     {
-	P_PlaceAround (mo, mo->x, mo->y, mo->floorz);
+	P_PlaceAround (mo, mo->x, mo->y, mo->floorz, mo->angle);
     }
     mo->flags |= pickup;
+}
+
+// Two players at their starts change places.
+void P_SwapPlayers (int a, int b)
+{
+    mobj_t *const m = players[a].mo, *const n = players[b].mo;
+    const mobj_t was = *m;
+    const mapthing_t start = playerstarts[a];
+
+    P_UnsetThingPosition (m);
+    P_UnsetThingPosition (n);
+#define TAKE(to, from) \
+    to->x = to->oldx = (from)->x; to->y = to->oldy = (from)->y; \
+    to->z = to->oldz = (from)->z; to->angle = to->oldangle = (from)->angle; \
+    to->floorz = (from)->floorz; to->ceilingz = (from)->ceilingz; \
+    to->player->viewz = to->z + to->player->viewheight
+    TAKE(m, n);
+    TAKE(n, &was);
+#undef TAKE
+    P_SetThingPosition (m);
+    P_SetThingPosition (n);
+
+    playerstarts[a] = playerstarts[b];
+    playerstarts[a].type = a + 1;
+    playerstarts[b] = start;
+    playerstarts[b].type = b + 1;
 }
 
 // Bring a player beside another.
@@ -1067,7 +1100,7 @@ boolean P_MoveNear (mobj_t *mo, mobj_t *to)
 
     near_mo = mo;
     mo->flags &= ~MF_PICKUP;
-    ok = P_PlaceAround (mo, to->x, to->y, to->floorz);
+    ok = P_PlaceAround (mo, to->x, to->y, to->floorz, to->angle);
     mo->flags |= pickup;
     if (ok)
     {

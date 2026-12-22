@@ -716,6 +716,7 @@ enum
     crispness_demotimerdir,
     crispness_demobar,
     crispness_demousetimer,
+    crispness_endscreen,
     crispness_sep_demos_,
 
     crispness4_next,
@@ -723,6 +724,14 @@ enum
     crispness4_end
 } crispness4_e;
 
+
+// [Daniel DOOM] the text screen after quitting
+extern int show_endoom;
+
+static void M_ToggleEndScreen(int choice)
+{
+    show_endoom = !show_endoom;
+}
 
 static menuitem_t Crispness4Menu[]=
 {
@@ -739,6 +748,7 @@ static menuitem_t Crispness4Menu[]=
     {3,"",	M_CrispyToggleDemoTimerDir,'a'},
     {3,"",	M_CrispyToggleDemoBar,'w'},
     {3,"",	M_CrispyToggleDemoUseTimer,'u'},
+    {3,"",	M_ToggleEndScreen,'e'},
     {-1,"",0,'\0'},
     {1,"",	M_CrispnessNext,'n'},
     {1,"",	M_CrispnessPrev,'p'},
@@ -3069,12 +3079,13 @@ static void M_DrawCrispness4(void)
     M_DrawCrispnessItem(crispness_triggers, "DualSense Adaptive Triggers", joystick_triggers, true);
     M_DrawCrispnessItem(crispness_touchlook, "Touch Controls Look Up/Down", touch_look, true);
 
-    M_DrawCrispnessSeparator(crispness_sep_demos, "Demos");
+    M_DrawCrispnessSeparator(crispness_sep_demos, "Demos and Quitting");
 
     M_DrawCrispnessMultiItem(crispness_demotimer, "Show Demo Timer", multiitem_demotimer, crispy->demotimer, true);
     M_DrawCrispnessMultiItem(crispness_demotimerdir, "Playback Timer Direction", multiitem_demotimerdir, crispy->demotimerdir + 1, crispy->demotimer & DEMOTIMER_PLAYBACK);
     M_DrawCrispnessItem(crispness_demobar, "Show Demo Progress Bar", crispy->demobar, true);
     M_DrawCrispnessItem(crispness_demousetimer, "\"Use\" Button Timer", crispy->btusetimer, true);
+    M_DrawCrispnessItem(crispness_endscreen, "End Screen after Quitting", show_endoom, true);
 
     M_DrawCrispnessGoto(crispness4_next, "Next Page >");
     M_DrawCrispnessGoto(crispness4_prev, "< Prev Page");
@@ -3408,8 +3419,6 @@ int     quitsounds2[8] =
 
 void M_QuitResponse(int key)
 {
-    extern int show_endoom;
-
     // [crispy] allow to confirm by pressing Enter key
     if (key != key_menu_confirm && key != key_menu_forward)
 	return;

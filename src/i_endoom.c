@@ -22,6 +22,7 @@
 #include "doomtype.h"
 #include "i_video.h"
 
+#include "i_system.h"
 #include "txt_main.h"
 
 #define ENDOOM_W 80
@@ -36,6 +37,14 @@ void I_Endoom(byte *endoom_data)
     unsigned char *screendata;
     int y;
     int indent;
+
+    // [Daniel DOOM] not when the game starts again by itself (a LAN game,
+    // Change Game)
+
+    if (I_AfterQuit != NULL)
+    {
+        return;
+    }
 
     // Set up text mode screen
 

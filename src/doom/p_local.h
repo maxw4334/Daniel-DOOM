@@ -256,6 +256,7 @@ boolean P_CheckPosition (mobj_t *thing, fixed_t x, fixed_t y);
 boolean P_MoreThanFour (void);
 void P_SpawnPlayerNear (int playernum, const mapthing_t *start);
 boolean P_MoveNear (mobj_t *mo, mobj_t *to);
+void P_SwapPlayers (int a, int b);
 boolean P_TryMove (mobj_t* thing, fixed_t x, fixed_t y);
 boolean P_TeleportMove (mobj_t* thing, fixed_t x, fixed_t y);
 void	P_SlideMove (mobj_t* mo);

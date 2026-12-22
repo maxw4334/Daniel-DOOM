@@ -951,6 +951,14 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(show_endoom),
 
     //!
+    // [Daniel DOOM] If non-zero, the text screen is displayed when exiting
+    // the game.  Used in place of show_endoom, which older versions saved
+    // as on.
+    //
+
+    CONFIG_VARIABLE_INT(end_screen),
+
+    //!
     // @game doom strife
     //
     // If non-zero, a disk activity indicator is displayed when data is read

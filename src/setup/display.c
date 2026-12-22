@@ -279,7 +279,7 @@ void BindDisplayVariables(void)
     if (gamemission == doom || gamemission == heretic
      || gamemission == strife)
     {
-        M_BindIntVariable("show_endoom",               &show_endoom);
+        M_BindIntVariable("end_screen",                &show_endoom);
     }
 
     if (gamemission == doom || gamemission == strife)

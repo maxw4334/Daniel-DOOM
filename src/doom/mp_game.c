@@ -662,9 +662,10 @@ void MP_Ticker(void)
 // --- the bots ------------------------------------------------------------------
 //
 // A bot sees what its player could see (P_CheckSight), and:
+//  - notices enemies in front of it, and those that fire or hurt it;
 //  - with an enemy in sight, turns to it at a speed and with an error set
-//    by its skill, fires when lined up, strafes, and keeps a distance that
-//    suits its weapon;
+//    by its skill, fires when lined up, circles it, and keeps a distance
+//    that suits its weapon; badly hurt, makes for health or for cover;
 //  - else goes for the most wanted item in sight (better weapons, health
 //    when hurt, armour, ammo for what it holds);
 //  - else heads for where it last saw an enemy, or roams;
@@ -705,6 +706,21 @@ typedef struct
     } avoid[MAXAVOID];
     int next_avoid;
     int lost;                   // co-op: how long it has been away from the people
+    // the fight
+    double aim_off, aim_goal;   // how far off it aims now, in degrees
+    int aim_until;
+    angle_t aim_last;           // the way to the enemy, a tic ago
+    int tracking;               // tics it has kept the enemy in its sights
+    mobj_t *foe;                // the last enemy, and when it saw that one
+    int foe_seen;
+    int health;                 // a tic ago
+    mobj_t *hurt_by;
+    int hurt_time;
+    int glance_until;           // facing where the enemy was, or the noise
+    fixed_t cover_x, cover_y;
+    int cover_until, cover_check;
+    mobj_t *barrel;             // next to the enemy: worth a shot
+    int barrel_check;
 } bot_t;
 
 static bot_t bots[MAXPLAYERS];
@@ -719,12 +735,20 @@ static const struct
     int aim_error;          // degrees of error at the start
     int reaction;           // tics before firing at a new enemy
     int fire_cone;          // degrees off the target it fires within
+    int lag;                // tics its aim is behind a moving enemy
+    int view;               // degrees to each side it notices an enemy in
+    int stands;             // percent of the time it fights standing still
 } skills[4] = {
-    {  700, 10, 30, 14},
-    { 1100,  6, 18, 10},
-    { 1600,  3, 10,  7},
-    { 2400,  1,  4,  5},
+    {  700, 10, 30, 14, 6,  60, 60},
+    { 1100,  6, 18, 10, 4,  75, 25},
+    { 1600,  3, 10,  7, 2,  90,  8},
+    { 2400,  1,  4,  5, 0, 100,  0},
 };
+
+static int BotSkill(void)
+{
+    return mp_botskill < 0 ? 0 : mp_botskill > 3 ? 3 : mp_botskill;
+}
 
 static int Rand(int n)
 {
@@ -748,6 +772,7 @@ void B_LevelStart(void)
         bots[i].aggression = aggression[k];
         bots[i].accuracy = accuracy[k];
         bots[i].quickness = quickness[k];
+        bots[i].hurt_time = bots[i].foe_seen = -1000;
     }
     NAV_Reset();            // the map is read at the first bot tic
 }
@@ -766,11 +791,41 @@ static boolean Hostile(const player_t *self, const mobj_t *mo)
     return (mo->flags & MF_COUNTKILL) != 0;
 }
 
-// The nearest enemy it can see: another player in deathmatch, monsters.
-static mobj_t *FindEnemy(player_t *self)
+// How near an enemy counts as, for choosing between those in sight:
+// map units, or -1 when the bot does not notice it.
+static int EnemyWeight(const player_t *self, const bot_t *b, mobj_t *mo)
+{
+    int d = P_AproxDistance(mo->x - self->mo->x, mo->y - self->mo->y) >> FRACBITS;
+    const boolean known = mo == b->foe && leveltime - b->foe_seen < 2 * TICRATE;
+    const boolean hurts = mo == b->hurt_by && leveltime - b->hurt_time < 2 * TICRATE;
+
+    if (!known && !hurts && d > 96)
+    {
+        const int off = (short) ((R_PointToAngle2(self->mo->x, self->mo->y,
+                                                  mo->x, mo->y)
+                                  - self->mo->angle) >> 16);
+
+        if (abs(off) * 360 / 65536 > skills[BotSkill()].view
+         || ((mo->flags & MF_SHADOW) && d > 512))
+        {
+            return -1;
+        }
+    }
+    if (known) d = d * 2 / 3;       // stays with the one it is fighting
+    if (hurts) d = d * 2 / 3;
+    if (mo->player == NULL && mo->target != NULL && mo->target->player != NULL)
+    {
+        d = d * 3 / 4;              // a monster that is after someone
+    }
+    return d;
+}
+
+// The enemy to fight now, of those it sees and has noticed: another
+// player in deathmatch, monsters.
+static mobj_t *FindEnemy(player_t *self, const bot_t *b)
 {
     mobj_t *best = NULL;
-    fixed_t best_dist = INT_MAX;
+    int best_dist = INT_MAX;
     thinker_t *th;
     int i;
 
@@ -778,12 +833,11 @@ static mobj_t *FindEnemy(player_t *self)
     {
         mobj_t *mo = players[i].mo;
 
-        if (playeringame[i] && Hostile(self, mo)
-         && P_CheckSight(self->mo, mo))
+        if (playeringame[i] && Hostile(self, mo))
         {
-            const fixed_t d = P_AproxDistance(mo->x - self->mo->x,
-                                              mo->y - self->mo->y);
-            if (d < best_dist)
+            const int d = EnemyWeight(self, b, mo);
+
+            if (d >= 0 && d < best_dist && P_CheckSight(self->mo, mo))
             {
                 best = mo;
                 best_dist = d;
@@ -794,10 +848,12 @@ static mobj_t *FindEnemy(player_t *self)
     {
         return best;
     }
+    // a player in sight comes first unless a monster is much closer
+    best_dist = best != NULL ? best_dist / 2 : 1500;
     for (th = thinkercap.next; th != &thinkercap; th = th->next)
     {
         mobj_t *mo;
-        fixed_t d;
+        int d;
 
         if (th->function.acp1 != (actionf_p1) P_MobjThinker)
         {
@@ -808,13 +864,11 @@ static mobj_t *FindEnemy(player_t *self)
         {
             continue;
         }
-        d = P_AproxDistance(mo->x - self->mo->x, mo->y - self->mo->y);
-        // a player in sight comes first unless a monster is much closer
-        if (d < best_dist / 2 && d < 1500 * FRACUNIT
-         && P_CheckSight(self->mo, mo))
+        d = EnemyWeight(self, b, mo);
+        if (d >= 0 && d < best_dist && P_CheckSight(self->mo, mo))
         {
             best = mo;
-            best_dist = d * 2;
+            best_dist = d;
         }
     }
     return best;
@@ -862,20 +916,27 @@ static boolean HasAmmo(const player_t *p, weapontype_t w, int need)
     return p->weaponowned[w] && (a == am_noammo || p->ammo[a] >= need);
 }
 
+// The best weapon for a distance.  The one in its hands stays the best a
+// little longer, so that it does not keep changing at the border.
 static weapontype_t BestWeapon(const player_t *p, fixed_t dist)
 {
     const int d = dist >> FRACBITS;
+    const weapontype_t now = p->readyweapon;
 
-    if (HasAmmo(p, wp_bfg, 40) && d > 192) return wp_bfg;
-    if (HasAmmo(p, wp_supershotgun, 2) && d < 400) return wp_supershotgun;
+    if (p->powers[pw_strength] && !p->weaponowned[wp_chainsaw]
+     && p->health > 60 && d < (now == wp_fist ? 160 : 90)) return wp_fist;
+    if (HasAmmo(p, wp_bfg, 40) && d > (now == wp_bfg ? 128 : 224)) return wp_bfg;
+    if (HasAmmo(p, wp_supershotgun, 2)
+     && d < (now == wp_supershotgun ? 520 : 360)) return wp_supershotgun;
     if (HasAmmo(p, wp_plasma, 1)) return wp_plasma;
-    if (HasAmmo(p, wp_missile, 1) && d > 300) return wp_missile;
+    if (HasAmmo(p, wp_missile, 1) && d > (now == wp_missile ? 260 : 360)
+     && d < 1400) return wp_missile;
     if (HasAmmo(p, wp_chaingun, 1)) return wp_chaingun;
     if (HasAmmo(p, wp_supershotgun, 2)) return wp_supershotgun;
     if (HasAmmo(p, wp_shotgun, 1)) return wp_shotgun;
-    if (HasAmmo(p, wp_pistol, 1) && d > 96) return wp_pistol;
-    if (p->weaponowned[wp_chainsaw]) return wp_chainsaw;
-    return HasAmmo(p, wp_pistol, 1) ? wp_pistol : wp_fist;
+    if (HasAmmo(p, wp_pistol, 1)
+     && (d > 96 || !p->weaponowned[wp_chainsaw])) return wp_pistol;
+    return p->weaponowned[wp_chainsaw] ? wp_chainsaw : wp_fist;
 }
 
 // The ticcmd's weapon number for a weapon (the super shotgun and the
@@ -1147,9 +1208,9 @@ int B_CollectGoals(int playernum, navgoal_t *g, int max)
         }
         n = AddGoal(g, n, max, m, want, walk);
     }
-    if (b->flee)
+    if (b->flee || b->enemy != NULL)
     {
-        return n;
+        return n;           // hurt, or in a fight: only things to pick up
     }
 
     // an enemy seen or heard lately, when well enough to go after it
@@ -1383,16 +1444,139 @@ static void LeadTarget(const mobj_t *mo, const mobj_t *e, weapontype_t w,
                        fixed_t *x, fixed_t *y)
 {
     const int speed = w == wp_missile ? 20 : 25;
-    const fixed_t dist = P_AproxDistance(e->x - mo->x, e->y - mo->y);
-    const int t = (dist / speed) >> FRACBITS;
+    int k;
 
     *x = e->x;
     *y = e->y;
-    if (w == wp_missile || w == wp_plasma || w == wp_bfg)
+    if (w != wp_missile && w != wp_plasma && w != wp_bfg)
     {
-        *x += e->momx * t;
-        *y += e->momy * t;
+        return;
     }
+    for (k = 0; k < 2; k++)
+    {
+        const double dx = (double) (*x - mo->x) / FRACUNIT;
+        const double dy = (double) (*y - mo->y) / FRACUNIT;
+        // no further ahead than an enemy keeps going one way
+        const int t = MIN((int) (sqrt(dx * dx + dy * dy) / speed), 40);
+
+        *x = e->x + e->momx * t;
+        *y = e->y + e->momy * t;
+    }
+    // it will not go through the wall
+    if (!NAV_CanWalk(e, *x, *y))
+    {
+        *x = e->x + (*x - e->x) / 4;
+        *y = e->y + (*y - e->y) / 4;
+    }
+}
+
+// Whether a rocket fired this way would hit something close by: a wall,
+// the edge of a door, a barrel.
+static fixed_t rocket_z;
+
+static boolean PTR_Rocket(intercept_t *in)
+{
+    const line_t *const li = in->d.line;
+
+    if (!(li->flags & ML_TWOSIDED))
+    {
+        return false;
+    }
+    P_LineOpening((line_t *) li);
+    return openbottom < rocket_z - 8 * FRACUNIT && opentop > rocket_z + 8 * FRACUNIT;
+}
+
+static boolean RocketTooClose(mobj_t *mo)
+{
+    const angle_t a = mo->angle >> ANGLETOFINESHIFT;
+    const angle_t side = (mo->angle + ANG90) >> ANGLETOFINESHIFT;
+    int k;
+
+    rocket_z = mo->z + 32 * FRACUNIT;
+    for (k = -1; k <= 1; k += 2)
+    {
+        const fixed_t x = mo->x + k * 11 * finecosine[side];
+        const fixed_t y = mo->y + k * 11 * finesine[side];
+
+        if (!P_PathTraverse(x, y, x + 200 * finecosine[a], y + 200 * finesine[a],
+                            PT_ADDLINES, PTR_Rocket))
+        {
+            return true;
+        }
+    }
+    P_AimLineAttack(mo, mo->angle, 200 * FRACUNIT);
+    return linetarget != NULL;
+}
+
+// A barrel to blow up next to the enemy, with no friend near and not too
+// near itself.
+static mobj_t *BarrelBy(player_t *p, const mobj_t *enemy)
+{
+    thinker_t *th;
+
+    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    {
+        mobj_t *m;
+        int i;
+
+        if (th->function.acp1 != (actionf_p1) P_MobjThinker)
+        {
+            continue;
+        }
+        m = (mobj_t *) th;
+        if (m->type != MT_BARREL || m->health <= 0
+         || P_AproxDistance(m->x - enemy->x, m->y - enemy->y) > 80 * FRACUNIT
+         || P_AproxDistance(m->x - p->mo->x, m->y - p->mo->y) < 200 * FRACUNIT
+         || !P_CheckSight(p->mo, m))
+        {
+            continue;
+        }
+        for (i = 0; i < MAXPLAYERS; i++)
+        {
+            const mobj_t *const f = players[i].mo;
+
+            if (playeringame[i] && f != NULL && f != enemy
+             && MP_Allies(i, p - players)
+             && P_AproxDistance(m->x - f->x, m->y - f->y) < 160 * FRACUNIT)
+            {
+                break;
+            }
+        }
+        if (i == MAXPLAYERS)
+        {
+            return m;
+        }
+    }
+    return NULL;
+}
+
+// The nearest place it can walk straight to where the enemy does not see it.
+static boolean FindCover(const mobj_t *mo, mobj_t *enemy, fixed_t *x, fixed_t *y)
+{
+    int dist, k;
+
+    for (dist = 96; dist <= 384; dist += 96)
+    {
+        const int first = Rand(16);
+
+        for (k = 0; k < 16; k++)
+        {
+            const angle_t a = (angle_t) ((first + k) % 16 * (FINEANGLES / 16));
+            mobj_t there = *mo;
+
+            there.x = mo->x + dist * finecosine[a];
+            there.y = mo->y + dist * finesine[a];
+            there.subsector = R_PointInSubsector(there.x, there.y);
+            there.z = there.subsector->sector->floorheight;
+            if (NAV_CanWalk(mo, there.x, there.y) && !P_CheckSight(enemy, &there))
+            {
+                *x = there.x;
+                *y = there.y;
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 // [Daniel DOOM] a player made a noise (fired): bots in earshot know
@@ -1423,15 +1607,175 @@ void MP_HeardNoise(mobj_t *emitter)
             bots[i].last_seen = leveltime;
             bots[i].have_last = true;
             bots[i].ask_after = MIN(bots[i].ask_after, leveltime + 5);
+            // close by: turns round to it
+            if (P_AproxDistance(mo->x - emitter->x, mo->y - emitter->y)
+                < 600 * FRACUNIT)
+            {
+                bots[i].glance_until = leveltime + 25;
+            }
         }
     }
+}
+
+// Aim at the enemy (or the barrel next to it) and fire.
+static void Shoot(player_t *p, bot_t *b, ticcmd_t *cmd, int skill,
+                  mobj_t *enemy, weapontype_t w)
+{
+    mobj_t *const mo = p->mo;
+    const weapontype_t held = p->readyweapon;
+    const fixed_t dist = P_AproxDistance(enemy->x - mo->x, enemy->y - mo->y);
+    const boolean armed = held != wp_fist && held != wp_chainsaw;
+    fixed_t ax, ay;
+    angle_t aim, to;
+    double err = skills[skill].aim_error * b->accuracy / 200.0;
+    int turned;
+
+    if (leveltime >= b->barrel_check)
+    {
+        b->barrel = skill >= 2 && armed && dist > 200 * FRACUNIT
+                  ? BarrelBy(p, enemy) : NULL;
+        b->barrel_check = leveltime + 15;
+    }
+    if (b->barrel != NULL && (!MobjExists(b->barrel) || b->barrel->health <= 0))
+    {
+        b->barrel = NULL;
+    }
+    if (b->barrel != NULL)
+    {
+        ax = b->barrel->x;
+        ay = b->barrel->y;
+    }
+    else
+    {
+        LeadTarget(mo, enemy, held, &ax, &ay);
+    }
+    to = R_PointToAngle2(mo->x, mo->y, ax, ay);
+
+    // Its hand is unsteady: the aim wanders around the enemy, widely at
+    // first and less the longer it follows it, and trails one that moves.
+    b->tracking = MIN(b->tracking + 1, 3 * TICRATE);
+    err *= 2.0 - 1.4 * b->tracking / (3.0 * TICRATE);
+    if (enemy->flags & MF_SHADOW)
+    {
+        err = err * 2.5 + 3.0;
+    }
+    if (leveltime >= b->aim_until)
+    {
+        b->aim_goal = err * (Rand(2001) - 1000) / 1000.0;
+        b->aim_until = leveltime + 6 + Rand(14);
+    }
+    b->aim_off += (b->aim_goal - b->aim_off) * 0.25;
+    turned = b->tracking > 1 ? (short) ((to - b->aim_last) >> 16) : 0;
+    b->aim_last = to;
+    turned = turned > 1000 ? 1000 : turned < -1000 ? -1000 : turned;
+    aim = to + (angle_t) (int) (b->aim_off * (ANG45 / 45))
+        - (((angle_t) (turned * skills[skill].lag)) << 16);
+    TurnTo(cmd, p, aim, skills[skill].turn);
+
+    if (b->reaction > 0)
+    {
+        b->reaction--;
+        return;
+    }
+    if (AngleOff(p, aim) > skills[skill].fire_cone
+     || (enemy->player != NULL && enemy->player->powers[pw_invulnerability])
+     || FriendInTheWay(mo, mo->angle))
+    {
+        return;
+    }
+    if (!armed)
+    {
+        if (dist < 96 * FRACUNIT)
+        {
+            cmd->buttons |= BT_ATTACK;
+        }
+        return;
+    }
+    P_AimLineAttack(mo, mo->angle, 144 * FRACUNIT);
+    if (linetarget != NULL && linetarget->type == MT_BARREL)
+    {
+        return;             // right in front of it
+    }
+    if (held == wp_missile && RocketTooClose(mo))
+    {
+        return;
+    }
+    // far off, the first shot of a burst is the one that goes straight
+    if (skill >= 2 && dist > 900 * FRACUNIT && p->refire > 0
+     && (held == wp_pistol || held == wp_chaingun))
+    {
+        return;
+    }
+    // a better one for this distance is on its way up
+    if (held != w && p->pendingweapon != wp_nochange)
+    {
+        return;
+    }
+    cmd->buttons |= BT_ATTACK;
+}
+
+// The footwork of a fight: circling, at a distance that suits the weapon
+// and the character.
+static void Dance(player_t *p, bot_t *b, int skill, const mobj_t *enemy,
+                  weapontype_t w, int *forward, int *side)
+{
+    const mobj_t *const mo = p->mo;
+    const int dist = P_AproxDistance(enemy->x - mo->x, enemy->y - mo->y) >> FRACBITS;
+    int near, far, want = 0;
+
+    switch (w)
+    {
+        case wp_fist: case wp_chainsaw: near = 0;   far = 40;  break;
+        case wp_shotgun:                near = 120; far = 420; break;
+        case wp_supershotgun:           near = 90;  far = 260; break;
+        case wp_missile:                near = 320; far = 800; break;
+        case wp_bfg:                    near = 200; far = 500; break;
+        default:                        near = 200; far = 650; break;
+    }
+    if (near > 0)
+    {
+        near += (1 - b->aggression) * 80;
+        far += (1 - b->aggression) * 120;
+    }
+
+    if (leveltime >= b->strafe_until)
+    {
+        // mostly the other way than before, now and then not at all
+        const int old = b->strafe_dir != 0 ? b->strafe_dir : Rand(2) ? 1 : -1;
+
+        b->strafe_dir = Rand(100) < skills[skill].stands ? 0
+                      : Rand(100) < 75 ? -old : old;
+        b->strafe_until = leveltime + 12 + Rand(34);
+    }
+    // not into a wall, over an edge it cannot get back up, or slime
+    if (b->strafe_dir != 0
+     && !RoomTo(mo, b->strafe_dir > 0 ? ANG270 : ANG90))
+    {
+        b->strafe_dir = RoomTo(mo, b->strafe_dir > 0 ? ANG90 : ANG270)
+                      ? -b->strafe_dir : 0;
+    }
+
+    if (dist < near)
+    {
+        want = -1;
+    }
+    else if (dist > far)
+    {
+        want = 1;
+    }
+    if (want != 0 && !RoomTo(mo, want > 0 ? 0 : ANG180))
+    {
+        want = 0;
+    }
+    *forward = want * forwardmove[1];
+    *side = b->strafe_dir * sidemove[1];
 }
 
 void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
 {
     player_t *const p = &players[playernum];
     bot_t *const b = &bots[playernum];
-    const int skill = mp_botskill < 0 ? 0 : mp_botskill > 3 ? 3 : mp_botskill;
+    const int skill = BotSkill();
     mobj_t *const mo = p->mo;
     mobj_t *enemy;
     int forward = 0, side = 0;
@@ -1457,55 +1801,74 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
         return;
     }
 
-    enemy = FindEnemy(p);
+    // hurt: it knows by whom, and does not stay where it is
+    if (p->health < b->health && p->attacker != NULL && p->attacker != mo
+     && Hostile(p, p->attacker))
+    {
+        b->hurt_by = p->attacker;
+        b->hurt_time = leveltime;
+        if (b->enemy == NULL)
+        {
+            b->last_x = p->attacker->x;
+            b->last_y = p->attacker->y;
+            b->last_seen = leveltime;
+            b->have_last = true;
+            b->glance_until = leveltime + TICRATE;
+        }
+        if (skill > 0 && Rand(3) == 0)
+        {
+            b->strafe_until = leveltime;
+        }
+    }
+    b->health = p->health;
+
+    enemy = FindEnemy(p, b);
     if (enemy != b->enemy)
     {
-        b->reaction = (skills[skill].reaction + Rand(skills[skill].reaction))
-                      * b->quickness / 100;
+        if (enemy != NULL)
+        {
+            const boolean again = enemy == b->foe
+                               && leveltime - b->foe_seen < 2 * TICRATE;
+
+            b->reaction = (skills[skill].reaction + Rand(skills[skill].reaction))
+                          * b->quickness / (again ? 400 : 100);
+            if (!again)
+            {
+                b->tracking = 0;
+                b->aim_until = 0;
+                b->aim_off = skills[skill].aim_error * (Rand(2) ? 1 : -1);
+            }
+            b->barrel = NULL;
+            b->barrel_check = leveltime;
+        }
         b->enemy = enemy;
     }
 
     if (enemy != NULL)
     {
         const fixed_t dist = P_AproxDistance(enemy->x - mo->x, enemy->y - mo->y);
-        const int err = skills[skill].aim_error * b->accuracy / 100;
         const weapontype_t w = BestWeapon(p, dist);
         const boolean melee = w == wp_fist || w == wp_chainsaw;
-        const boolean hurt = p->health < 35 && enemy->health > p->health && !melee;
-        // a distance that suits the weapon and the character
-        const fixed_t far = (b->aggression == 2 ? 300 : b->aggression == 1 ? 600 : 900)
-                            * FRACUNIT;
-        const fixed_t near = (b->aggression == 0 ? 400 : 160) * FRACUNIT;
-        const boolean chase = !hurt && (melee || dist > far);
-        fixed_t ax, ay;
-        angle_t aim;
+        const boolean untouchable = enemy->player != NULL
+                                 && enemy->player->powers[pw_invulnerability];
+        const boolean hurt = untouchable
+            || (p->health + p->armorpoints / 3
+                < (b->aggression == 2 ? 25 : b->aggression == 1 ? 35 : 45)
+             && enemy->health > p->health && !p->powers[pw_invulnerability]);
+        const boolean chase = !hurt
+            && (melee || dist > (b->aggression == 2 ? 700 : 1100) * FRACUNIT);
+        navgoal_t goal;
+        boolean moving = false;
         int dodge;
 
-        // aim where the shot will meet it, with an error that shrinks as
-        // it keeps the enemy in sight
-        LeadTarget(mo, enemy, w, &ax, &ay);
-        aim = R_PointToAngle2(mo->x, mo->y, ax, ay);
-        if (err > 0)
-        {
-            aim += (angle_t) ((Rand(2 * err + 1) - err) * (ANG1 / 2)
-                              * (b->reaction > 0 ? 2 : 1));
-        }
-        TurnTo(cmd, p, aim, skills[skill].turn);
+        Shoot(p, b, cmd, skill, enemy, w);
 
+        b->foe = enemy;
+        b->foe_seen = b->last_seen = leveltime;
         b->last_x = enemy->x;
         b->last_y = enemy->y;
-        b->last_seen = leveltime;
         b->have_last = true;
-
-        if (b->reaction > 0)
-        {
-            b->reaction--;
-        }
-        else if (AngleOff(p, aim) <= skills[skill].fire_cone
-              && !FriendInTheWay(mo, mo->angle))
-        {
-            cmd->buttons |= BT_ATTACK;
-        }
+        b->glance_until = leveltime + 25;
 
         if (hurt != b->flee || chase != b->chase)
         {
@@ -1513,34 +1876,58 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
             b->chase = chase;
             b->ask_after = MIN(b->ask_after, leveltime + 5);
         }
-        // badly hurt: to health along the route, firing back; too far off:
-        // along the route to the enemy, not straight at it
-        if (!(hurt || chase)
-         || !Travel(p, b, cmd, skill, true, &forward, &side))
+        if (hurt)
         {
-            if (hurt || dist < near || (dist < 200 * FRACUNIT && w == wp_missile))
+            // to health along the route, firing back, or else out of sight
+            moving = Travel(p, b, cmd, skill, true, &forward, &side)
+                  && (forward != 0 || side != 0);
+            if (!moving)
             {
-                forward = RoomTo(mo, ANG180) ? -forwardmove[1] : 0;
+                if (leveltime >= b->cover_check && leveltime >= b->cover_until)
+                {
+                    b->cover_check = leveltime + 15;
+                    if (FindCover(mo, enemy, &b->cover_x, &b->cover_y))
+                    {
+                        b->cover_until = leveltime + TICRATE;
+                    }
+                }
+                if (leveltime < b->cover_until)
+                {
+                    MoveToward(mo, b->cover_x, b->cover_y, forwardmove[1],
+                               &forward, &side);
+                    moving = true;
+                }
             }
         }
-        if (!hurt && (!chase || dist < 900 * FRACUNIT))
+        else if (chase)
         {
-            if (leveltime >= b->strafe_until)
+            // along the route to the enemy, not straight at it, and not in
+            // a straight line once it is near enough to be hit
+            moving = Travel(p, b, cmd, skill, true, &forward, &side);
+            if (moving && forward > 0 && skill > 0 && dist < 900 * FRACUNIT)
             {
-                b->strafe_dir = Rand(3) - 1;
-                b->strafe_until = leveltime + 20 + Rand(40);
+                int f, s;
+
+                Dance(p, b, skill, enemy, w, &f, &s);
+                if (s != 0)
+                {
+                    side = s;
+                }
             }
-            // not into a wall, over an edge it cannot get back up, or slime
-            if (b->strafe_dir != 0
-             && !RoomTo(mo, b->strafe_dir > 0 ? ANG270 : ANG90))
-            {
-                b->strafe_dir = RoomTo(mo, b->strafe_dir > 0 ? ANG90 : ANG270)
-                              ? -b->strafe_dir : 0;
-            }
-            if (b->strafe_dir != 0)
-            {
-                side = b->strafe_dir * sidemove[1];
-            }
+        }
+        else if (w <= wp_pistol
+              || (NAV_Goal(playernum, &goal) && goal.mo != NULL
+               && MobjExists(goal.mo) && (goal.mo->flags & MF_SPECIAL)
+               && P_AproxDistance(goal.mo->x - mo->x, goal.mo->y - mo->y)
+                  < 320 * FRACUNIT))
+        {
+            // to a better weapon, or what it had nearly reached
+            moving = Travel(p, b, cmd, skill, true, &forward, &side)
+                  && (forward != 0 || side != 0);
+        }
+        if (!moving)
+        {
+            Dance(p, b, skill, enemy, w, &forward, &side);
         }
 
         // sidestep what is coming at it (better bots see it sooner)
@@ -1549,9 +1936,13 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
             b->dodge_dir = dodge;
             b->dodge_until = leveltime + 8 + skill * 2;
         }
-        if (leveltime < b->dodge_until
-         && RoomTo(mo, b->dodge_dir > 0 ? ANG270 : ANG90))
+        if (leveltime < b->dodge_until)
         {
+            if (!RoomTo(mo, b->dodge_dir > 0 ? ANG270 : ANG90)
+             && RoomTo(mo, b->dodge_dir > 0 ? ANG90 : ANG270))
+            {
+                b->dodge_dir = -b->dodge_dir;
+            }
             side = b->dodge_dir * sidemove[1];
         }
 
@@ -1569,7 +1960,15 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
             b->chase = b->flee = false;
             b->ask_after = MIN(b->ask_after, leveltime + 5);
         }
-        if (!Travel(p, b, cmd, skill, false, &forward, &side))
+        b->tracking = MAX(b->tracking - 2, 0);
+        // on its way, but facing where the enemy was, or who shot at it
+        if (skill > 0 && leveltime < b->glance_until && b->have_last)
+        {
+            TurnTo(cmd, p, R_PointToAngle2(mo->x, mo->y, b->last_x, b->last_y),
+                   skills[skill].turn);
+            Travel(p, b, cmd, skill, true, &forward, &side);
+        }
+        else if (!Travel(p, b, cmd, skill, false, &forward, &side))
         {
             // nowhere to go for now: have a look around
             if (leveltime >= b->look_until)

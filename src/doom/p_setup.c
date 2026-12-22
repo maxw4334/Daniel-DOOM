@@ -45,6 +45,7 @@
 #include "s_musinfo.h" // [crispy] S_ParseMusInfo()
 
 #include "doomstat.h"
+#include "mp_game.h"
 
 #include "p_mapformat.h" // [crispy] support extended node formats
 #include "r_gl.h" // [Daniel DOOM]
@@ -519,6 +520,68 @@ static void P_SpawnExtraPlayers (void)
     }
 }
 
+// [Daniel DOOM] How many of the players near a start stand in the way of
+// one who begins there.
+static int P_InTheWay (mobj_t *mo)
+{
+    const int an = mo->angle >> ANGLETOFINESHIFT;
+    int i, num = 0;
+
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+	mobj_t *const o = players[i].mo;
+	fixed_t dx, dy, ahead, aside;
+
+	if (!playeringame[i] || o == mo)
+	    continue;
+	dx = o->x - mo->x;
+	dy = o->y - mo->y;
+	if (P_AproxDistance(dx, dy) > 320*FRACUNIT)
+	    continue;
+	ahead = FixedMul(dx, finecosine[an]) + FixedMul(dy, finesine[an]);
+	aside = abs(FixedMul(dy, finecosine[an]) - FixedMul(dx, finesine[an]));
+	if (ahead > 8*FRACUNIT && aside < ahead + ahead / 4
+	 && P_CheckSight(mo, o))
+	    num++;
+    }
+    return num;
+}
+
+// [Daniel DOOM] Co-op with bots: of the starts that lie together, the people
+// get those with the clearest view, so that no bot begins in their way.
+static void P_PeopleInFront (void)
+{
+    int h, b;
+
+    if (!MP_Active() || demoplayback)
+	return;
+
+    for (h = 0; h < MAXPLAYERS && playeringame[h] && !MP_IsBot(h); h++)
+    {
+	mobj_t *const mo = players[h].mo;
+	int best = h, least = P_InTheWay(mo);
+
+	for (b = h + 1; b < MAXPLAYERS && least > 0; b++)
+	{
+	    mobj_t *const o = players[b].mo;
+	    int num;
+
+	    if (!playeringame[b] || !MP_IsBot(b)
+	     || P_AproxDistance(o->x - mo->x, o->y - mo->y) > 320*FRACUNIT
+	     || !P_CheckSight(mo, o))
+		continue;
+	    num = P_InTheWay(o);
+	    if (num < least)
+	    {
+		least = num;
+		best = b;
+	    }
+	}
+	if (best != h)
+	    P_SwapPlayers(h, best);
+    }
+}
+
 // [Daniel DOOM] Deathmatch on a map with fewer than the four starts it
 // takes (the press beta's, some 32X maps, many single-player WADs): the
 // co-op starts, then places where items lie, each as far as can be from
@@ -703,6 +766,7 @@ void P_LoadThings (int lump)
     if (!deathmatch)
     {
         P_SpawnExtraPlayers();
+        P_PeopleInFront();
         for (i = 0; i < MAXPLAYERS; i++)
         {
             if (i < VANILLAPLAYERS && playeringame[i] && !playerstartsingame[i])
@@ -752,6 +816,7 @@ void P_LoadThings_Hexen (int lump)
     if (!deathmatch)
     {
 	P_SpawnExtraPlayers();
+	P_PeopleInFront();
     }
 
     W_ReleaseLumpNum(lump);
