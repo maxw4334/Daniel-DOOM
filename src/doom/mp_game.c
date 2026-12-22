@@ -38,6 +38,7 @@
 #include "m_config.h"
 #include "m_misc.h"
 #include "mp_game.h"
+#include "mp_nav.h"
 #include "p_local.h"
 #include "r_draw.h"
 #include "s_sound.h"
@@ -671,11 +672,7 @@ void MP_Ticker(void)
 //  - steps back from floors that hurt;
 //  - picks its best weapon for the distance; respawns when dead.
 
-typedef struct
-{
-    int next_sector;    // -1: none
-    line_t *via;
-} navstep_t;
+#define MAXAVOID 6
 
 typedef struct
 {
@@ -686,28 +683,33 @@ typedef struct
     int last_seen;          // leveltime
     boolean have_last;
     fixed_t prev_x, prev_y;
-    int stuck;
-    angle_t roam;
-    int roam_until;
+    int stuck;              // tics it has pushed without getting anywhere
+    int stuck_times;
+    int detour_until;       // stepping aside from what is in the way
+    fixed_t detour_x, detour_y;
+    angle_t look;           // where it looks while it stands
+    int look_until;
     int weapon_check;
     int use_wait;
-    boolean have_goal;
-    fixed_t goal_x, goal_y;
-    int replan;
-    navstep_t step;
-    int step_from, step_time;
-    mobj_t *goal_mo;            // the item or player it is going for
+    boolean chase, flee;    // what its route is for
+    int ask_after;          // the next look for a better route
     // personality: how it fights (set per bot at the level's start)
     int aggression;             // 0 keeps its distance, 2 charges
     int accuracy;               // percent of the skill's aim error
     int quickness;              // percent of the skill's reaction time
     int dodge_dir, dodge_until; // strafing away from a missile
-    mobj_t *avoid;              // a goal it could not reach, for a while
-    int avoid_until;
+    struct
+    {
+        const mobj_t *mo;       // a goal it could not reach, for a while
+        int until;
+    } avoid[MAXAVOID];
+    int next_avoid;
     int lost;                   // co-op: how long it has been away from the people
 } bot_t;
 
 static bot_t bots[MAXPLAYERS];
+
+static boolean MobjExists(const mobj_t *m);
 
 
 
@@ -729,8 +731,6 @@ static int Rand(int n)
     return n > 0 ? rand() % n : 0;
 }
 
-static void NavReset(void);
-
 void B_LevelStart(void)
 {
     int i;
@@ -749,7 +749,7 @@ void B_LevelStart(void)
         bots[i].accuracy = accuracy[k];
         bots[i].quickness = quickness[k];
     }
-    NavReset();             // the map is read at the first bot tic
+    NAV_Reset();            // the map is read at the first bot tic
 }
 
 static boolean Hostile(const player_t *self, const mobj_t *mo)
@@ -885,17 +885,6 @@ static int WeaponSlot(weapontype_t w)
     return w == wp_supershotgun ? wp_shotgun : w == wp_chainsaw ? wp_fist : w;
 }
 
-static boolean HurtingFloor(const sector_t *s)
-{
-    switch (s->special)
-    {
-        case 4: case 5: case 7: case 11: case 16:
-            return true;
-        default:
-            return false;
-    }
-}
-
 // Turn toward an angle, no faster than the skill allows.
 static void TurnTo(ticcmd_t *cmd, const player_t *p, angle_t want, int max)
 {
@@ -912,297 +901,6 @@ static int AngleOff(const player_t *p, angle_t want)
     const int delta = (short) ((want - p->mo->angle) >> 16);
 
     return abs(delta) * 360 / 65536;
-}
-
-// --- the bots' map: routes over sectors ----------------------------------------
-//
-// Sectors are the places, two-sided lines the ways between them.  A way
-// is open when the step up is one a player can climb (24) and the gap
-// between floor and ceiling fits a player (56); a door (a sector with a
-// door line a player opens with use) and a lift (a sector a lift line
-// lowers) are open too, the bot pressing use on them.  Teleport lines
-// lead to the sector of their destination.  Routes are the cheapest by
-// distance (Dijkstra), floors that hurt counting four times.
-
-#define NAV_MAXPATH 96
-
-
-static byte *nav_flags;         // per sector
-static int *nav_tele_dest;      // per line: destination sector, or -1
-static int nav_numsectors;
-static int *nav_dist, *nav_prev;
-static line_t **nav_prevline;
-static byte *nav_done;
-
-#define NAV_DOOR 1
-#define NAV_LIFT 2
-
-static boolean IsDoorSpecial(int s)
-{
-    switch (s)
-    {
-        case 1: case 26: case 27: case 28: case 31: case 32: case 33:
-        case 34: case 117: case 118:
-            return true;
-        default:
-            return false;
-    }
-}
-
-static boolean IsLiftSpecial(int s)
-{
-    switch (s)
-    {
-        case 10: case 21: case 62: case 88: case 120: case 121: case 122:
-        case 123:
-            return true;
-        default:
-            return false;
-    }
-}
-
-static boolean IsTeleportSpecial(int s)
-{
-    return s == 39 || s == 97;
-}
-
-static int SectorIndex(const sector_t *s)
-{
-    return (int) (s - sectors);
-}
-
-static void NavReset(void)
-{
-    nav_numsectors = -1;
-}
-
-static void NavLevelStart(void)
-{
-    thinker_t *th;
-    int i;
-
-    free(nav_flags);
-    free(nav_tele_dest);
-    free(nav_dist);
-    free(nav_prev);
-    free(nav_prevline);
-    free(nav_done);
-    nav_numsectors = numsectors;
-    nav_flags = calloc(numsectors + 1, 1);
-    nav_dist = malloc((numsectors + 1) * sizeof(int));
-    nav_prev = malloc((numsectors + 1) * sizeof(int));
-    nav_prevline = malloc((numsectors + 1) * sizeof(line_t *));
-    nav_done = malloc(numsectors + 1);
-    nav_tele_dest = malloc((numlines + 1) * sizeof(int));
-
-    for (i = 0; i < numlines; i++)
-    {
-        line_t *l = &lines[i];
-        int k;
-
-        nav_tele_dest[i] = -1;
-        if (IsDoorSpecial(l->special) && l->backsector != NULL)
-        {
-            nav_flags[SectorIndex(l->backsector)] |= NAV_DOOR;
-        }
-        if (IsLiftSpecial(l->special) && l->tag != 0)
-        {
-            for (k = 0; k < numsectors; k++)
-            {
-                if (sectors[k].tag == l->tag)
-                {
-                    nav_flags[k] |= NAV_LIFT;
-                }
-            }
-        }
-        if (IsTeleportSpecial(l->special))
-        {
-            for (th = thinkercap.next; th != &thinkercap; th = th->next)
-            {
-                mobj_t *m;
-
-                if (th->function.acp1 != (actionf_p1) P_MobjThinker)
-                {
-                    continue;
-                }
-                m = (mobj_t *) th;
-                if (m->type == MT_TELEPORTMAN
-                 && m->subsector->sector->tag == l->tag)
-                {
-                    nav_tele_dest[i] = SectorIndex(m->subsector->sector);
-                    break;
-                }
-            }
-        }
-    }
-}
-
-// The cost of going from sector a into b through line l, or -1.
-static int WayCost(const sector_t *a, const sector_t *b, const line_t *l)
-{
-    const int ia = SectorIndex(a), ib = SectorIndex(b);
-    const boolean lift = (nav_flags[ia] | nav_flags[ib]) & NAV_LIFT;
-    const boolean door = nav_flags[ib] & NAV_DOOR;
-    const fixed_t floor = MAX(a->floorheight, b->floorheight);
-    const fixed_t ceil = MIN(a->ceilingheight, b->ceilingheight);
-    int cost;
-
-    if (l->flags & ML_BLOCKING)
-    {
-        return -1;
-    }
-    // walk-over lines that stop crushers and perpetual lifts: routes go
-    // around them, as a player who wants the machine running would
-    switch (l->special)
-    {
-        case 54: case 57: case 74: case 89:
-            return -1;
-        default:
-            break;
-    }
-    if (b->floorheight - a->floorheight > 24 * FRACUNIT && !lift)
-    {
-        return -1;
-    }
-    if (ceil - floor < 56 * FRACUNIT && !door && !lift)
-    {
-        return -1;
-    }
-    cost = P_AproxDistance(b->soundorg.x - a->soundorg.x,
-                           b->soundorg.y - a->soundorg.y) >> FRACBITS;
-    cost += 16;
-    if (HurtingFloor(b))
-    {
-        cost = cost * 4 + 256;
-    }
-    if (door || lift)
-    {
-        cost += 64;
-    }
-    return cost;
-}
-
-// The route from sector `from` to `to`: the first step's sector and line.
-static boolean NavPlan(int from, int to, navstep_t *first, int *length)
-{
-    int i, n;
-
-    if (nav_flags == NULL || nav_numsectors != numsectors
-     || from < 0 || to < 0 || from >= numsectors || to >= numsectors)
-    {
-        return false;
-    }
-    for (i = 0; i < numsectors; i++)
-    {
-        nav_dist[i] = INT_MAX;
-        nav_prev[i] = -1;
-        nav_prevline[i] = NULL;
-        nav_done[i] = 0;
-    }
-    nav_dist[from] = 0;
-    for (n = 0; n < numsectors; n++)
-    {
-        int cur = -1, best = INT_MAX;
-        sector_t *s;
-
-        for (i = 0; i < numsectors; i++)
-        {
-            if (!nav_done[i] && nav_dist[i] < best)
-            {
-                best = nav_dist[i];
-                cur = i;
-            }
-        }
-        if (cur < 0 || cur == to)
-        {
-            break;
-        }
-        nav_done[cur] = 1;
-        s = &sectors[cur];
-        for (i = 0; i < s->linecount; i++)
-        {
-            line_t *l = s->lines[i];
-            const int li = (int) (l - lines);
-            sector_t *other;
-            int c, o;
-
-            // a teleport line, crossed from its front
-            if (nav_tele_dest[li] >= 0 && l->frontsector == s)
-            {
-                o = nav_tele_dest[li];
-                c = 64;
-                if (!nav_done[o] && best + c < nav_dist[o])
-                {
-                    nav_dist[o] = best + c;
-                    nav_prev[o] = cur;
-                    nav_prevline[o] = l;
-                }
-                continue;
-            }
-            if (l->backsector == NULL)
-            {
-                continue;
-            }
-            other = l->frontsector == s ? l->backsector : l->frontsector;
-            o = SectorIndex(other);
-            if (o == cur || nav_done[o] || (c = WayCost(s, other, l)) < 0)
-            {
-                continue;
-            }
-            if (best + c < nav_dist[o])
-            {
-                nav_dist[o] = best + c;
-                nav_prev[o] = cur;
-                nav_prevline[o] = l;
-            }
-        }
-    }
-    if (nav_dist[to] == INT_MAX)
-    {
-        return false;
-    }
-    // walk back to the step after `from`
-    n = 0;
-    for (i = to; nav_prev[i] != from && nav_prev[i] >= 0; i = nav_prev[i])
-    {
-        if (++n > numsectors)
-        {
-            return false;
-        }
-    }
-    if (to == from)
-    {
-        first->next_sector = -1;
-        first->via = NULL;
-    }
-    else
-    {
-        first->next_sector = i;
-        first->via = nav_prevline[i];
-    }
-    *length = nav_dist[to];
-    return true;
-}
-
-// A point just past line l, going from sector `from` into the other side.
-static void PastLine(const line_t *l, const sector_t *from, fixed_t *x, fixed_t *y)
-{
-    const fixed_t mx = l->v1->x + l->dx / 2, my = l->v1->y + l->dy / 2;
-    const fixed_t len = P_AproxDistance(l->dx, l->dy);
-    fixed_t nx = -l->dy, ny = l->dx;      // to the back side
-
-    if (len > 0)
-    {
-        nx = FixedDiv(nx, len);
-        ny = FixedDiv(ny, len);
-    }
-    if (l->frontsector != from)
-    {
-        nx = -nx;
-        ny = -ny;
-    }
-    *x = mx + nx * 40;
-    *y = my + ny * 40;
 }
 
 // Co-op: bots keep to what lies near the people, and leave them the rare
@@ -1260,8 +958,7 @@ static void CompanionTicker(void)
         player_t *const p = &players[i];
         mobj_t *near = NULL;
         fixed_t dist = 0;
-        navstep_t step;
-        int length;
+        navgoal_t goal;
         boolean seen = false;
 
         if (!playeringame[i] || p->mo == NULL || p->playerstate != PST_LIVE)
@@ -1297,35 +994,114 @@ static void CompanionTicker(void)
             continue;
         }
         // no way there counts double
-        bots[i].lost += nav_numsectors == numsectors
-                     && NavPlan(SectorIndex(p->mo->subsector->sector),
-                                SectorIndex(near->subsector->sector),
-                                &step, &length) ? 1 : 2;
+        bots[i].lost += NAV_Goal(i, &goal) && goal.mo != NULL
+                     && MobjExists(goal.mo) && goal.mo->player != NULL ? 1 : 2;
         if (bots[i].lost >= 16 && P_MoveNear(p->mo, near))
         {
             mobj_t *const fog = P_SpawnMobj(p->mo->x, p->mo->y, p->mo->z, MT_TFOG);
 
             S_StartSound(fog, sfx_telept);
             bots[i].lost = 0;
-            bots[i].have_goal = false;
             bots[i].have_last = false;
-            bots[i].replan = leveltime;
+            NAV_Clear(i);
         }
     }
 }
 
-// Choose where to go when nothing is in sight: the most wanted item on
-// the map, an opponent to hunt, where one was last seen, or anywhere.
-static boolean ChooseGoal(player_t *p, bot_t *b, fixed_t *gx, fixed_t *gy)
+static boolean Avoided(const bot_t *b, const mobj_t *mo)
 {
-    mobj_t *mo = p->mo, *best = NULL;
-    int best_score = 0, i;
-    thinker_t *th;
+    int i;
 
-    for (th = thinkercap.next; th != &thinkercap; th = th->next)
+    for (i = 0; i < MAXAVOID; i++)
+    {
+        if (b->avoid[i].mo == mo && leveltime < b->avoid[i].until)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void Avoid(bot_t *b, const mobj_t *mo)
+{
+    if (mo != NULL)
+    {
+        b->avoid[b->next_avoid].mo = mo;
+        b->avoid[b->next_avoid].until = leveltime + 20 * TICRATE;
+        b->next_avoid = (b->next_avoid + 1) % MAXAVOID;
+    }
+}
+
+static int AddGoal(navgoal_t *g, int n, int max, const mobj_t *mo, int want,
+                   int maxwalk)
+{
+    if (n < max && want > 0)
+    {
+        g[n].x = mo->x;
+        g[n].y = mo->y;
+        g[n].z = mo->z;
+        g[n].mo = (mobj_t *) mo;
+        g[n].want = want;
+        g[n].maxwalk = maxwalk;
+        n++;
+    }
+    return n;
+}
+
+// Everything a bot would go for now.  Which of them it does go for is
+// decided by the walk to each (mp_nav.c): worth over distance.
+int B_CollectGoals(int playernum, navgoal_t *g, int max)
+{
+    player_t *const p = &players[playernum];
+    bot_t *const b = &bots[playernum];
+    const mobj_t *const mo = p->mo;
+    navgoal_t now;
+    const boolean had = NAV_Goal(playernum, &now);
+    // in co-op, no long walks away from the people
+    const int walk = deathmatch ? 0 : 640;
+    thinker_t *th;
+    int n = 0, i;
+
+    if (b->chase && b->enemy != NULL && MobjExists(b->enemy)
+     && b->enemy->health > 0)
+    {
+        return AddGoal(g, n, max, b->enemy, 1000, deathmatch ? 0 : 1000);
+    }
+
+    // the people, in co-op: keep up with the nearest
+    if (!deathmatch)
+    {
+        const mobj_t *best = NULL;
+        fixed_t bestd = INT_MAX;
+
+        for (i = 0; i < humans && i < MAXPLAYERS; i++)
+        {
+            const mobj_t *h = players[i].mo;
+            fixed_t d;
+
+            if (!playeringame[i] || h == NULL || players[i].playerstate != PST_LIVE)
+            {
+                continue;
+            }
+            d = P_AproxDistance(h->x - mo->x, h->y - mo->y);
+            if (d < bestd)
+            {
+                bestd = d;
+                best = h;
+            }
+        }
+        if (best != NULL
+         && (bestd > 384 * FRACUNIT
+          || (bestd > 160 * FRACUNIT && !P_CheckSight(p->mo, (mobj_t *) best))))
+        {
+            n = AddGoal(g, n, max, best, 400, 0);
+        }
+    }
+
+    for (th = thinkercap.next; th != &thinkercap && n < max - 16; th = th->next)
     {
         mobj_t *m;
-        int want, d, score;
+        int want;
 
         if (th->function.acp1 != (actionf_p1) P_MobjThinker)
         {
@@ -1333,99 +1109,89 @@ static boolean ChooseGoal(player_t *p, bot_t *b, fixed_t *gx, fixed_t *gy)
         }
         m = (mobj_t *) th;
         if (!(m->flags & MF_SPECIAL) || (want = Want(p, m)) == 0
-         || (m == b->avoid && leveltime < b->avoid_until))
+         || Avoided(b, m) || (!deathmatch && !CompanionMayTake(p, m)))
         {
             continue;
         }
-        if (!deathmatch && !CompanionMayTake(p, m))
+        if (b->flee)
         {
-            continue;
+            // badly hurt, under fire: health or nothing
+            switch (m->sprite)
+            {
+                case SPR_MEDI: case SPR_STIM: case SPR_SOUL: case SPR_MEGA:
+                case SPR_PINV: case SPR_PINS:
+                    break;
+                default:
+                    continue;
+            }
         }
-        d = P_AproxDistance(m->x - mo->x, m->y - mo->y) >> FRACBITS;
-        score = want * 1000 / (d + 400);
-        if (score > best_score)
+        // keep to what it has set out for; leave alone what a friend, or
+        // another bot, is already going for
+        if (had && now.mo == m)
         {
-            best = m;
-            best_score = score;
+            want += want / 3;
         }
-    }
-    // in deathmatch, hunt the nearest opponent when armed and well
-    if (deathmatch && p->health > 50 && BestWeapon(p, 512 * FRACUNIT) > wp_pistol)
-    {
-        for (i = 0; i < MAXPLAYERS; i++)
+        else
         {
-            mobj_t *e = players[i].mo;
-            int d, score;
+            for (i = 0; i < MAXPLAYERS; i++)
+            {
+                navgoal_t other;
 
-            if (!playeringame[i] || !Hostile(p, e))
-            {
-                continue;
-            }
-            d = P_AproxDistance(e->x - mo->x, e->y - mo->y) >> FRACBITS;
-            score = 45 * 1000 / (d + 400);
-            if (score > best_score)
-            {
-                best = e;
-                best_score = score;
+                if (i != playernum && playeringame[i] && MP_IsBot(i)
+                 && NAV_Goal(i, &other) && other.mo == m)
+                {
+                    want = MAX(want / (MP_Allies(playernum, i) ? 6 : 2), 1);
+                    break;
+                }
             }
         }
+        n = AddGoal(g, n, max, m, want, walk);
     }
-    // co-op: keep up with the nearest person at this PC
-    if (!deathmatch)
+    if (b->flee)
     {
-        for (i = 0; i < humans && i < MAXPLAYERS; i++)
-        {
-            mobj_t *h = players[i].mo;
-            int d;
-
-            if (!playeringame[i] || h == NULL || players[i].playerstate != PST_LIVE)
-            {
-                continue;
-            }
-            d = P_AproxDistance(h->x - mo->x, h->y - mo->y) >> FRACBITS;
-            if (d > 384 && 120 > best_score)
-            {
-                best = h;
-                best_score = 120;
-            }
-        }
+        return n;
     }
+
     // an enemy seen or heard lately, when well enough to go after it
-    if (b->have_last && leveltime - b->last_seen < 8 * TICRATE
-     && p->health > 40 && best_score < 120)
+    if (b->have_last && p->health > 40
+     && leveltime - b->last_seen < 12 * TICRATE && n < max)
     {
-        b->goal_mo = NULL;
-        *gx = b->last_x;
-        *gy = b->last_y;
-        return true;
+        g[n].x = b->last_x;
+        g[n].y = b->last_y;
+        g[n].z = R_PointInSubsector(b->last_x, b->last_y)->sector->floorheight;
+        g[n].mo = NULL;
+        g[n].want = 60 + b->aggression * 20;
+        g[n].maxwalk = walk;
+        n++;
     }
-    b->goal_mo = best;
-    if (best != NULL)
+    if (deathmatch)
     {
-        *gx = best->x;
-        *gy = best->y;
-        return true;
-    }
-    if (b->have_last && leveltime - b->last_seen < 15 * TICRATE)
-    {
-        *gx = b->last_x;
-        *gy = b->last_y;
-        return true;
-    }
-    if (!deathmatch && humans > 0 && players[0].mo != NULL)
-    {
-        // nothing to do near the people: stay put
-        return false;
-    }
-    if (numsectors > 0)
-    {
-        const sector_t *s = &sectors[Rand(numsectors)];
+        // hunt, when armed and well
+        if (p->health > 50 && BestWeapon(p, 512 * FRACUNIT) > wp_pistol)
+        {
+            for (i = 0; i < MAXPLAYERS; i++)
+            {
+                if (playeringame[i] && Hostile(p, players[i].mo))
+                {
+                    n = AddGoal(g, n, max, players[i].mo,
+                                25 + b->aggression * 15, 0);
+                }
+            }
+        }
+        // or else look around: a few places anywhere
+        for (i = 0; i < 6 && n < max; i++, n++)
+        {
+            const sector_t *s = &sectors[Rand(numsectors)];
 
-        *gx = s->soundorg.x;
-        *gy = s->soundorg.y;
-        return true;
+            g[n].x = s->soundorg.x;
+            g[n].y = s->soundorg.y;
+            g[n].z = s->floorheight;
+            g[n].mo = NULL;
+            g[n].want = 2 + Rand(6);
+            g[n].maxwalk = 0;
+        }
     }
-    return false;
+    return n;
 }
 
 // Whether a mobj is still in the world (taken items are removed, and
@@ -1444,111 +1210,6 @@ static boolean MobjExists(const mobj_t *m)
     return false;
 }
 
-// Follow the route to the bot's goal.  Returns false when there is none.
-// The next point on the route to the bot's goal (pressing use on doors
-// and lifts on the way); false when there is no goal or no route.
-static boolean NavTarget(player_t *p, bot_t *b, ticcmd_t *cmd,
-                         fixed_t *out_x, fixed_t *out_y)
-{
-    mobj_t *mo = p->mo;
-    sector_t *here = mo->subsector->sector;
-    const int cur = SectorIndex(here);
-    navstep_t step;
-    fixed_t tx, ty;
-    int length;
-
-    if (leveltime >= b->replan)
-    {
-        b->have_goal = ChooseGoal(p, b, &b->goal_x, &b->goal_y);
-        b->replan = leveltime + 2 * TICRATE + Rand(TICRATE);
-        b->step_time = 0;
-    }
-    if (!b->have_goal)
-    {
-        return false;
-    }
-    if (b->goal_mo != NULL)
-    {
-        // the item was taken, or the player moved
-        if (!MobjExists(b->goal_mo)
-         || ((b->goal_mo->flags & MF_SPECIAL) == 0 && b->goal_mo->player == NULL))
-        {
-            b->have_goal = false;
-            b->replan = leveltime;
-            return false;
-        }
-        b->goal_x = b->goal_mo->x;
-        b->goal_y = b->goal_mo->y;
-    }
-    // the route is worked out again on entering a sector, or each second
-    if (cur != b->step_from || leveltime >= b->step_time)
-    {
-        if (!NavPlan(cur, SectorIndex(R_PointInSubsector(b->goal_x,
-                                                         b->goal_y)->sector),
-                     &b->step, &length))
-        {
-            // no way there: something else, for a while
-            b->have_goal = false;
-            b->avoid = b->goal_mo;
-            b->avoid_until = leveltime + 20 * TICRATE;
-            b->replan = leveltime;
-            return false;
-        }
-        b->step_from = cur;
-        b->step_time = leveltime + TICRATE;
-    }
-    step = b->step;
-    if (step.next_sector < 0)
-    {
-        tx = b->goal_x;
-        ty = b->goal_y;
-        if (P_AproxDistance(tx - mo->x, ty - mo->y) < 32 * FRACUNIT)
-        {
-            b->have_goal = false;
-            b->replan = leveltime;
-        }
-    }
-    else
-    {
-        const sector_t *next = &sectors[step.next_sector];
-
-        PastLine(step.via, here, &tx, &ty);
-        // doors and lifts in the way: press use on them
-        if (P_AproxDistance(tx - mo->x, ty - mo->y) < 128 * FRACUNIT
-         && ((nav_flags[step.next_sector] & NAV_DOOR
-              && next->ceilingheight - next->floorheight < 56 * FRACUNIT)
-          || (nav_flags[step.next_sector] & NAV_LIFT
-              && next->floorheight - here->floorheight > 24 * FRACUNIT)))
-        {
-            if (leveltime % 12 == 0)
-            {
-                cmd->buttons |= BT_USE;
-            }
-        }
-    }
-    *out_x = tx;
-    *out_y = ty;
-    return true;
-}
-
-// Follow the route facing the way it goes.
-static boolean NavSteer(player_t *p, bot_t *b, ticcmd_t *cmd, int *forward,
-                        int skill)
-{
-    fixed_t tx, ty;
-    angle_t want;
-
-    if (!NavTarget(p, b, cmd, &tx, &ty))
-    {
-        return false;
-    }
-    want = R_PointToAngle2(p->mo->x, p->mo->y, tx, ty);
-    TurnTo(cmd, p, want, skills[skill].turn);
-    *forward = AngleOff(p, want) < 45 ? forwardmove[1]
-             : AngleOff(p, want) < 100 ? forwardmove[0] : 0;
-    return true;
-}
-
 // Move toward a point whatever way it faces (strafe-running): forward
 // and side moves from the direction against the facing.
 static void MoveToward(const mobj_t *mo, fixed_t tx, fixed_t ty, int speed,
@@ -1558,6 +1219,100 @@ static void MoveToward(const mobj_t *mo, fixed_t tx, fixed_t ty, int speed,
 
     *forward = FixedMul(speed * FRACUNIT, finecosine[dir >> ANGLETOFINESHIFT]) >> FRACBITS;
     *side = -(FixedMul(speed * FRACUNIT, finesine[dir >> ANGLETOFINESHIFT]) >> FRACBITS);
+}
+
+// Go on along the route: moves whatever way the bot faces, and turns to
+// where it goes unless it has something to aim at.  Returns false when
+// there is no route.
+static boolean Travel(player_t *p, bot_t *b, ticcmd_t *cmd, int skill,
+                      boolean aiming, int *forward, int *side)
+{
+    const int pn = (int) (p - players);
+    const mobj_t *mo = p->mo;
+    navgoal_t goal;
+    navresult_t r;
+    fixed_t x = 0, y = 0;
+
+    if (NAV_Goal(pn, &goal))
+    {
+        const boolean gone = goal.mo != NULL && !MobjExists(goal.mo);
+        const boolean person = goal.mo != NULL && !gone
+                            && goal.mo->player != NULL;
+
+        // taken, or gone; or next to the one it follows
+        if (gone
+         || (goal.mo != NULL && !person && !(goal.mo->flags & MF_SPECIAL)
+          && !(goal.mo->flags & MF_SHOOTABLE))
+         || (person && MP_Allies(pn, goal.mo->player - players)
+          && P_AproxDistance(goal.mo->x - mo->x, goal.mo->y - mo->y)
+             < 144 * FRACUNIT
+          && P_CheckSight(p->mo, goal.mo)))
+        {
+            NAV_Clear(pn);
+            b->ask_after = leveltime;
+        }
+    }
+    if (leveltime >= b->ask_after && !NAV_Pending(pn))
+    {
+        NAV_Request(pn);
+        b->ask_after = leveltime + (b->chase ? TICRATE : 3 * TICRATE)
+                     + Rand(TICRATE);
+    }
+
+    r = NAV_Follow(pn, &x, &y);
+    if (r == NAV_NONE)
+    {
+        if (!NAV_Pending(pn) && b->ask_after > leveltime + TICRATE / 2)
+        {
+            b->ask_after = leveltime + TICRATE / 2;
+        }
+        return false;
+    }
+    if (r == NAV_ARRIVED)
+    {
+        // here, and it is still there: not something to be had
+        Avoid(b, goal.mo);
+        NAV_Clear(pn);
+        b->have_last = false;
+        b->ask_after = leveltime;
+        return true;
+    }
+    if (r == NAV_WAIT)
+    {
+        return true;
+    }
+    if (r != NAV_MOVE)
+    {
+        // a door or a switch: that comes before the enemy, for a moment
+        cmd->angleturn = 0;
+        cmd->buttons &= ~BT_ATTACK;
+        aiming = false;
+    }
+    if (r == NAV_USE)
+    {
+        cmd->buttons |= BT_USE;
+        return true;
+    }
+    if (!aiming)
+    {
+        TurnTo(cmd, p, R_PointToAngle2(mo->x, mo->y, x, y), skills[skill].turn);
+    }
+    if (r == NAV_MOVE)
+    {
+        const fixed_t d = P_AproxDistance(x - mo->x, y - mo->y);
+
+        MoveToward(mo, x, y, d < 24 * FRACUNIT ? forwardmove[0]
+                                               : forwardmove[1], forward, side);
+    }
+    return true;
+}
+
+// Whether it can step 64 units in a direction, given against its facing.
+static boolean RoomTo(const mobj_t *mo, angle_t offset)
+{
+    const angle_t a = (mo->angle + offset) >> ANGLETOFINESHIFT;
+
+    return NAV_CanWalk(mo, mo->x + 64 * finecosine[a], mo->y + 64 * finesine[a]);
 }
 
 // A missile coming at the bot: which way to sidestep (-1 left, 1 right),
@@ -1667,7 +1422,7 @@ void MP_HeardNoise(mobj_t *emitter)
             bots[i].last_y = emitter->y;
             bots[i].last_seen = leveltime;
             bots[i].have_last = true;
-            bots[i].replan = leveltime;
+            bots[i].ask_after = MIN(bots[i].ask_after, leveltime + 5);
         }
     }
 }
@@ -1679,18 +1434,13 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
     const int skill = mp_botskill < 0 ? 0 : mp_botskill > 3 ? 3 : mp_botskill;
     mobj_t *const mo = p->mo;
     mobj_t *enemy;
-    fixed_t goal_x = 0, goal_y = 0;
-    boolean have_goal = false, following = false;
     int forward = 0, side = 0;
 
     if (gamestate != GS_LEVEL || mo == NULL || paused || menuactive)
     {
         return;
     }
-    if (nav_numsectors != numsectors)
-    {
-        NavLevelStart();
-    }
+    NAV_Ticker();
 
     // dead: respawn after a moment
     if (p->playerstate == PST_DEAD)
@@ -1701,6 +1451,9 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
             b->use_wait = 0;
         }
         b->enemy = NULL;
+        b->chase = b->flee = b->have_last = false;
+        b->ask_after = 0;
+        NAV_Clear(playernum);
         return;
     }
 
@@ -1719,7 +1472,12 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
         const weapontype_t w = BestWeapon(p, dist);
         const boolean melee = w == wp_fist || w == wp_chainsaw;
         const boolean hurt = p->health < 35 && enemy->health > p->health && !melee;
-        fixed_t ax, ay, tx, ty;
+        // a distance that suits the weapon and the character
+        const fixed_t far = (b->aggression == 2 ? 300 : b->aggression == 1 ? 600 : 900)
+                            * FRACUNIT;
+        const fixed_t near = (b->aggression == 0 ? 400 : 160) * FRACUNIT;
+        const boolean chase = !hurt && (melee || dist > far);
+        fixed_t ax, ay;
         angle_t aim;
         int dodge;
 
@@ -1749,33 +1507,40 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
             cmd->buttons |= BT_ATTACK;
         }
 
-        if (hurt && NavTarget(p, b, cmd, &tx, &ty))
+        if (hurt != b->flee || chase != b->chase)
         {
-            // badly hurt: make for health along the route, firing back
-            MoveToward(mo, tx, ty, forwardmove[1], &forward, &side);
-            following = true;
+            b->flee = hurt;
+            b->chase = chase;
+            b->ask_after = MIN(b->ask_after, leveltime + 5);
         }
-        else
+        // badly hurt: to health along the route, firing back; too far off:
+        // along the route to the enemy, not straight at it
+        if (!(hurt || chase)
+         || !Travel(p, b, cmd, skill, true, &forward, &side))
         {
-            // keep a distance that suits the weapon and the character
-            const fixed_t far = (b->aggression == 2 ? 300 : b->aggression == 1 ? 600 : 900)
-                                * FRACUNIT;
-            const fixed_t near = (b->aggression == 0 ? 400 : 160) * FRACUNIT;
-
-            if (melee || dist > far)
+            if (hurt || dist < near || (dist < 200 * FRACUNIT && w == wp_missile))
             {
-                forward = forwardmove[1];
+                forward = RoomTo(mo, ANG180) ? -forwardmove[1] : 0;
             }
-            else if (dist < near || (dist < 200 * FRACUNIT && w == wp_missile))
-            {
-                forward = -forwardmove[1];
-            }
+        }
+        if (!hurt && (!chase || dist < 900 * FRACUNIT))
+        {
             if (leveltime >= b->strafe_until)
             {
                 b->strafe_dir = Rand(3) - 1;
                 b->strafe_until = leveltime + 20 + Rand(40);
             }
-            side = b->strafe_dir * sidemove[1];
+            // not into a wall, over an edge it cannot get back up, or slime
+            if (b->strafe_dir != 0
+             && !RoomTo(mo, b->strafe_dir > 0 ? ANG270 : ANG90))
+            {
+                b->strafe_dir = RoomTo(mo, b->strafe_dir > 0 ? ANG90 : ANG270)
+                              ? -b->strafe_dir : 0;
+            }
+            if (b->strafe_dir != 0)
+            {
+                side = b->strafe_dir * sidemove[1];
+            }
         }
 
         // sidestep what is coming at it (better bots see it sooner)
@@ -1784,7 +1549,8 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
             b->dodge_dir = dodge;
             b->dodge_until = leveltime + 8 + skill * 2;
         }
-        if (leveltime < b->dodge_until)
+        if (leveltime < b->dodge_until
+         && RoomTo(mo, b->dodge_dir > 0 ? ANG270 : ANG90))
         {
             side = b->dodge_dir * sidemove[1];
         }
@@ -1798,30 +1564,20 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
     }
     else
     {
-        if (have_goal)
+        if (b->chase || b->flee)
         {
-            const angle_t want = R_PointToAngle2(mo->x, mo->y, goal_x, goal_y);
-
-            TurnTo(cmd, p, want, skills[skill].turn);
-            if (AngleOff(p, want) < 60)
-            {
-                forward = forwardmove[1];
-            }
+            b->chase = b->flee = false;
+            b->ask_after = MIN(b->ask_after, leveltime + 5);
         }
-        else if (NavSteer(p, b, cmd, &forward, skill))
+        if (!Travel(p, b, cmd, skill, false, &forward, &side))
         {
-            following = true;
-        }
-        else
-        {
-            // roam: keep a heading, change it now and then
-            if (leveltime >= b->roam_until)
+            // nowhere to go for now: have a look around
+            if (leveltime >= b->look_until)
             {
-                b->roam = mo->angle + (angle_t) (Rand(120) - 60) * ANG1;
-                b->roam_until = leveltime + 70 + Rand(140);
+                b->look = mo->angle + (angle_t) (Rand(180) - 90) * ANG1;
+                b->look_until = leveltime + TICRATE + Rand(2 * TICRATE);
             }
-            TurnTo(cmd, p, b->roam, skills[skill].turn / 2);
-            forward = forwardmove[1];
+            TurnTo(cmd, p, b->look, skills[skill].turn / 3);
         }
 
         // the best weapon for an unknown distance
@@ -1847,7 +1603,8 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
             const mobj_t *h = players[i].mo;
 
             if (playeringame[i] && h != NULL && h->health > 0
-             && P_AproxDistance(h->x - mo->x, h->y - mo->y) < 72 * FRACUNIT)
+             && P_AproxDistance(h->x - mo->x, h->y - mo->y) < 72 * FRACUNIT
+             && NAV_CanWalk(mo, 2 * mo->x - h->x, 2 * mo->y - h->y))
             {
                 MoveToward(mo, 2 * mo->x - h->x, 2 * mo->y - h->y,
                            forwardmove[1], &forward, &side);
@@ -1856,47 +1613,60 @@ void B_BuildTiccmd(ticcmd_t *cmd, int playernum)
         }
     }
 
-    // a floor that hurts ahead: turn away (a route already weighs them)
-    if (forward > 0 && !following)
+    // something that is not on the map in the way (a player, a monster, a
+    // barrel): step aside, and if that does not help, find another way
+    if (leveltime < b->detour_until)
     {
-        const fixed_t ax = mo->x + FixedMul(96 * FRACUNIT,
-                                            finecosine[mo->angle >> ANGLETOFINESHIFT]);
-        const fixed_t ay = mo->y + FixedMul(96 * FRACUNIT,
-                                            finesine[mo->angle >> ANGLETOFINESHIFT]);
-        const sector_t *ahead = R_PointInSubsector(ax, ay)->sector;
-
-        if (HurtingFloor(ahead) && !HurtingFloor(mo->subsector->sector)
-         && ahead->floorheight <= mo->z)
-        {
-            forward = 0;
-            b->roam = mo->angle + ANG180;
-            b->roam_until = leveltime + 35;
-        }
+        MoveToward(mo, b->detour_x, b->detour_y, forwardmove[1], &forward, &side);
     }
-
-    // stuck: open what is in front, then turn
-    if (forward != 0
-     && P_AproxDistance(mo->x - b->prev_x, mo->y - b->prev_y) < 2 * FRACUNIT)
+    else if ((forward != 0 || side != 0)
+          && P_AproxDistance(mo->x - b->prev_x, mo->y - b->prev_y) < 2 * FRACUNIT)
     {
         if (++b->stuck > 8)
         {
-            cmd->buttons |= BT_USE;
-        }
-        if (b->stuck > 30)
-        {
-            b->roam = mo->angle + ANG90 + (angle_t) Rand(180) * ANG1;
-            b->roam_until = leveltime + 50;
-            b->have_last = false;
-            b->have_goal = false;
-            b->avoid = b->goal_mo;
-            b->avoid_until = leveltime + 15 * TICRATE;
-            b->replan = leveltime + TICRATE;
+            // the way it was pushing
+            const angle_t dir = mo->angle
+                - R_PointToAngle2(0, 0, forward * FRACUNIT, side * FRACUNIT);
+            const angle_t turn = Rand(2) ? ANG90 : ANG270;
+            int k;
+
             b->stuck = 0;
+            for (k = 0; k < 3; k++)
+            {
+                const angle_t a = (dir + (k == 0 ? turn : k == 1 ? turn + ANG180
+                                          : ANG180)) >> ANGLETOFINESHIFT;
+
+                b->detour_x = mo->x + 48 * finecosine[a];
+                b->detour_y = mo->y + 48 * finesine[a];
+                if (NAV_CanWalk(mo, b->detour_x, b->detour_y))
+                {
+                    b->detour_until = leveltime + 8;
+                    break;
+                }
+            }
+            if (++b->stuck_times >= 2)
+            {
+                const angle_t a = dir >> ANGLETOFINESHIFT;
+                navgoal_t goal;
+
+                NAV_Blocked(mo->x + 32 * finecosine[a], mo->y + 32 * finesine[a]);
+                if (b->stuck_times >= 5 && NAV_Goal(playernum, &goal))
+                {
+                    Avoid(b, goal.mo);
+                    NAV_Clear(playernum);
+                    b->stuck_times = 0;
+                }
+                b->ask_after = leveltime;
+            }
         }
     }
     else
     {
         b->stuck = 0;
+        if (leveltime % 70 == 0)
+        {
+            b->stuck_times = 0;
+        }
     }
     b->prev_x = mo->x;
     b->prev_y = mo->y;
