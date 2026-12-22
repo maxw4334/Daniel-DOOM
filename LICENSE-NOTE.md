@@ -14,3 +14,7 @@ is GPLv3.
 
 No game data is included.  PlayStation Doom, Super NES Doom and the PC
 games are read from the player's own copies at run time.
+
+The `uzdoom` folder holds UZDoom 5.0.4 (GPLv3), a separate program built
+from its source, with the libraries it loads for sound; `uzdoom/SOURCE.txt`
+says where the source is and `uzdoom/licenses` has their licences.

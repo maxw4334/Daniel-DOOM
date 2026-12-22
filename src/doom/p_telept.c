@@ -24,7 +24,11 @@
 
 #include "s_sound.h"
 
+#include "m_misc.h"
+#include "m_random.h"
 #include "p_local.h"
+#include "mp_game.h"
+#include "tables.h"
 
 
 // Data.
@@ -134,3 +138,68 @@ EV_Teleport
     return 0;
 }
 
+// [Daniel DOOM] An exit in a deathmatch that runs to its limit (see
+// MP_ExitsOff): TRUE if it does nothing, and tells the player.
+boolean P_ExitsOff(mobj_t *thing)
+{
+    static char text[2][48];
+
+    if (!MP_ExitsOff())
+    {
+	return false;
+    }
+    if (thing->player)
+    {
+	char *const msg = text[thing->player == &players[displayplayer]];
+
+	if (MP_FragLimit() > 0)
+	    M_snprintf(msg, sizeof(text[0]), "No way out: first to %d wins",
+	               MP_FragLimit());
+	else
+	    M_snprintf(msg, sizeof(text[0]), "No way out until time is up");
+	thing->player->message = msg;
+    }
+    return true;
+}
+
+// Some exits are pits with no other way out, so a walk-over exit that does
+// nothing puts the player at a deathmatch start.
+void P_TeleportToStart(mobj_t *thing)
+{
+    const int starts = deathmatch_p - deathmatchstarts;
+    const fixed_t oldx = thing->x, oldy = thing->y, oldz = thing->z;
+    const mapthing_t *spot = NULL;
+    unsigned an;
+    mobj_t *fog;
+    int i;
+
+    if (!thing->player || starts <= 0)
+    {
+	return;
+    }
+    for (i = 0; i < 20; i++)
+    {
+	spot = &deathmatchstarts[P_Random() % starts];
+	if (P_CheckPosition(thing, spot->x << FRACBITS, spot->y << FRACBITS))
+	{
+	    break;
+	}
+    }
+    // (this also forgets the lines P_CheckPosition found there)
+    if (!P_TeleportMove(thing, spot->x << FRACBITS, spot->y << FRACBITS))
+    {
+	return;
+    }
+    thing->z = thing->floorz;
+    thing->player->viewz = thing->z + thing->player->viewheight;
+    thing->player->centering = true;
+    thing->angle = ANG45 * (spot->angle / 45);
+    thing->momx = thing->momy = thing->momz = 0;
+    thing->reactiontime = 18;
+    fog = P_SpawnMobj(oldx, oldy, oldz, MT_TFOG);
+    S_StartSound(fog, sfx_telept);
+    an = thing->angle >> ANGLETOFINESHIFT;
+    fog = P_SpawnMobj(thing->x + 20 * finecosine[an],
+                      thing->y + 20 * finesine[an], thing->z, MT_TFOG);
+    S_StartSound(fog, sfx_telept);
+}

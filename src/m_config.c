@@ -869,6 +869,7 @@ static default_t extra_defaults_list[] =
     CONFIG_VARIABLE_INT(mp_bots),
     CONFIG_VARIABLE_INT(mp_botskill),
     CONFIG_VARIABLE_INT(mp_fraglimit),
+    CONFIG_VARIABLE_INT(mp_exits),
     CONFIG_VARIABLE_INT(mp_timelimit),
     CONFIG_VARIABLE_INT(mp_monsters),
     CONFIG_VARIABLE_INT(mp_skill),

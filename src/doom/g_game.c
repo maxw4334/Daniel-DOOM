@@ -1161,7 +1161,8 @@ void G_DoLoadLevel (void)
     for (i=0 ; i<MAXPLAYERS ; i++) 
     { 
 	turbodetected[i] = false;
-	if (playeringame[i] && players[i].playerstate == PST_DEAD) 
+	if (playeringame[i] && (players[i].playerstate == PST_DEAD
+	                     || MP_FreshStart())) // [Daniel DOOM]
 	    players[i].playerstate = PST_REBORN; 
 	memset (players[i].frags,0,sizeof(players[i].frags)); 
     } 

@@ -168,7 +168,8 @@ static void SaveGameSettings(net_gamesettings_t *settings)
     //
 
     settings->teamflags = (deathmatch && M_ParmExists("-teams") ? 1 : 0)
-                        | (mp_friendlyfire ? 2 : 0);
+                        | (mp_friendlyfire ? 2 : 0)
+                        | (mp_exits ? 0 : 4);
 
     settings->lowres_turn = (M_ParmExists("-record")
                          && !M_ParmExists("-longtics"))

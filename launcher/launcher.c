@@ -1185,6 +1185,24 @@ static void DirOf(const wchar_t *path, wchar_t *dir)
     }
 }
 
+static BOOL engine_by_mods;     // the ticked mods chose it, not the player
+static BOOL engine_picked;      // the player chose it with those mods ticked
+
+// The UZDoom that comes with Daniel DOOM: uzdoom\uzdoom.exe beside it.
+static void OurEnginePath(wchar_t *out)
+{
+    _snwprintf(out, MAX_PATH, L"%s\\uzdoom\\uzdoom.exe", exedir);
+    out[MAX_PATH - 1] = 0;
+}
+
+static BOOL IsOurEngine(const wchar_t *path)
+{
+    wchar_t ours[MAX_PATH];
+
+    OurEnginePath(ours);
+    return !_wcsicmp(ours, path);
+}
+
 static int AddEngine(const wchar_t *path)
 {
     wchar_t dir[MAX_PATH], kind[64];
@@ -1229,7 +1247,14 @@ static int AddEngine(const wchar_t *path)
         kind[63] = 0;
     }
     wcscpy(engines[numengines].path, path);
-    _snwprintf(engines[numengines].name, 160, L"%s (%s)", kind, folder);
+    if (IsOurEngine(path))
+    {
+        _snwprintf(engines[numengines].name, 160, L"%s (included)", kind);
+    }
+    else
+    {
+        _snwprintf(engines[numengines].name, 160, L"%s (%s)", kind, folder);
+    }
     engines[numengines].name[159] = 0;
     return numengines++;
 }
@@ -1286,7 +1311,10 @@ static void FindEngines(void)
     engines[0].path[0] = 0;
     wcscpy(engines[0].name, L"Daniel DOOM");
 
-    // Ones picked with the ... button, then the usual places.
+    // The one that comes with it, ones picked with the ... button, then the
+    // usual places.
+    OurEnginePath(dir);
+    AddEngine(dir);
     IniGet(L"engines", saved, 8192, L"");
     for (p = wcstok_s(saved, L"|", &ctx); p != NULL; p = wcstok_s(NULL, L"|", &ctx))
     {
@@ -2400,22 +2428,61 @@ static const wchar_t *BuildCommand(void)
     return exe;
 }
 
-// A ticked .pk3 mod with DECORATE or ZScript, which Daniel DOOM loads
-// without its actors, or NULL.
+// Whether a WAD has a DECORATE or ZSCRIPT lump, or maps in UDMF.
+static BOOL WadHasActors(const wchar_t *path)
+{
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL,
+                           OPEN_EXISTING, 0, NULL);
+    unsigned char head[12];
+    unsigned char *dir = NULL;
+    DWORD got = 0, num, at, i;
+    BOOL found = FALSE;
+
+    if (f == INVALID_HANDLE_VALUE)
+    {
+        return FALSE;
+    }
+    if (ReadFile(f, head, 12, &got, NULL) && got == 12
+     && (!memcmp(head, "PWAD", 4) || !memcmp(head, "IWAD", 4)))
+    {
+        num = head[4] | head[5] << 8 | head[6] << 16 | (DWORD) head[7] << 24;
+        at = head[8] | head[9] << 8 | head[10] << 16 | (DWORD) head[11] << 24;
+        if (num < 1000000 && (dir = malloc(num * 16 + 1)) != NULL
+         && SetFilePointer(f, (LONG) at, NULL, FILE_BEGIN) == at
+         && ReadFile(f, dir, num * 16, &got, NULL) && got == num * 16)
+        {
+            for (i = 0; i < num && !found; i++)
+            {
+                const char *name = (const char *) dir + i * 16 + 8;
+
+                found = !_strnicmp(name, "ZSCRIPT", 8)
+                     || !_strnicmp(name, "DECORATE", 8)
+                     || !_strnicmp(name, "TEXTMAP", 8);
+            }
+        }
+    }
+    free(dir);
+    CloseHandle(f);
+    return found;
+}
+
+// A ticked mod with DECORATE or ZScript, which Daniel DOOM loads without
+// its actors, or NULL.
 static const mod_t *ActorMod(void)
 {
     int i;
 
     for (i = 0; i < nummods; i++)
     {
-        if (mods[i].on && IsPk(mods[i].file) && !IsPk7(mods[i].file))
+        if (mods[i].on && !IsDeh(mods[i].file) && !IsPk7(mods[i].file))
         {
             if (mods[i].zscript < 0)
             {
                 wchar_t path[MAX_PATH];
 
                 ModPath(&mods[i], path);
-                mods[i].zscript = ZipHasActors(path);
+                mods[i].zscript = IsPk(mods[i].file) ? ZipHasActors(path)
+                                                     : WadHasActors(path);
             }
             if (mods[i].zscript)
             {
@@ -2621,6 +2688,8 @@ static void SaveSettings(void)
         IniSet(L"game", games[g].path);
     }
     IniSet(L"engine", engines[CurrentEngine()].path);
+    IniSetInt(L"engine_by_mods", engine_by_mods);
+    IniSetInt(L"engine_picked", engine_picked);
     ver = (int) SendMessageW(w_version, CB_GETCURSEL, 0, 0);
     IniSet(L"version", ver >= 0 && v[ver].label != NULL ? v[ver].name : L"");
     CurrentLevel(map);
@@ -2646,9 +2715,278 @@ static void SaveSettings(void)
     IniSet(L"args", args);
 }
 
+// ---------------------------------------------------------------------
+// The included UZDoom gets the settings made in Daniel DOOM: a file of
+// console commands beside it, which it runs when they have changed (so
+// that what is changed in UZDoom's own menus stays).
+
+static char *cfg_text[2];       // daniel-doom.cfg and default.cfg
+
+static const char *CfgFind(const char *name)
+{
+    const size_t n = strlen(name);
+    int i;
+
+    for (i = 0; i < 2; i++)
+    {
+        const char *p = cfg_text[i];
+
+        while (p != NULL && *p)
+        {
+            if (!strncmp(p, name, n) && (p[n] == ' ' || p[n] == '\t'))
+            {
+                return p + n + strspn(p + n, " \t");
+            }
+            p = strchr(p, '\n');
+            if (p != NULL)
+            {
+                p++;
+            }
+        }
+    }
+    return NULL;
+}
+
+static int CfgInt(const char *name, int def)
+{
+    const char *p = CfgFind(name);
+
+    return p != NULL && *p != '"' ? atoi(p) : def;
+}
+
+static double CfgFloat(const char *name, double def)
+{
+    const char *p = CfgFind(name);
+
+    return p != NULL && *p != '"' ? atof(p) : def;
+}
+
+// UZDoom's name of a key, from the scan code in the config.
+static const char *KeyName(int code)
+{
+    static const char *const names[] = {
+        NULL, NULL, "1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "=",
+        "backspace", "tab", "q", "w", "e", "r", "t", "y", "u", "i", "o", "p",
+        "[", "]", "enter", "ctrl", "a", "s", "d", "f", "g", "h", "j", "k", "l",
+        ";", "'", NULL, "shift", "\\", "z", "x", "c", "v", "b", "n",
+        "m", ",", ".", "/", "rshift", "kp*", "alt", "space", "capslock", "f1",
+        "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "pause",
+        "scroll", "home", "uparrow", "pgup", "kp-", "leftarrow", "kp5",
+        "rightarrow", "kp+", "end", "downarrow", "pgdn", "ins", "del", NULL,
+        NULL, NULL, "f11", "f12"
+    };
+
+    return code > 0 && code < (int) (sizeof(names) / sizeof(names[0]))
+         ? names[code] : NULL;
+}
+
+// ... and of a controller button, from the one a joyb_ setting names.
+static const char *PadName(const char *setting)
+{
+    static const char *const names[] = {
+        "pad_a", "pad_b", "pad_x", "pad_y", "pad_back", "guide", "pad_start",
+        "lthumb", "rthumb", "lshoulder", "rshoulder", "dpadup", "dpaddown",
+        "dpadleft", "dpadright"
+    };
+    char phys[40];
+    int b = CfgInt(setting, -1);
+
+    if (b < 0)
+    {
+        return NULL;
+    }
+    snprintf(phys, 40, "joystick_physical_button%d", b);
+    b = CfgInt(phys, -1);
+    return b == 21 ? "ltrigger" : b == 22 ? "rtrigger"
+         : b >= 0 && b < 15 ? names[b] : NULL;
+}
+
+static void WriteBind(char *out, size_t max, const char *key, const char *cmd)
+{
+    const size_t n = strlen(out);
+
+    if (key != NULL && n + 64 < max)
+    {
+        snprintf(out + n, max - n, "bind \"%s\" \"%s\"\r\n",
+                  !strcmp(key, "\\") ? "\\\\" : key, cmd);
+    }
+}
+
+static void WriteSet(char *out, size_t max, const char *cvar, double value)
+{
+    const size_t n = strlen(out);
+
+    if (n + 64 < max)
+    {
+        snprintf(out + n, max - n, "%s %g\r\n", cvar, value);
+    }
+}
+
+// Write the commands to OUT.
+static void EngineSettings(char *out, size_t max)
+{
+    static const struct { const char *setting, *cmd; } keys[] = {
+        {"key_up", "+forward"}, {"key_alt_up", "+forward"},
+        {"key_down", "+back"}, {"key_alt_down", "+back"},
+        {"key_strafeleft", "+moveleft"}, {"key_alt_strafeleft", "+moveleft"},
+        {"key_straferight", "+moveright"}, {"key_alt_straferight", "+moveright"},
+        {"key_left", "+left"}, {"key_right", "+right"},
+        {"key_strafe", "+strafe"}, {"key_speed", "+speed"},
+        {"key_fire", "+attack"}, {"key_use", "+use"}, {"key_jump", "+jump"},
+        {"key_crouch", "+crouch"}, {"key_lookup", "+lookup"},
+        {"key_lookdown", "+lookdown"}, {"key_lookcenter", "centerview"},
+        {"key_weapon1", "slot 1"}, {"key_weapon2", "slot 2"},
+        {"key_weapon3", "slot 3"}, {"key_weapon4", "slot 4"},
+        {"key_weapon5", "slot 5"}, {"key_weapon6", "slot 6"},
+        {"key_weapon7", "slot 7"}, {"key_weapon8", "slot 8"},
+        {"key_prevweapon", "weapprev"}, {"key_nextweapon", "weapnext"},
+        {"key_toggleautorun", "toggle cl_run"}, {"key_map_toggle", "togglemap"},
+    };
+    static const struct { const char *setting, *cmd; } mouse[] = {
+        {"mouseb_fire", "+attack"}, {"mouseb_use", "+use"},
+        {"mouseb_forward", "+forward"}, {"mouseb_backward", "+back"},
+        {"mouseb_strafe", "+strafe"}, {"mouseb_speed", "+speed"},
+        {"mouseb_jump", "+jump"}, {"mouseb_strafeleft", "+moveleft"},
+        {"mouseb_straferight", "+moveright"},
+        {"mouseb_prevweapon", "weapprev"}, {"mouseb_nextweapon", "weapnext"},
+    };
+    static const char *const mousenames[] = {
+        "mouse1", "mouse2", "mouse3", "mwheelup", "mwheeldown", "mouse4", "mouse5"
+    };
+    static const struct { const char *setting, *cmd; } pad[] = {
+        {"joyb_fire", "+attack"}, {"joyb_use", "+use"},
+        {"joyb_jump", "+jump"}, {"joyb_crouch", "+crouch"},
+        {"joyb_speed", "+speed"}, {"joyb_strafe", "+strafe"},
+        {"joyb_strafeleft", "+moveleft"}, {"joyb_straferight", "+moveright"},
+        {"joyb_prevweapon", "weapprev"}, {"joyb_nextweapon", "weapnext"},
+        {"joyb_menu_activate", "menu_main"}, {"joyb_toggle_automap", "togglemap"},
+    };
+    const double accel = CfgFloat("mouse_acceleration", 2.0);
+    // Doom turns 8/65536 of a circle for each count at sensitivity 5;
+    // UZDoom 16 for each at 1.  Half of the speed-up of fast moves goes in,
+    // as UZDoom has none.
+    const double scale = 0.05 * (accel > 1.0 ? (1.0 + accel) / 2.0 : 1.0);
+    const char *sf;
+    char path[MAX_PATH];
+    int i;
+
+    out[0] = 0;
+    for (i = 0; i < (int) (sizeof(keys) / sizeof(keys[0])); i++)
+    {
+        WriteBind(out, max, KeyName(CfgInt(keys[i].setting, 0)), keys[i].cmd);
+    }
+    for (i = 0; i < (int) (sizeof(mouse) / sizeof(mouse[0])); i++)
+    {
+        const int b = CfgInt(mouse[i].setting, -1);
+
+        WriteBind(out, max, b >= 0 && b < 7 ? mousenames[b] : NULL, mouse[i].cmd);
+    }
+    for (i = 0; i < (int) (sizeof(pad) / sizeof(pad[0])); i++)
+    {
+        WriteBind(out, max, PadName(pad[i].setting), pad[i].cmd);
+    }
+    WriteSet(out, max, "m_sensitivity_x",
+             (CfgInt("mouse_sensitivity", 5) + 5) * scale);
+    WriteSet(out, max, "m_sensitivity_y",
+             (CfgInt("mouse_sensitivity_y", 5) + 5) * scale);
+    WriteSet(out, max, "invertmouse", CfgInt("mouse_y_invert", 0));
+    WriteSet(out, max, "freelook", CfgInt("crispy_mouselook", 1) != 0);
+    WriteSet(out, max, "cl_run", CfgInt("joyb_speed", 0) >= 20
+                              || CfgInt("key_speed", 0) >= 128);
+    WriteSet(out, max, "snd_sfxvolume", CfgInt("sfx_volume", 8) / 15.0);
+    WriteSet(out, max, "snd_musicvolume", CfgInt("music_volume", 8) / 15.0);
+    WriteSet(out, max, "vid_vsync", CfgInt("crispy_vsync", 1) != 0);
+    WriteSet(out, max, "vid_maxfps", CfgInt("crispy_fpslimit", 0));
+    WriteSet(out, max, "vid_preferbackend", CfgInt("vid_vulkan", 1) ? 1 : 0);
+    WriteSet(out, max, "vk_hdr", CfgInt("vid_hdr", 0) != 0);
+    WriteSet(out, max, "vk_hdr_paperwhite", CfgInt("vid_hdr_paperwhite", 200));
+    WriteSet(out, max, "vid_fullscreen", CfgInt("fullscreen", 1) != 0);
+    WriteSet(out, max, "crosshair", CfgInt("crispy_crosshair", 0) != 0 ? 2 : 0);
+    // the same SoundFont, by its whole path
+    sf = CfgFind("fsynth_sf_path");
+    if (sf != NULL && *sf == '"' && sf[1] != '"')
+    {
+        const size_t n = strcspn(sf + 1, "\"\r\n");
+        size_t k, len = strlen(out);
+
+        if (n < sizeof(path) && len + n + 64 < max)
+        {
+            memcpy(path, sf + 1, n);
+            path[n] = 0;
+            for (k = 0; k < n; k++)
+            {
+                path[k] = path[k] == '\\' ? '/' : path[k];
+            }
+            snprintf(out + len, max - len,
+                      "snd_mididevice -5\r\nfluid_patchset \"%s\"\r\n", path);
+        }
+    }
+}
+
+static BOOL WriteAll(const wchar_t *path, const char *text)
+{
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    DWORD wrote = 0;
+
+    if (f == INVALID_HANDLE_VALUE)
+    {
+        return FALSE;
+    }
+    WriteFile(f, text, (DWORD) strlen(text), &wrote, NULL);
+    CloseHandle(f);
+    return wrote == strlen(text);
+}
+
+// Before the included UZDoom starts: TRUE if it has settings to take over.
+static BOOL PrepareOurEngine(void)
+{
+    static char text[16384];
+    static const wchar_t *const cfgs[2] = {L"daniel-doom.cfg", L"default.cfg"};
+    wchar_t path[MAX_PATH];
+    char *old;
+    DWORD n;
+    BOOL changed = FALSE;
+    int i;
+
+    // Its settings and saves stay in its own folder.
+    _snwprintf(path, MAX_PATH, L"%s\\uzdoom\\uzdoom_portable.ini", exedir);
+    if (!FileExists(path))
+    {
+        WriteAll(path, "[GlobalSettings]\r\nqueryiwad=false\r\n");
+        changed = TRUE;
+    }
+    for (i = 0; i < 2; i++)
+    {
+        _snwprintf(path, MAX_PATH, L"%s\\%s", exedir, cfgs[i]);
+        cfg_text[i] = ReadAll(path, &n);
+    }
+    if (cfg_text[0] != NULL || cfg_text[1] != NULL)
+    {
+        EngineSettings(text, sizeof(text));
+        _snwprintf(path, MAX_PATH, L"%s\\uzdoom\\daniel-settings.cfg", exedir);
+        old = ReadAll(path, &n);
+        if (old == NULL || strcmp(old, text) != 0)
+        {
+            changed = WriteAll(path, text);
+        }
+        free(old);
+    }
+    else
+    {
+        changed = FALSE;
+    }
+    free(cfg_text[0]);
+    free(cfg_text[1]);
+    cfg_text[0] = cfg_text[1] = NULL;
+    return changed;
+}
+
 static void Play(void)
 {
     const wchar_t *exe;
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    wchar_t dir[MAX_PATH];
 
     if (CurrentGame() >= 0 && games[CurrentGame()].mission == M_ALPHAS)
     {
@@ -2656,9 +2994,6 @@ static void Play(void)
         return;
     }
     exe = BuildCommand();
-    STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
-    wchar_t dir[MAX_PATH];
 
     if (exe == NULL)
     {
@@ -2677,6 +3012,11 @@ static void Play(void)
         return;
     }
     SaveSettings();
+    if (CurrentEngine() > 0 && IsOurEngine(engines[CurrentEngine()].path)
+     && PrepareOurEngine())
+    {
+        Append(L"+exec daniel-settings.cfg", FALSE);
+    }
     wcscpy(dir, exedir);
     if (CurrentEngine() > 0)
     {
@@ -2873,6 +3213,43 @@ static void MatchEngine(void)
     if (e >= 0)
     {
         SendMessageW(w_engine, CB_SETCURSEL, e, 0);
+    }
+}
+
+// The ticked mods need UZDoom: switch to it, and back once they are not
+// ticked any more.  Only a change made here is taken back: an engine the
+// player picked stays.
+
+static void MatchEngineToMods(void)
+{
+    const int g = CurrentGame();
+    BOOL need = FALSE;
+    int i;
+
+    if (g < 0 || games[g].mission == M_ALPHAS || IS_ALPHA(games[g].mission)
+     || games[g].mission == M_SNES || IS_CART(games[g].mission)
+     || games[g].mission == M_IPK3)
+    {
+        return;         // MatchEngine has the say
+    }
+    need = ActorMod() != NULL;
+    for (i = 0; i < nummods; i++)
+    {
+        need = need || (mods[i].on && IsPk7(mods[i].file));
+    }
+    if (!need)
+    {
+        engine_picked = FALSE;
+    }
+    if (need && CurrentEngine() == 0 && !engine_picked && numengines > 1)
+    {
+        SendMessageW(w_engine, CB_SETCURSEL, 1, 0);
+        engine_by_mods = TRUE;
+    }
+    else if (!need && engine_by_mods)
+    {
+        SendMessageW(w_engine, CB_SETCURSEL, 0, 0);
+        engine_by_mods = FALSE;
     }
 }
 
@@ -3232,6 +3609,9 @@ static void CreateControls(void)
                         NULL);
     (void) sel;
     FillGames(want_game);
+    engine_by_mods = IniInt(L"engine_by_mods", 0) && CurrentEngine() > 0;
+    engine_picked = IniInt(L"engine_picked", 0);
+    MatchEngineToMods();
     GameChanged(want_version, want_level);
     SetFocus(numgames > 0 ? w_play : w_quit);
 }
@@ -3321,6 +3701,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                  && ((lv->uNewState ^ lv->uOldState) & LVIS_STATEIMAGEMASK))
                 {
                     mods[lv->iItem].on = ListView_GetCheckState(w_mods, lv->iItem);
+                    MatchEngineToMods();
                     GameChanged(NULL, NULL);
                 }
             }
@@ -3340,12 +3721,15 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                     if (HIWORD(wp) == CBN_SELCHANGE)
                     {
                         MatchEngine();
+                        MatchEngineToMods();
                         GameChanged(NULL, NULL);
                     }
                     return 0;
                 case ID_ENGINE:
                     if (HIWORD(wp) == CBN_SELCHANGE)
                     {
+                        engine_by_mods = FALSE;
+                        engine_picked = TRUE;
                         GameChanged(NULL, NULL);
                     }
                     return 0;

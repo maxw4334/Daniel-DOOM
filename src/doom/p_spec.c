@@ -833,6 +833,11 @@ P_CrossSpecialLinePtr
 	
       case 52:
 	// EXIT!
+	if (P_ExitsOff(thing)) // [Daniel DOOM]
+	{
+	    P_TeleportToStart(thing);
+	    break;
+	}
 	G_ExitLevel ();
 	break;
 	
@@ -916,6 +921,11 @@ P_CrossSpecialLinePtr
 	
       case 124:
 	// Secret EXIT
+	if (P_ExitsOff(thing)) // [Daniel DOOM]
+	{
+	    P_TeleportToStart(thing);
+	    break;
+	}
 	psxsecretmap = line->tag; // [Daniel DOOM] PSX: tag = map
 	G_SecretExitLevel ();
 	break;
@@ -1248,7 +1258,7 @@ void P_PlayerInSpecialSector (player_t* player)
 	if (!(leveltime&0x1f))
 	    P_DamageMobj (player->mo, NULL, NULL, 20);
 
-	if (player->health <= 10)
+	if (player->health <= 10 && !MP_ExitsOff())
 	    G_ExitLevel();
 	break;
 			

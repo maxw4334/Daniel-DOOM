@@ -2101,7 +2101,6 @@ static void M_DrawCrispnessTextItem(int y, const char *item, const char *value, 
 // machine, co-op or deathmatch, and the rules.
 enum
 {
-    mp_sep_players,
     mp_row_mode,
     mp_row_humans,
     mp_row_layout,
@@ -2110,6 +2109,7 @@ enum
     mp_row_teams,
     mp_row_frag,
     mp_row_time,
+    mp_row_exits,
     mp_row_friendly,
     mp_row_monsters,
     mp_row_skill,
@@ -2165,6 +2165,7 @@ static void MP_Time(int choice)
     mp_timelimit = MP_StepList(mp_timelimit, time_limits, arrlen(time_limits), choice);
 }
 static void MP_TeamSplit(int choice) { (void) choice; mp_teamsplit = !mp_teamsplit; }
+static void MP_Exits(int choice) { (void) choice; mp_exits = !mp_exits; }
 static void MP_Friendly(int choice) { (void) choice; mp_friendlyfire = !mp_friendlyfire; }
 static void MP_Monsters(int choice) { (void) choice; mp_monsters = !mp_monsters; }
 static void MP_Skill(int choice) { mp_skill = MP_Step(mp_skill, choice, 5); }
@@ -2333,7 +2334,6 @@ static void MP_Setup(int choice);
 
 static menuitem_t MultiMenu[] =
 {
-    {-1,"",0,'\0'},
     {3,"",	MP_Mode,'g'},
     {3,"",	MP_Humans,'p'},
     {3,"",	MP_Layout,'l'},
@@ -2342,6 +2342,7 @@ static menuitem_t MultiMenu[] =
     {3,"",	MP_TeamSplit,'e'},
     {3,"",	MP_Frag,'f'},
     {3,"",	MP_Time,'t'},
+    {3,"",	MP_Exits,'x'},
     {3,"",	MP_Friendly,'r'},
     {3,"",	MP_Monsters,'o'},
     {3,"",	MP_Skill,'s'},
@@ -2568,7 +2569,6 @@ static void M_DrawMultiplayer(void)
     }
     M_DrawCrispnessHeader("Multiplayer");
 
-    M_DrawCrispnessSeparator(mp_sep_players, "Players");
     M_DrawCrispnessTextItem(mp_row_mode, "Game", modes[mp_mode % 5], true);
     if (mp_humans > 1)
         M_snprintf(text, sizeof(text), "%d (split screen)", mp_humans);
@@ -2596,6 +2596,11 @@ static void M_DrawMultiplayer(void)
     else
         M_StringCopy(text, "None", sizeof(text));
     M_DrawCrispnessTextItem(mp_row_time, "Time Limit", text, dm);
+    // without a limit the exits are the only end
+    M_DrawCrispnessTextItem(mp_row_exits, "Exits End the Match",
+                            mp_exits || (mp_fraglimit <= 0 && mp_timelimit <= 0)
+                            ? "Yes" : "No",
+                            dm && (mp_fraglimit > 0 || mp_timelimit > 0));
     M_DrawCrispnessTextItem(mp_row_friendly, "Friendly Fire",
                             mp_friendlyfire ? "On" : "Off",
                             mp_mode == 0 || mp_mode >= 3);
@@ -4774,13 +4779,21 @@ static boolean M_ShortRow(const menu_t *menu, int item)
 #endif
 }
 
+static int M_RowHeight(const menu_t *menu, int item)
+{
+    // The main menu has two more rows than Doom's: closer together, they
+    // stay clear of the status bar.
+    return menu == &MainDef ? (M_ShortRow(menu, item) ? 9 : LINEHEIGHT - 1)
+                            : M_ShortRow(menu, item) ? 11 : LINEHEIGHT;
+}
+
 static int M_ItemY(const menu_t *menu, int item)
 {
     int i, y = menu->y;
 
     for (i = 0; i < item; ++i)
     {
-        y += M_ShortRow(menu, i) ? 11 : LINEHEIGHT;
+        y += M_RowHeight(menu, i);
     }
     return y;
 }
@@ -4815,7 +4828,7 @@ int M_TouchTap(float wx, float wy)
         const int top = text ? currentMenu->y + CRISPY_LINEHEIGHT * i - 1
                              : M_ItemY(currentMenu, i);
         const int height = text ? CRISPY_LINEHEIGHT
-                         : M_ShortRow(currentMenu, i) ? 11 : LINEHEIGHT;
+                         : M_RowHeight(currentMenu, i);
 
         if (y >= top && y < top + height)
         {

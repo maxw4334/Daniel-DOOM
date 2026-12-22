@@ -58,7 +58,7 @@ Up/Down recall earlier lines, PgUp/PgDn scroll. `HELP` lists everything:
 | `pos`, `tp X Y [ANGLE]`, `fps` | where you are; go somewhere; FPS counter |
 | `pad` | the gamepad as SDL sees it, what each button is bound to, and whether DualSense trigger effects get through |
 | `fov [DEGREES]` | field of view, 60 to 130 (Doom's own is 90); also in Crispness, page 1 |
-| `daniel-doom.exe` with no arguments (Windows; also `-launcher`, and Options > Change Game) | pick game, version, level, skill, renderer, monster options and mods (with load order); keyboard, mouse or Xbox controller. **Engine** runs the choice in Daniel DOOM or hands it to GZDoom / UZDoom (found in the launcher's folder, Downloads, Desktop or Program Files, or picked with **...**), for `.pk3` mods and `.ipk3` games such as PSX DOOM CE that Daniel DOOM can not run yet |
+| `daniel-doom.exe` with no arguments (Windows; also `-launcher`, and Options > Change Game) | pick game, version, level, skill, renderer, monster options and mods (with load order); keyboard, mouse or Xbox controller. **Engine** runs the choice in Daniel DOOM or in the UZDoom that comes with it (or another GZDoom / UZDoom, found or picked with **...**); ticking a mod with DECORATE or ZScript (Brutal Doom, MyHouse) switches to it by itself, with the keys, controller, mouse, sound and HDR settings carried over |
 | Options > Crispness, page 6 | hardware look, each part on its own: colors (true / palette), texture filter, anisotropic filter, light falloff, look up/down (true 3D / sheared), sky (dome / tiled), sprites in floors |
 | `-nolauncher` | start without the launcher |
 | `-viewtest FILE` | for each `X Y ANGLE [PITCH]` line, stand there and save `VT0000.png`..., then quit (renderer comparisons) |
@@ -83,6 +83,11 @@ Windows on ARM64 (e.g. Surface Pro X / Snapdragon), with llvm-mingw:
     export LLVM_MINGW=/path/to/llvm-mingw-<version>-ucrt-ubuntu-x86_64
     win-deps-arm64/setup.sh   # SDL2, SDL2_mixer, FluidSynth for aarch64
     ./build-windows-arm64.sh  # -> build-winarm/src/daniel-doom.exe
+
+The UZDoom for mods is built from its own source, with the small patch in
+`tools/uzdoom`:
+
+    LLVM_MINGW=/path/to/llvm-mingw tools/uzdoom/build.sh x86_64   # or aarch64
 
 ## Testing
 

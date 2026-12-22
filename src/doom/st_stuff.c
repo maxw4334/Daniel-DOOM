@@ -2527,6 +2527,10 @@ void ST_DrawScoreboard(int view_y, int view_h)
     int order[MAXPLAYERS], n = 0, rows, step, i, j, y, place = 0;
     char text[64];
 
+    if (menuactive)
+    {
+        return;     // it would show through the menu
+    }
     for (i = 0; i < MAXPLAYERS; i++)
     {
         if (playeringame[i])

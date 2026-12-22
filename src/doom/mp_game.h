@@ -30,6 +30,7 @@ extern int mp_bots;         // 0 .. MAXPLAYERS - mp_humans
 extern int mp_botskill;     // 0 easy .. 3 nightmare
 extern int mp_fraglimit;    // 0 none
 extern int mp_timelimit;    // minutes, 0 none (deathmatch)
+extern int mp_exits;        // deathmatch: exits end it, limits or not
 extern int mp_monsters;     // monsters in deathmatch
 extern int mp_skill;        // sk_baby .. sk_nightmare
 extern int mp_map;          // episode * 100 + map
@@ -86,7 +87,10 @@ int MP_Suicides(int playernum);
 int MP_Rank(int playernum);     // 1 = leading
 void MP_Ticker(void);           // frag limit
 void MP_SetNetFragLimit(int limit); // a LAN game's, from the host
-void MP_SetNetTeams(int flags); // and its teams (1) and friendly fire (2)
+void MP_SetNetTeams(int flags); // and its teams (1), friendly fire (2),
+                                // exits do not end the match (4)
+boolean MP_ExitsOff(void);      // the map's exits do not end this game
+boolean MP_FreshStart(void);    // each map starts with a pistol
 // the campaign so far: every level finished since the game was started
 typedef struct
 {

@@ -1949,7 +1949,8 @@ void A_BossDeath (mobj_t* mo)
 	}
     }
 	
-    G_ExitLevel ();
+    if (!MP_ExitsOff()) // [Daniel DOOM]
+	G_ExitLevel ();
 }
 
 
@@ -2124,7 +2125,8 @@ void A_BrainExplode (mobj_t* mo)
 
 void A_BrainDie (mobj_t*	mo)
 {
-    G_ExitLevel ();
+    if (!MP_ExitsOff()) // [Daniel DOOM]
+	G_ExitLevel ();
 }
 
 void A_BrainSpit (mobj_t*	mo)

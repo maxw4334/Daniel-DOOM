@@ -643,4 +643,8 @@ EV_Teleport
   int		side,
   mobj_t*	thing );
 
+// [Daniel DOOM] exits in a deathmatch that runs to its limit
+boolean P_ExitsOff(mobj_t *thing);
+void P_TeleportToStart(mobj_t *thing);
+
 #endif

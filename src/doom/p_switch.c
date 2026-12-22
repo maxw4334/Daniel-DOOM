@@ -447,6 +447,7 @@ P_UseSpecialLine
 	
       case 11:
 	// Exit level
+	if (P_ExitsOff(thing)) break; // [Daniel DOOM]
 	P_ChangeSwitchTexture(line,0);
 	G_ExitLevel ();
 	break;
@@ -519,6 +520,7 @@ P_UseSpecialLine
 	
       case 51:
 	// Secret EXIT
+	if (P_ExitsOff(thing)) break; // [Daniel DOOM]
 	P_ChangeSwitchTexture(line,0);
 	psxsecretmap = line->tag; // [Daniel DOOM] PSX: tag = map
 	G_SecretExitLevel ();

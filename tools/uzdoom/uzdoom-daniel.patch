@@ -1,0 +1,318 @@
+diff --git a/libraries/ZVulkan/include/zvulkan/vulkanswapchain.h b/libraries/ZVulkan/include/zvulkan/vulkanswapchain.h
+index 6c5e97d..72c4277 100644
+--- a/libraries/ZVulkan/include/zvulkan/vulkanswapchain.h
++++ b/libraries/ZVulkan/include/zvulkan/vulkanswapchain.h
+@@ -10,7 +10,7 @@ class VulkanSurfaceCapabilities
+ {
+ public:
+ 	VkSurfaceCapabilitiesKHR Capabilites = { };
+-#ifdef WIN32
++#ifdef _WIN32
+ 	VkSurfaceCapabilitiesFullScreenExclusiveEXT FullScreenExclusive = { VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_FULL_SCREEN_EXCLUSIVE_EXT };
+ #else
+ 	struct { void* pNext = nullptr; VkBool32 fullScreenExclusiveSupported = 0; } FullScreenExclusive;
+diff --git a/libraries/ZVulkan/src/vulkanswapchain.cpp b/libraries/ZVulkan/src/vulkanswapchain.cpp
+index 299913d..81245df 100644
+--- a/libraries/ZVulkan/src/vulkanswapchain.cpp
++++ b/libraries/ZVulkan/src/vulkanswapchain.cpp
+@@ -152,7 +152,7 @@ bool VulkanSwapChain::CreateSwapchain(int width, int height, int imageCount, boo
+ 	imageCount = std::max(caps.Capabilites.minImageCount, (uint32_t)imageCount);
+ 
+ 	VkSwapchainCreateInfoKHR swapChainCreateInfo = { VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR };
+-#ifdef WIN32
++#ifdef _WIN32
+ 	VkSurfaceFullScreenExclusiveInfoEXT exclusiveInfo = { VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT };
+ 	VkSurfaceFullScreenExclusiveWin32InfoEXT exclusiveWin32Info = { VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_WIN32_INFO_EXT };
+ #endif
+@@ -185,7 +185,7 @@ bool VulkanSwapChain::CreateSwapchain(int width, int height, int imageCount, boo
+ 	swapChainCreateInfo.clipped = VK_TRUE; // Applications SHOULD set this value to VK_TRUE if they do not expect to read back the content of presentable images before presenting them or after reacquiring them, and if their fragment shaders do not have any side effects that require them to run for all pixels in the presentable image
+ 	swapChainCreateInfo.oldSwapchain = swapchain;
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ 	if (exclusivefullscreen)
+ 	{
+ 		swapChainCreateInfo.pNext = &exclusiveInfo;
+@@ -207,7 +207,7 @@ bool VulkanSwapChain::CreateSwapchain(int width, int height, int imageCount, boo
+ 		return false;
+ 	}
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ 	if (exclusivefullscreen)
+ 	{
+ 		result = vkAcquireFullScreenExclusiveModeEXT(device->device, swapchain);
+@@ -292,12 +292,12 @@ VulkanSurfaceCapabilities VulkanSwapChain::GetSurfaceCapabilities(bool exclusive
+ 	VulkanSurfaceCapabilities caps;
+ 
+ 	VkPhysicalDeviceSurfaceInfo2KHR surfaceInfo = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SURFACE_INFO_2_KHR };
+-#ifdef WIN32
++#ifdef _WIN32
+ 	VkSurfaceFullScreenExclusiveInfoEXT exclusiveInfo = { VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT };
+ 	VkSurfaceFullScreenExclusiveWin32InfoEXT exclusiveWin32Info = { VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_WIN32_INFO_EXT };
+ #endif
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ 	if (exclusivefullscreen)
+ 	{
+ 		exclusiveInfo.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_APPLICATION_CONTROLLED_EXT;
+@@ -311,7 +311,7 @@ VulkanSurfaceCapabilities VulkanSwapChain::GetSurfaceCapabilities(bool exclusive
+ 	{
+ 		const void** next = &surfaceInfo.pNext;
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ 		if (exclusivefullscreen && device->SupportsExtension(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME))
+ 		{
+ 			*next = &exclusiveInfo;
+@@ -325,7 +325,7 @@ VulkanSurfaceCapabilities VulkanSwapChain::GetSurfaceCapabilities(bool exclusive
+ 		VkSurfaceCapabilities2KHR caps2 = { VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_2_KHR };
+ 		next = const_cast<const void**>(&caps2.pNext);
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ 		if (exclusivefullscreen && device->SupportsExtension(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME))
+ 		{
+ 			*next = &caps.FullScreenExclusive;
+@@ -346,7 +346,7 @@ VulkanSurfaceCapabilities VulkanSwapChain::GetSurfaceCapabilities(bool exclusive
+ 			VulkanError("vkGetPhysicalDeviceSurfaceCapabilitiesKHR failed");
+ 	}
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ 	if (exclusivefullscreen && device->SupportsExtension(VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME))
+ 	{
+ 		const void** next = &surfaceInfo.pNext;
+diff --git a/libraries/ZWidget/include/zwidget/window/window.h b/libraries/ZWidget/include/zwidget/window/window.h
+index 2a66bfa..52e3847 100644
+--- a/libraries/ZWidget/include/zwidget/window/window.h
++++ b/libraries/ZWidget/include/zwidget/window/window.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <vector>
+ #include <memory>
+ #include <string>
+ #include <functional>
+diff --git a/libraries/ZWidget/src/window/win32/win32_util.h b/libraries/ZWidget/src/window/win32/win32_util.h
+index 06f8954..45768f4 100644
+--- a/libraries/ZWidget/src/window/win32/win32_util.h
++++ b/libraries/ZWidget/src/window/win32/win32_util.h
+@@ -5,6 +5,7 @@
+ #ifndef WINVER
+ #define WINVER 0x0605
+ #endif
++#include <string>
+ #include <Windows.h>
+ #include <Shlobj.h>
+ #include <stdexcept>
+diff --git a/libraries/ZWidget/src/window/window.cpp b/libraries/ZWidget/src/window/window.cpp
+index 095311f..a1d4468 100644
+--- a/libraries/ZWidget/src/window/window.cpp
++++ b/libraries/ZWidget/src/window/window.cpp
+@@ -108,7 +108,7 @@ std::unique_ptr<DisplayBackend> DisplayBackend::TryCreateBackend()
+ 	return backend;
+ }
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ 
+ #include "win32/win32_display_backend.h"
+ 
+diff --git a/libraries/cppdap/CMakeLists.txt b/libraries/cppdap/CMakeLists.txt
+index a20152d..91847a6 100644
+--- a/libraries/cppdap/CMakeLists.txt
++++ b/libraries/cppdap/CMakeLists.txt
+@@ -139,7 +139,7 @@ set(CPPDAP_LIST
+ # OS libraries
+ ###########################################################
+ if(CMAKE_SYSTEM_NAME MATCHES "Windows")
+-    set(CPPDAP_OS_LIBS WS2_32)
++    set(CPPDAP_OS_LIBS ws2_32)
+     set(CPPDAP_OS_EXE_EXT ".exe")
+ elseif(CMAKE_SYSTEM_NAME MATCHES "Linux")
+     set(CPPDAP_OS_LIBS pthread)
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 486f041..8cd609f 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -50,7 +50,7 @@ endif()
+ 
+ if( WIN32 )
+ 	set( PROJECT_LIBRARIES
+-		Xinput
++		xinput1_4
+ 		advapi32
+ 		comctl32
+ 		comdlg32
+@@ -383,8 +383,10 @@ endif()
+ if (NOT ${TARGET_ARCHITECTURE} MATCHES "arm" )
+ 	set (PLAT_WIN32_SOURCES ${PLAT_WIN32_SOURCES} common/platform/win32/i_crash.cpp )
+ endif()
+-if (MSVC AND ${TARGET_ARCHITECTURE} MATCHES "arm")
++if (WIN32 AND ${TARGET_ARCHITECTURE} MATCHES "arm")
+ 	set (PLAT_WIN32_SOURCES ${PLAT_WIN32_SOURCES} common/platform/win32/i_crash_arm.cpp )
++endif()
++if (MSVC AND ${TARGET_ARCHITECTURE} MATCHES "arm")
+ 	add_definitions( -DNO_SSE -D__ARM__ -DRAPIDJSON_ENDIAN=RAPIDJSON_LITTLEENDIAN)
+ endif()
+ 
+diff --git a/src/common/rendering/vulkan/renderer/vk_postprocess.cpp b/src/common/rendering/vulkan/renderer/vk_postprocess.cpp
+index ba10bab..3d302ba 100644
+--- a/src/common/rendering/vulkan/renderer/vk_postprocess.cpp
++++ b/src/common/rendering/vulkan/renderer/vk_postprocess.cpp
+@@ -45,6 +45,9 @@
+ #include "i_time.h"
+ #include "g_levellocals.h"
+ 
++// How bright white is with HDR on, in nits
++CVAR(Int, vk_hdr_paperwhite, 200, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
++
+ EXTERN_CVAR(Int, gl_dither_bpc)
+ 
+ VkPostprocess::VkPostprocess(VulkanRenderDevice* fb) : fb(fb)
+@@ -287,7 +290,7 @@ void VkPostprocess::DrawPresentTexture(const IntRect &box, bool applyGamma, bool
+ 
+ 	if (applyGamma && fb->GetFramebufferManager()->SwapChain->Format().colorSpace == VK_COLOR_SPACE_EXTENDED_SRGB_LINEAR_EXT && !screenshot)
+ 	{
+-		uniforms.HdrMode = 1;
++		uniforms.HdrMode = clamp<int>(vk_hdr_paperwhite, 80, 1000);
+ 	}
+ 	else
+ 	{
+diff --git a/src/common/scripting/jit/jit_runtime.cpp b/src/common/scripting/jit/jit_runtime.cpp
+index 9065426..3290b51 100644
+--- a/src/common/scripting/jit/jit_runtime.cpp
++++ b/src/common/scripting/jit/jit_runtime.cpp
+@@ -25,7 +25,7 @@
+ #include "jit.h"
+ #include "jitintern.h"
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ #include <DbgHelp.h>
+ #include <psapi.h>
+ #else
+@@ -91,7 +91,7 @@ static void *AllocJitMemory(size_t size)
+ 	}
+ }
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ 
+ #define UWOP_PUSH_NONVOL 0
+ #define UWOP_ALLOC_LARGE 1
+@@ -765,7 +765,7 @@ void JitRelease()
+ 	{
+ 		RtlDeleteFunctionTable((PRUNTIME_FUNCTION)p);
+ 	}
+-#elif !defined(WIN32)
++#elif !defined(_WIN32)
+ 	for (auto p : JitFrames)
+ 	{
+ 		__deregister_frame(p);
+@@ -824,7 +824,7 @@ static int CaptureStackTrace(int max_frames, void **out_frames)
+ 	}
+ 	return frame;
+ 
+-#elif defined(WIN32)
++#elif defined(_WIN32)
+ 	// JIT isn't supported here, so just do nothing.
+ 	return 0;//return RtlCaptureStackBackTrace(0, min(max_frames, 32), out_frames, nullptr);
+ #else
+@@ -832,7 +832,7 @@ static int CaptureStackTrace(int max_frames, void **out_frames)
+ #endif
+ }
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ class NativeSymbolResolver
+ {
+ public:
+diff --git a/src/common/thirdparty/gain_analysis.cpp b/src/common/thirdparty/gain_analysis.cpp
+index a31538f..2371a16 100644
+--- a/src/common/thirdparty/gain_analysis.cpp
++++ b/src/common/thirdparty/gain_analysis.cpp
+@@ -103,7 +103,7 @@
+ // for each filter:
+ // [0] 48 kHz, [1] 44.1 kHz, [2] 32 kHz, [3] 24 kHz, [4] 22050 Hz, [5] 16 kHz, [6] 12 kHz, [7] is 11025 Hz, [8] 8 kHz
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ #ifndef __GNUC__
+ #pragma warning ( disable : 4305 )
+ #pragma warning ( disable : 4244 )
+@@ -149,7 +149,7 @@ static const Float_t ABButter[][2 * BUTTER_ORDER + 1] = {
+ 
+ };
+ 
+-#ifdef WIN32
++#ifdef _WIN32
+ #ifndef __GNUC__
+ #pragma warning ( default : 4305 )
+ #endif
+diff --git a/src/common/utility/parallel_for.h b/src/common/utility/parallel_for.h
+index 246737c..7ded438 100644
+--- a/src/common/utility/parallel_for.h
++++ b/src/common/utility/parallel_for.h
+@@ -50,7 +50,9 @@ inline void parallel_for(const Index first, const Index last, const Index step,
+ template <typename Index, typename Function>
+ inline void parallel_for(const Index first, const Index last, const Index step, const Function& function)
+ {
++#if defined(_OPENMP) && !defined(__MINGW32__)
+ #pragma omp parallel for
++#endif
+ 	for (Index i = first; i < last; i += step)
+ 	{
+ 		function(i);
+diff --git a/src/win32/zdoom.rc b/src/win32/zdoom.rc
+index 8971dc9..2faa1bd 100644
+--- a/src/win32/zdoom.rc
++++ b/src/win32/zdoom.rc
+@@ -288,7 +288,7 @@ END
+ // Generated from the TEXTINCLUDE 3 resource.
+ //
+ #ifndef NO_MANIFEST
+-   CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "..\\common\\platform\\win32\\manifest.xml"
++   CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "../common/platform/win32/manifest.xml"
+ #endif
+ 
+ /////////////////////////////////////////////////////////////////////////////
+diff --git a/wadsrc/static/menudef.txt b/wadsrc/static/menudef.txt
+index 60c07e8..55cb4f3 100644
+--- a/wadsrc/static/menudef.txt
++++ b/wadsrc/static/menudef.txt
+@@ -1454,6 +1454,7 @@ OptionMenu "vkoptions"
+ 	StaticText ""
+ 	TextField "$VKMNU_DEVICE", vk_device
+ 	Option "$VKMNU_HDR",       vk_hdr, OnOff
++	Slider "HDR paper white (nits)", vk_hdr_paperwhite, 80, 1000, 10, 0
+ }
+ 
+ OptionValue "SpriteShadowModes"
+diff --git a/wadsrc/static/shaders/pp/present.fp b/wadsrc/static/shaders/pp/present.fp
+index 53d6400..371cc81 100644
+--- a/wadsrc/static/shaders/pp/present.fp
++++ b/wadsrc/static/shaders/pp/present.fp
+@@ -72,6 +72,11 @@ vec4 ApplyHdrMode(vec4 c)
+ 	if (HdrMode == 0)
+ 		return c;
+ 
++	// Above 1 it is the brightness of white in nits (vk_hdr_paperwhite);
++	// scRGB has 1.0 at 80 nits.
++	if (HdrMode > 1)
++		return vec4(pow(c.rgb, vec3(2.2)) * float(HdrMode) / 80.0, c.a);
++
+ 	return vec4(sRGBtoscRGBLinear(c.rgb), c.a);
+ }
+ 
+@@ -81,6 +86,7 @@ void main()
+ 	color = texture(InputTexture, UVOffset + TexCoord * UVScale);
+ 	color = ApplyGamma(color);
+ 	color = ApplyHdrMode(color);
+-	color = Dither(color);
++	if (HdrMode <= 1) // 8-bit steps would show in linear light
++		color = Dither(color);
+ 	FragColor = color;
+ }

@@ -54,6 +54,7 @@ int mp_bots = 3;
 int mp_botskill = 1;
 int mp_fraglimit = 20;
 int mp_timelimit = 0;
+int mp_exits = 1;
 int mp_monsters = 0;
 int mp_skill = sk_medium;
 int mp_map = 1;
@@ -74,6 +75,7 @@ static int deaths[MAXPLAYERS];
 static boolean teams;       // a team game is on
 static int team_of[MAXPLAYERS];     // 0 red, 1 blue
 static boolean net_friendlyfire = true;
+static boolean net_exitsoff;
 
 extern gameaction_t gameaction;
 
@@ -101,6 +103,7 @@ void MP_BindVariables(void)
     M_BindIntVariable("mp_botskill", &mp_botskill);
     M_BindIntVariable("mp_fraglimit", &mp_fraglimit);
     M_BindIntVariable("mp_timelimit", &mp_timelimit);
+    M_BindIntVariable("mp_exits", &mp_exits);
     M_BindIntVariable("mp_monsters", &mp_monsters);
     M_BindIntVariable("mp_skill", &mp_skill);
     M_BindIntVariable("mp_map", &mp_map);
@@ -212,6 +215,7 @@ void MP_SetNetTeams(int flags)
         team_of[i] = i & 1;
     }
     net_friendlyfire = (flags & 2) != 0;
+    net_exitsoff = (flags & 4) != 0;
     SetTeams((flags & 1) != 0);
 }
 
@@ -632,6 +636,22 @@ void MP_SetNetFragLimit(int limit)
 int MP_FragLimit(void)
 {
     return active ? mp_fraglimit : netgame ? net_fraglimit : 0;
+}
+
+// With "Exits End the Match" off in the Multiplayer menu (the host's, in a
+// LAN game), a deathmatch with a limit runs to that limit.
+boolean MP_ExitsOff(void)
+{
+    return deathmatch && !demoplayback
+        && (MP_FragLimit() > 0 || timelimit > 0)
+        && (active ? !mp_exits : netgame && net_exitsoff);
+}
+
+// ... and every map is a new match: nobody keeps weapons from the last one.
+boolean MP_FreshStart(void)
+{
+    return deathmatch && !demoplayback
+        && (active ? !mp_exits : netgame && net_exitsoff);
 }
 
 void MP_Ticker(void)
