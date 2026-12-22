@@ -65,6 +65,7 @@
 #include "m_menu.h"
 #include "mp_game.h"
 #include "d_loop.h"
+#include "net_client.h" // [Daniel DOOM] the lobby
 #include "i_glvideo.h" // [Daniel DOOM] I_GL_Active()
 #include "i_vkvideo.h" // [Daniel DOOM] Vulkan presenter, HDR
 #include "m_gfxmenu.h"
@@ -1645,9 +1646,12 @@ void M_DrawMainMenu(void)
     V_DrawPatchDirect(94, 2,
                       W_CacheLumpName(DEH_String("M_DOOM"), PU_CACHE));
 
-    // [Daniel DOOM] Display, in text, on a short last row (not on
-    // Android, where the game always fills the screen)
-#ifndef __ANDROID__
+    // [Daniel DOOM] Multiplayer and Display, in text, on short last rows
+    // (no Display on Android, where the game always fills the screen)
+#ifdef __ANDROID__
+    M_WriteText(MainDef.x, M_ItemY(&MainDef, MainDef.numitems - 1) + 1,
+                "Multiplayer");
+#else
     {
         static const char *const names[3] =
             { "Windowed", "Fullscreen", "Exclusive" };
@@ -2260,6 +2264,18 @@ static void MP_Address(int choice)
     M_StringCopy(mp_addr, mp_address ? mp_address : "", sizeof(mp_addr));
     mp_addr_enter = true;
     I_StartTextInput(0, 0, 0, 0);
+#ifdef __ANDROID__
+    SDL_StartTextInput();       // brings up the phone's keyboard
+#endif
+}
+
+static void StopAddress(void)
+{
+    mp_addr_enter = false;
+    I_StopTextInput();
+#ifdef __ANDROID__
+    SDL_StopTextInput();
+#endif
 }
 
 static boolean M_AddressResponder(const event_t *ev, int key)
@@ -2270,12 +2286,10 @@ static boolean M_AddressResponder(const event_t *ev, int key)
     switch (key)
     {
         case KEY_ESCAPE:
-            mp_addr_enter = false;
-            I_StopTextInput();
+            StopAddress();
             return true;
         case KEY_ENTER:
-            mp_addr_enter = false;
-            I_StopTextInput();
+            StopAddress();
             if (mp_addr[0])
             {
                 MP_JoinAddress(mp_addr);
@@ -2510,6 +2524,14 @@ static void M_Multiplayer(int choice)
     M_SetupNextMenu(&MultiDef);
 }
 
+#ifdef __ANDROID__
+#define THIS_PC "this phone"
+#define AT_THIS_PC "on this phone"
+#else
+#define THIS_PC "this PC"
+#define AT_THIS_PC "at this PC"
+#endif
+
 static void M_DrawMultiplayer(void)
 {
     static const char *const modes[] = {"Co-op", "Deathmatch", "Altdeath",
@@ -2520,10 +2542,20 @@ static void M_DrawMultiplayer(void)
         "Hey, not too rough", "Hurt me plenty", "Ultra-Violence",
         "Nightmare!"};
     const boolean dm = mp_mode != 0;
-    char text[32];
+    char text[64];
     const char *lump = MP_MapLump(mp_map);
 
     M_DrawCrispnessBackground();
+    if (mp_addr_enter && I_Touch_Enabled())
+    {
+        // the phone's keyboard covers the lower half
+        M_DrawCrispnessHeader("Join by Address");
+        M_WriteText(48, 24, "The host's waiting room shows it:");
+        M_snprintf(text, sizeof(text), "%s_", mp_addr);
+        M_WriteText(48, 42, text);
+        M_WriteText(48, 60, "The keyboard's Enter joins.");
+        return;
+    }
     M_DrawCrispnessHeader("Multiplayer");
 
     M_DrawCrispnessSeparator(mp_sep_players, "Players");
@@ -2532,7 +2564,7 @@ static void M_DrawMultiplayer(void)
         M_snprintf(text, sizeof(text), "%d (split screen)", mp_humans);
     else
         M_StringCopy(text, "1", sizeof(text));
-    M_DrawCrispnessTextItem(mp_row_humans, "Players at this PC", text, true);
+    M_DrawCrispnessTextItem(mp_row_humans, "Players " AT_THIS_PC, text, true);
     M_DrawCrispnessTextItem(mp_row_layout, "Two Players",
                             mp_splitlayout ? "Side by side" : "Top and bottom",
                             mp_humans == 2);
@@ -2541,7 +2573,7 @@ static void M_DrawMultiplayer(void)
     M_DrawCrispnessTextItem(mp_row_botskill, "Bot Skill",
                             botskills[mp_botskill & 3], mp_bots > 0);
 
-    M_DrawCrispnessTextItem(mp_row_teams, "Players at this PC are",
+    M_DrawCrispnessTextItem(mp_row_teams, "Players " AT_THIS_PC " are",
                             mp_teamsplit ? "On both teams" : "One team",
                             mp_mode >= 3 && mp_humans > 1);
     if (mp_fraglimit > 0)
@@ -2562,7 +2594,7 @@ static void M_DrawMultiplayer(void)
     M_DrawCrispnessTextItem(mp_row_skill, "Skill", skills[mp_skill % 5], true);
     M_DrawCrispnessTextItem(mp_row_map, "Map", lump ? lump : "-", true);
 
-    M_DrawCrispnessGoto(mp_row_start, "Start Game (this PC)");
+    M_DrawCrispnessGoto(mp_row_start, "Start Game (" THIS_PC ")");
     M_DrawCrispnessGoto(mp_row_host, "Host LAN Game");
     M_DrawCrispnessGoto(mp_row_join, "Join LAN Game");
     {
@@ -2582,6 +2614,113 @@ static void M_DrawMultiplayer(void)
     }
 
     dp_translation = NULL;
+}
+
+// [Daniel DOOM] A LAN game's waiting room (see Lobby in d_net.c)
+void M_DrawLobby(const char *address)
+{
+    const net_waitdata_t *const w = &net_client_wait_data;
+    const boolean host = w->is_controller;
+    char text[96];
+    int i, y = 24;
+
+    M_DrawCrispnessBackground();
+    M_DrawCrispnessHeader("LAN Game");
+    M_WriteText(0, 0, crstr[CR_GREY]);
+    if (!net_client_received_wait_data)
+    {
+        M_WriteText(48, y, "Joining...");
+        return;
+    }
+
+    M_snprintf(text, sizeof(text), "%sPlayers: %d of %d", crstr[CR_GOLD],
+               w->num_players, w->max_players);
+    M_WriteText(48, y, text);
+    y += 12;
+    for (i = 0; i < w->num_players; i++, y += 9)
+    {
+        const boolean me = i == w->consoleplayer;
+
+        M_snprintf(text, sizeof(text), "%s%d. %.16s%s",
+                   crstr[me ? CR_GREEN : CR_GREY], i + 1, w->player_names[i],
+                   me ? " (you)" : "");
+        M_WriteText(48, y, text);
+        if (!me)
+        {
+            M_snprintf(text, sizeof(text), "%.21s", i == 0 ? "host" : w->player_addrs[i]);
+            M_WriteText(206, y, text);
+        }
+    }
+    y = 24 + 12 + 9 * 8 + 6;
+    M_WriteText(0, 0, crstr[CR_GREY]);
+
+    if (memcmp(net_local_wad_sha1sum, w->wad_sha1sum, sizeof(sha1_digest_t)))
+    {
+        M_WriteText(48, y, "Your WADs are not the host's:");
+        M_WriteText(48, y + 9, "the game will go out of step.");
+    }
+    else if (memcmp(net_local_deh_sha1sum, w->deh_sha1sum, sizeof(sha1_digest_t)))
+    {
+        M_WriteText(48, y, "Your patches or version are not the host's:");
+        M_WriteText(48, y + 9, "the game may go out of step.");
+    }
+    else if (host && address != NULL)
+    {
+        M_WriteText(48, y, "Others choose Join LAN Game, or Join by");
+        M_snprintf(text, sizeof(text), "Address with %s%s",
+                   crstr[CR_GOLD], address);
+        M_WriteText(48, y + 9, text);
+    }
+    y += 26;
+    M_WriteText(0, 0, crstr[CR_GREY]);
+
+    if (!host)
+    {
+        M_WriteText(48, y, "Waiting for the host to start the game.");
+    }
+    else if (I_Touch_Visible())
+    {
+        M_WriteText(48, y, "OK starts the game with everyone here.");
+    }
+    else
+    {
+        M_WriteText(48, y, "Enter, or a controller's fire, starts");
+        M_WriteText(48, y + 9, "the game with everyone here.");
+    }
+    M_WriteText(48, y + 20, I_Touch_Visible() ? "BACK leaves."
+                            : "Escape, or a controller's back, leaves.");
+    dp_translation = NULL;
+}
+
+// 1: start the game, -1: leave
+int M_LobbyResponder(const event_t *ev)
+{
+    static boolean held = true;     // a button still down from the menu
+
+    if (ev->type == ev_joystick)
+    {
+        const boolean start = joybfire >= 0 && (ev->data1 & (1 << joybfire));
+        const boolean back = !start && ((ev->data1 & JOY_MENU_BACK_BIT)
+                          || (joybuse >= 0 && (ev->data1 & (1 << joybuse))));
+        const boolean was = held;
+
+        held = start || back;
+        return was ? 0 : start ? 1 : back ? -1 : 0;
+    }
+    if (ev->type != ev_keydown)
+    {
+        return 0;
+    }
+    if (ev->data1 == KEY_ENTER || ev->data1 == ' ' || ev->data1 == key_menu_forward)
+    {
+        return 1;
+    }
+    return ev->data1 == KEY_ESCAPE ? -1 : 0;
+}
+
+boolean M_TypingAddress(void)
+{
+    return mp_addr_enter;
 }
 
 static void M_DrawCrispness5(void)
@@ -4619,10 +4758,11 @@ static void M_DrawOPLDev(void)
 static boolean M_ShortRow(const menu_t *menu, int item)
 {
     return (menu == &OptionsDef && item >= changegame)
-#ifndef __ANDROID__
-        || (menu == &MainDef && item >= menu->numitems - 2)
+#ifdef __ANDROID__
+        || (menu == &MainDef && item >= menu->numitems - 1);
+#else
+        || (menu == &MainDef && item >= menu->numitems - 2);
 #endif
-        ;
 }
 
 static int M_ItemY(const menu_t *menu, int item)
@@ -4634,6 +4774,51 @@ static int M_ItemY(const menu_t *menu, int item)
         y += M_ShortRow(menu, i) ? 11 : LINEHEIGHT;
     }
     return y;
+}
+
+// Pages of text rows, 10 pixels tall.
+static boolean M_TextPage(const menu_t *menu)
+{
+    return menu == CrispnessMenus[crispness_cur]
+        || menu == &LaunchDef || menu == &MultiDef
+        || menu == &PlayerSetupDef || menu == &CalibDef;
+}
+
+// [Daniel DOOM] A tap on the screen (0 to 1 across the window): the row
+// there is selected; true if it can be used, with Enter.
+int M_TouchTap(float wx, float wy)
+{
+    int i, x, y;
+
+    if (!menuactive || messageToPrint || saveStringEnter || mp_addr_enter
+     || consoleactive)
+    {
+        return false;
+    }
+    I_WindowToScreen(wx, wy, &x, &y);
+    if (x < currentMenu->x - 32 || x > ORIGWIDTH)
+    {
+        return false;
+    }
+    for (i = 0; i < currentMenu->numitems; i++)
+    {
+        const boolean text = M_TextPage(currentMenu);
+        const int top = text ? currentMenu->y + CRISPY_LINEHEIGHT * i - 1
+                             : M_ItemY(currentMenu, i);
+        const int height = text ? CRISPY_LINEHEIGHT
+                         : M_ShortRow(currentMenu, i) ? 11 : LINEHEIGHT;
+
+        if (y >= top && y < top + height)
+        {
+            if (currentMenu->menuitems[i].status <= 0)
+            {
+                return false;
+            }
+            itemOn = i;
+            return true;
+        }
+    }
+    return false;
 }
 
 void M_Drawer (void)
@@ -4750,10 +4935,7 @@ void M_Drawer (void)
 
     
     // DRAW SKULL
-    if (currentMenu == CrispnessMenus[crispness_cur]
-     || currentMenu == &LaunchDef || currentMenu == &MultiDef
-     || currentMenu == &PlayerSetupDef
-     || currentMenu == &CalibDef) // [Daniel DOOM]
+    if (M_TextPage(currentMenu)) // [Daniel DOOM]
     {
 	char item[4];
 	M_snprintf(item, sizeof(item), "%s>", whichSkull ? crstr[CR_NONE] : crstr[CR_DARK]);
@@ -4891,9 +5073,9 @@ void M_Init (void)
     }
 
 #ifdef __ANDROID__
-    // [Daniel DOOM] No Display item on Android (always full screen), and
-    // no Multiplayer yet: they are the last two rows
-    MainDef.numitems -= 2;
+    // [Daniel DOOM] No Display item on Android (always full screen): it is
+    // the last row
+    MainDef.numitems--;
     MainDef.y += 8;
 #endif
 

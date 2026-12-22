@@ -260,6 +260,25 @@ void I_HandleKeyboardEvent(SDL_Event *sdlevent)
     switch (sdlevent->type)
     {
         case SDL_KEYDOWN:
+#ifdef __ANDROID__
+            // [Daniel DOOM] While text is typed, SDL reports a real
+            // keyboard's key twice at once: made from the text, and itself.
+            {
+                static SDL_Keycode last;
+                static Uint32 last_time;
+                const Uint32 now = sdlevent->key.timestamp;
+                const boolean twice = SDL_IsTextInputActive()
+                                   && sdlevent->key.keysym.sym == last
+                                   && now - last_time < 40;
+
+                last = twice ? 0 : sdlevent->key.keysym.sym;
+                last_time = now;
+                if (twice)
+                {
+                    break;
+                }
+            }
+#endif
             event.type = ev_keydown;
             event.data1 = TranslateKey(&sdlevent->key.keysym);
             event.data2 = GetLocalizedKey(&sdlevent->key.keysym);

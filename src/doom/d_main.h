@@ -38,6 +38,12 @@ void D_PageDrawer (void);
 void D_AdvanceDemo (void);
 void D_DoAdvanceDemo (void);
 void D_StartTitle (void);
+
+// [Daniel DOOM] the game's window, opened once
+void D_OpenWindow (void);
+
+// a LAN game's waiting room is up (d_net.c)
+extern boolean in_lobby;
  
 //
 // GLOBAL VARIABLES

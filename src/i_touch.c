@@ -46,6 +46,8 @@ int (*I_Touch_MenuMode) (void);
 // finale).
 int (*I_Touch_StartScreen) (void);
 int (*I_Touch_Typing) (void);
+// A tap in a menu, on none of the buttons.
+int (*I_Touch_MenuTap) (float x, float y);
 
 // On Android always; elsewhere with -touch (a Windows tablet, or testing).
 static int enabled;
@@ -93,7 +95,7 @@ static button_t buttons[NUM_BUTTONS] = {
     [B_NO]    = {"N",    SHAPE_TEXT,  1},
 };
 
-enum { ROLE_NONE, ROLE_STICK, ROLE_TURN, ROLE_BUTTON };
+enum { ROLE_NONE, ROLE_STICK, ROLE_TURN, ROLE_BUTTON, ROLE_TAP };
 
 #define MAX_FINGERS 10
 
@@ -104,6 +106,7 @@ typedef struct
     int button;        // ROLE_BUTTON
     int turns;         // also turns when dragged (FIRE)
     float x, y;        // last position, pixels
+    float moved;       // ROLE_TAP: how far, pixels
 } finger_t;
 
 static finger_t fingers[MAX_FINGERS];
@@ -235,6 +238,11 @@ static void Layout(void)
 #undef PLACE
 }
 
+int I_Touch_Enabled(void)
+{
+    return enabled;
+}
+
 int I_Touch_Visible(void)
 {
     return (enabled || external) && visible;
@@ -266,7 +274,20 @@ void I_Touch_Init(SDL_Renderer *r)
     window = NULL;
     OutputSize(&width, &height);
     Layout();
-    visible = SDL_NumJoysticks() == 0;
+    {
+        // hidden from the start only for a real controller (a phone's
+        // tilt sensor counts as a joystick)
+        int i;
+
+        visible = 1;
+        for (i = 0; i < SDL_NumJoysticks(); i++)
+        {
+            if (SDL_IsGameController(i))
+            {
+                visible = 0;
+            }
+        }
+    }
 }
 
 void I_Touch_InitWindow(SDL_Window *w)
@@ -376,7 +397,7 @@ static void ReleaseAll(void)
 
 static int MenuMode(void)
 {
-    return I_Touch_MenuMode != NULL && I_Touch_MenuMode();
+    return I_Touch_MenuMode != NULL ? I_Touch_MenuMode() : 0;
 }
 
 static void CheckMode(void)
@@ -394,6 +415,17 @@ static void CheckMode(void)
 // Touch events
 //
 
+// Which buttons are there: in play, in menus, and in a LAN game's waiting
+// room BACK (mode 2) and the host's OK (mode 3).
+static int Shown(int b)
+{
+    if (menumode >= 2)
+    {
+        return b == B_BACK || (b == B_OK && menumode == 3);
+    }
+    return buttons[b].menu == menumode;
+}
+
 static int ButtonAt(float x, float y)
 {
     int i, best = -1;
@@ -403,7 +435,7 @@ static int ButtonAt(float x, float y)
     {
         float dx, dy, d, reach;
 
-        if (buttons[i].menu != menumode)
+        if (!Shown(i))
         {
             continue;
         }
@@ -482,6 +514,11 @@ static void FingerDown(const SDL_TouchFingerEvent *t)
             f->button = B_OK;
             PressButton(B_OK);
         }
+        else
+        {
+            f->role = ROLE_TAP;     // on a menu's row, maybe
+            f->moved = 0;
+        }
     }
     else if (x < width * 0.4f && stick_finger < 0)
     {
@@ -529,6 +566,10 @@ static void FingerMotion(const SDL_TouchFingerEvent *t)
         turn_x += x - f->x;
         turn_y += y - f->y;
     }
+    else if (f->role == ROLE_TAP)
+    {
+        f->moved += fabsf(x - f->x) + fabsf(y - f->y);
+    }
 
     f->x = x;
     f->y = y;
@@ -550,6 +591,12 @@ static void FingerUp(const SDL_TouchFingerEvent *t)
     {
         stick_finger = -1;
         stick_dx = stick_dy = 0;
+    }
+    if (f->role == ROLE_TAP && f->moved < 4 * unit && I_Touch_MenuTap != NULL
+     && I_Touch_MenuTap(f->x / width, f->y / height))
+    {
+        PostKey(KEY_ENTER, 1);
+        PostKey(KEY_ENTER, 0);
     }
     f->role = ROLE_NONE;
 }
@@ -854,7 +901,7 @@ void I_Touch_Draw(void)
         button_t *b = &buttons[i];
         int on = b->down || (i == B_RUN && running);
 
-        if (b->menu != menumode)
+        if (!Shown(i))
         {
             continue;
         }

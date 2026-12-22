@@ -58,6 +58,8 @@ extern int SCREENWIDTH;
 extern int SCREENHEIGHT;
 extern int NONWIDEWIDTH; // [crispy] non-widescreen SCREENWIDTH
 extern int WIDESCREENDELTA; // [crispy] horizontal widescreen offset
+// [Daniel DOOM] A place in the window (0 to 1) on the 320x200 screen.
+void I_WindowToScreen (float wx, float wy, int *x, int *y);
 void I_GetScreenDimensions (void); // [crispy] re-calculate WIDESCREENDELTA
 void I_ToggleVsync (void); // [crispy] calls native SDL vsync toggle
 

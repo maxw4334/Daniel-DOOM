@@ -22,5 +22,8 @@
 
 extern net_module_t net_sdl_module;
 
+// [Daniel DOOM] This machine's address on its network, for others to type.
+boolean NET_SDL_LocalAddress(char *buffer, int buffer_len);
+
 #endif /* #ifndef NET_SDL_H */
 

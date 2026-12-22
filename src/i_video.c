@@ -658,6 +658,29 @@ void I_GetEvent(void)
     }
 }
 
+// [Daniel DOOM] The picture is as large as fits the window, centred.
+void I_WindowToScreen(float wx, float wy, int *x, int *y)
+{
+    int w = 1, h = 1;
+    float pw, ph;
+
+    if (screen != NULL)
+    {
+        SDL_GetWindowSize(screen, &w, &h);
+    }
+    pw = w;
+    ph = pw * actualheight / SCREENWIDTH;
+    if (ph > h)
+    {
+        ph = h;
+        pw = ph * SCREENWIDTH / actualheight;
+    }
+    wx = (wx * w - (w - pw) / 2) / pw;
+    wy = (wy * h - (h - ph) / 2) / ph;
+    *x = (int) (wx * SCREENWIDTH * ORIGWIDTH / NONWIDEWIDTH) - WIDESCREENDELTA;
+    *y = (int) (wy * ORIGHEIGHT);
+}
+
 //
 // I_StartTic
 //
@@ -2010,8 +2033,10 @@ static void SetVideoMode(void)
                        "unavailable (%s), trying OpenGL\n", I_GL_FailReason());
                 I_GL_DisableVulkan();
                 SDL_DestroyWindow(screen);
-                window_flags = (window_flags & ~I_VK_WindowFlags())
-                             | I_GL_WindowFlags();
+                window_flags &= ~I_VK_WindowFlags();
+#ifndef __ANDROID__
+                window_flags |= I_GL_WindowFlags();
+#endif
                 screen = SDL_CreateWindow(NULL, x, y, w, h, window_flags);
                 if (screen == NULL)
                 {
@@ -2022,7 +2047,12 @@ static void SetVideoMode(void)
                                          LORES(actualheight));
                 I_InitWindowTitle();
                 I_InitWindowIcon();
+#ifdef __ANDROID__
+                // phones have no desktop OpenGL: on to software
+                vk_unavailable = true;
+#else
                 ok = I_GL_Init(screen, crispy->vsync && !singletics);
+#endif
             }
             if (!ok)
             {

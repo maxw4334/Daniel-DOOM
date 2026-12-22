@@ -367,6 +367,11 @@ net_addr_t *NET_SDL_ResolveAddress(const char *address)
     }
 }
 
+boolean NET_SDL_LocalAddress(char *buffer, int buffer_len)
+{
+    return false;
+}
+
 // Complete module
 
 net_module_t net_sdl_module =
@@ -401,6 +406,8 @@ net_module_t net_sdl_module =
 #include <netdb.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <sys/socket.h>
 #include <unistd.h>
 typedef int SOCKET;
@@ -562,6 +569,35 @@ static boolean NET_SDL_InitServer(void)
     return true;
 }
 
+#ifndef _WIN32
+// 255.255.255.255 leaves by one network only, which on a phone may be the
+// mobile one, or not the hotspot it runs: every network's own broadcast
+// address as well.
+static void BroadcastEverywhere(const net_packet_t *packet)
+{
+    struct ifaddrs *list, *i;
+
+    if (getifaddrs(&list) != 0)
+    {
+        return;
+    }
+    for (i = list; i != NULL; i = i->ifa_next)
+    {
+        if (i->ifa_addr != NULL && i->ifa_addr->sa_family == AF_INET
+         && (i->ifa_flags & IFF_UP) && (i->ifa_flags & IFF_BROADCAST)
+         && i->ifa_broadaddr != NULL)
+        {
+            struct sockaddr_in sa = *(struct sockaddr_in *) i->ifa_broadaddr;
+
+            sa.sin_port = htons((uint16_t) port);
+            sendto(sock, (const char *) packet->data, packet->len, 0,
+                   (struct sockaddr *) &sa, sizeof(sa));
+        }
+    }
+    freeifaddrs(list);
+}
+#endif
+
 static void NET_SDL_SendPacket(net_addr_t *addr, net_packet_t *packet)
 {
     struct sockaddr_in sa;
@@ -572,6 +608,9 @@ static void NET_SDL_SendPacket(net_addr_t *addr, net_packet_t *packet)
     {
         sa.sin_addr.s_addr = htonl(INADDR_BROADCAST);
         sa.sin_port = htons((uint16_t) port);
+#ifndef _WIN32
+        BroadcastEverywhere(packet);
+#endif
     }
     else
     {
@@ -685,6 +724,37 @@ net_addr_t *NET_SDL_ResolveAddress(const char *address)
     return FindAddress(ip, htons((uint16_t) p));
 }
 
+boolean NET_SDL_LocalAddress(char *buffer, int buffer_len)
+{
+    struct sockaddr_in sa;
+    socklen_t salen = sizeof(sa);
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    boolean ok = false;
+
+    if (s == INVALID_SOCKET)
+    {
+        return false;
+    }
+    // "connecting" a datagram socket sends nothing; it only picks the
+    // network, and with it this machine's address there
+    memset(&sa, 0, sizeof(sa));
+    sa.sin_family = AF_INET;
+    sa.sin_addr.s_addr = htonl(0xc0000201);     // 192.0.2.1, nobody's
+    sa.sin_port = htons(DEFAULT_PORT);
+    if (connect(s, (struct sockaddr *) &sa, sizeof(sa)) == 0
+     && getsockname(s, (struct sockaddr *) &sa, &salen) == 0)
+    {
+        const uint32_t host = ntohl(sa.sin_addr.s_addr);
+
+        M_snprintf(buffer, buffer_len, "%i.%i.%i.%i",
+                   (host >> 24) & 0xff, (host >> 16) & 0xff,
+                   (host >> 8) & 0xff, host & 0xff);
+        ok = host != 0;
+    }
+    CLOSESOCKET(s);
+    return ok;
+}
+
 net_module_t net_sdl_module =
 {
     NET_SDL_InitClient,
@@ -738,6 +808,12 @@ static void NET_NULL_FreeAddress(net_addr_t *addr)
 net_addr_t *NET_NULL_ResolveAddress(const char *address)
 {
     return NULL;
+}
+
+
+boolean NET_SDL_LocalAddress(char *buffer, int buffer_len)
+{
+    return false;
 }
 
 

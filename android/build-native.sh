@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 A=$PWD
 ROOT=$(cd .. && pwd)
 touch "$ROOT/src/doom/c_console.c"   # the console shows this build's date and time
-ABI=arm64-v8a
+ABI=${ABI:-arm64-v8a}      # x86_64 for an emulator (then gradle -Pabi=x86_64)
 API=24
 : "${ANDROID_HOME:=$HOME/android-sdk}"
 if [ -z "$ANDROID_NDK_HOME" ]; then

@@ -19,6 +19,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef __ANDROID__
+#include <jni.h>
+#endif
+
 #include "SDL.h"
 
 #ifdef __EMSCRIPTEN__
@@ -896,7 +900,41 @@ static void Relaunch(void)
         CloseHandle(pi.hProcess);
     }
     free(cmd);
-#elif !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
+#elif defined(__ANDROID__)
+    // GameActivity.relaunch(String[]): the app starts the game again once
+    // this process is gone
+    JNIEnv *env = SDL_AndroidGetJNIEnv();
+    jobject activity = SDL_AndroidGetActivity();
+    jclass strings, cls;
+    jobjectArray list;
+    jmethodID method;
+    int i;
+
+    if (env == NULL || activity == NULL)
+    {
+        return;
+    }
+    strings = (*env)->FindClass(env, "java/lang/String");
+    list = (*env)->NewObjectArray(env, relaunch_argc, strings, NULL);
+    for (i = 0; i < relaunch_argc; i++)
+    {
+        jstring s = (*env)->NewStringUTF(env, relaunch_args[i]);
+
+        (*env)->SetObjectArrayElement(env, list, i, s);
+        (*env)->DeleteLocalRef(env, s);
+    }
+    cls = (*env)->GetObjectClass(env, activity);
+    method = (*env)->GetMethodID(env, cls, "relaunch", "([Ljava/lang/String;)V");
+    if (method != NULL)
+    {
+        (*env)->CallVoidMethod(env, activity, method, list);
+    }
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionDescribe(env);
+        (*env)->ExceptionClear(env);
+    }
+#elif !defined(__EMSCRIPTEN__)
     char *args[arrlen(relaunch_args) + 1];
     int i;
 

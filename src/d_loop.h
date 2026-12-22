@@ -79,6 +79,10 @@ void D_StartGameLoop(void);
 
 boolean D_InitNetGame(net_connect_data_t *connect_data);
 
+// [Daniel DOOM] Set: D_InitNetGame returns once connected, and the game
+// shows its own waiting room before D_StartNetGame.
+extern boolean net_own_lobby;
+
 // Start game with specified settings. The structure will be updated
 // with the actual settings for the game.
 

@@ -704,6 +704,22 @@ void D_RunFrame()
 //
 //  D_DoomLoop
 //
+// [Daniel DOOM] The game's window; a LAN game's waiting room is there first.
+void D_OpenWindow (void)
+{
+    static boolean open;
+
+    if (open)
+        return;
+    open = true;
+
+    I_SetWindowTitle(gamedescription);
+    I_GraphicsCheckCommandLine();
+    I_SetGrabMouseCallback(D_GrabMouseCallback);
+    I_RegisterWindowIcon(doom_icon_data, doom_icon_w, doom_icon_h);
+    I_InitGraphics();
+}
+
 void D_DoomLoop (void)
 {
     if (gamevariant == bfgedition &&
@@ -721,11 +737,7 @@ void D_DoomLoop (void)
 
     main_loop_started = true;
 
-    I_SetWindowTitle(gamedescription);
-    I_GraphicsCheckCommandLine();
-    I_SetGrabMouseCallback(D_GrabMouseCallback);
-    I_RegisterWindowIcon(doom_icon_data, doom_icon_w, doom_icon_h);
-    I_InitGraphics();
+    D_OpenWindow();
     EnableLoadingDisk();
 
     TryRunTics();
@@ -1926,12 +1938,17 @@ void D_AddBetaSoundSource(const char *iwadfile)
 // the title (with its demos), an intermission or a finale is up.
 static int TouchMenuMode(void)
 {
+    if (in_lobby)
+    {
+        return net_client_received_wait_data
+            && net_client_wait_data.is_controller ? 3 : 2;
+    }
     return menuactive || consoleactive || gamestate != GS_LEVEL || demoplayback;
 }
 
 static int TouchStartScreen(void)
 {
-    if (menuactive || consoleactive)
+    if (menuactive || consoleactive || in_lobby)
     {
         return 0;
     }
@@ -1947,7 +1964,7 @@ static int TouchStartScreen(void)
 
 static int TouchTyping(void)
 {
-    return consoleactive;
+    return consoleactive || M_TypingAddress();
 }
 
 // [Daniel DOOM] press release beta started without its TEXTURE2.LMP
@@ -1968,6 +1985,7 @@ void D_DoomMain (void)
     I_Touch_MenuMode = TouchMenuMode;
     I_Touch_StartScreen = TouchStartScreen;
     I_Touch_Typing = TouchTyping;
+    I_Touch_MenuTap = M_TouchTap;
 
     // print banner
 

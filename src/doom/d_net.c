@@ -36,6 +36,10 @@
 #include "deh_main.h"
 
 #include "d_loop.h"
+#include "hu_stuff.h"
+#include "net_client.h"
+#include "net_sdl.h"
+#include "net_server.h"
 
 ticcmd_t *netcmds;
 
@@ -93,6 +97,8 @@ static void RunTic(ticcmd_t *cmds, boolean *ingame)
 
     G_Ticker ();
 }
+
+boolean in_lobby = false;
 
 static loop_interface_t doom_loop_interface = {
     D_ProcessEvents,
@@ -238,6 +244,7 @@ void D_ConnectNetGame(void)
     net_connect_data_t connect_data;
 
     InitConnectData(&connect_data);
+    net_own_lobby = true;       // [Daniel DOOM] see Lobby
     netgame = D_InitNetGame(&connect_data);
 
     //!
@@ -266,6 +273,80 @@ void D_ConnectNetGame(void)
     }
 }
 
+// [Daniel DOOM] The waiting room of a LAN game, in the game's own window:
+// who has joined, and the host's OK (Enter, Space, a controller's fire
+// button or the touch controls') to start.  Back leaves.
+static void Lobby(void)
+{
+    char address[32];
+    boolean have_address = NET_SDL_LocalAddress(address, sizeof(address));
+    int autostart_nodes = 0;
+    int nextdraw = 0;
+    int p;
+
+    p = M_CheckParmWithArgs("-nodes", 1);
+    if (p > 0)
+    {
+        autostart_nodes = atoi(myargv[p + 1]);
+    }
+
+    HU_Init();                  // the font
+    D_OpenWindow();
+    in_lobby = true;
+
+    for (;;)
+    {
+        const net_waitdata_t *const w = &net_client_wait_data;
+        event_t *ev;
+
+        NET_CL_Run();
+        NET_SV_Run();
+        if (!net_client_connected)
+        {
+            I_Error("Lost connection to server");
+        }
+        if (!net_waiting_for_launch)
+        {
+            break;
+        }
+
+        if (net_client_received_wait_data && w->is_controller
+         && autostart_nodes > 0
+         && w->num_players + w->num_drones >= autostart_nodes)
+        {
+            NET_CL_LaunchGame();
+            autostart_nodes = 0;
+        }
+
+        I_StartFrame();
+        I_StartTic();
+        while ((ev = D_PopEvent()) != NULL)
+        {
+            const int answer = M_LobbyResponder(ev);
+
+            if (answer < 0)
+            {
+                I_Quit();
+            }
+            if (answer > 0 && net_client_received_wait_data && w->is_controller)
+            {
+                NET_CL_LaunchGame();
+            }
+        }
+
+        if (I_GetTimeMS() >= nextdraw)
+        {
+            nextdraw = I_GetTimeMS() + 28;
+            M_DrawLobby(have_address ? address : NULL);
+            I_FinishUpdate();
+        }
+        I_Sleep(5);
+    }
+
+    while (D_PopEvent() != NULL);
+    in_lobby = false;
+}
+
 //
 // D_CheckNetGame
 // Works out player numbers among the net participants
@@ -280,6 +361,11 @@ void D_CheckNetGame (void)
     }
 
     D_RegisterLoopCallbacks(&doom_loop_interface);
+
+    if (netgame && net_client_connected)
+    {
+        Lobby();
+    }
 
     SaveGameSettings(&settings);
     D_StartNetGame(&settings, NULL);

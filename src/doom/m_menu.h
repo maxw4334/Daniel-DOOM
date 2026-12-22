@@ -54,6 +54,17 @@ void M_StartControlPanel (void);
 // [Daniel DOOM] open the launcher page (at start-up)
 void M_OpenLauncher(void);
 
+// [Daniel DOOM] A LAN game's waiting room: this PC's address or NULL; an
+// event's answer is 1 to start the game, -1 to leave.
+void M_DrawLobby (const char *address);
+int M_LobbyResponder (const event_t *ev);
+
+// a tap on the screen, from the touch controls
+int M_TouchTap (float wx, float wy);
+
+// a host's address is being typed
+boolean M_TypingAddress (void);
+
 // [crispy] Propagate default difficulty setting change
 void M_SetDefaultDifficulty (void);
 

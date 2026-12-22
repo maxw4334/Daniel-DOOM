@@ -445,6 +445,8 @@ void D_StartNetGame(net_gamesettings_t *settings,
     //}
 }
 
+boolean net_own_lobby = false;
+
 boolean D_InitNetGame(net_connect_data_t *connect_data)
 {
     boolean result = false;
@@ -537,7 +539,11 @@ boolean D_InitNetGame(net_connect_data_t *connect_data)
 
         // Wait for launch message received from server.
 
-        NET_WaitForLaunch();
+        // [Daniel DOOM] Doom waits later, with its own window open
+        if (!net_own_lobby)
+        {
+            NET_WaitForLaunch();
+        }
 
         result = true;
     }

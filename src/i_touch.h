@@ -20,13 +20,18 @@
 
 #include "SDL.h"
 
-// Set by the game: true while menus, title, intermission or finale are
+// Set by the game (2 and 3: a LAN game's waiting room, with BACK alone or
+// with OK): true while menus, title, intermission or finale are
 // up (the overlay shows menu buttons), and true on screens a tap moves on
 // from.
 extern int (*I_Touch_MenuMode) (void);
 extern int (*I_Touch_StartScreen) (void);
 // True while text is typed (the console): a tap brings the keyboard back.
 extern int (*I_Touch_Typing) (void);
+
+// A tap in a menu that is on none of the buttons, 0 to 1 across the window;
+// the game picks the row there and returns true, and OK is pressed.
+extern int (*I_Touch_MenuTap) (float x, float y);
 
 // Whether dragging looks up and down (config "touch_look", off: phones
 // play like the original, with the view level and autoaim).
@@ -35,6 +40,8 @@ extern int touch_look;
 // True while the touch controls are the input in use, and then also when
 // they do not look up and down.
 int I_Touch_Visible(void);
+// On a touch screen, in use just now or not.
+int I_Touch_Enabled(void);
 int I_Touch_LookOff(void);
 
 // For touch controls drawn outside the engine (the web page): called on
