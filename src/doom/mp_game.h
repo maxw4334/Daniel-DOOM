@@ -99,6 +99,22 @@ typedef struct
 extern mp_totals_t mp_totals[MAXPLAYERS];
 extern mp_totals_t mp_totals_max;   // what the levels held (kills, items, secrets)
 extern int mp_totals_levels;
+// how everyone shot and fared: this level, and the levels before it
+typedef struct
+{
+    int shots, hits;    // attacks with ammunition, and those that hit a foe
+    int dealt, taken;   // damage to foes; damage from anything
+    int friendly;       // damage to one's own side
+    int streak, best;   // kills since the last death, and the most so far
+} mp_stats_t;
+extern mp_stats_t mp_stats[MAXPLAYERS];
+extern mp_stats_t mp_stats_before[MAXPLAYERS];
+void MP_Shot(player_t *player);
+void MP_Spray(mobj_t *ball);    // the BFG's rays: BALL's, until NULL
+void MP_Damage(mobj_t *target, mobj_t *inflictor, mobj_t *source, int damage);
+void MP_Killed(mobj_t *target, mobj_t *source);
+int MP_HitRate(const mp_stats_t *s);    // percent, -1: no shots
+void MP_AddStats(mp_stats_t *to, const mp_stats_t *from);
 void MP_LevelStart(void);
 void MP_LevelDone(void);
 void MP_GetDeaths(int *out);        // for saved games

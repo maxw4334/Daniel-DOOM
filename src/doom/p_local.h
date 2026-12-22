@@ -29,6 +29,11 @@ extern boolean freeze_mode;
 // [Daniel DOOM] Vertical aiming as it applies now: while the touch
 // controls are in use without Touch Look, Doom's own autoaim.
 #define FREEAIM_NOW (I_Touch_LookOff() ? FREEAIM_AUTO : critical->freeaim)
+// ... and to PLAYER: the bots, who never look up or down, always have
+// Doom's autoaim.
+boolean MP_IsBot(int playernum); // mp_game.h
+#define FREEAIM_FOR(player) \
+    (MP_IsBot((int) ((player) - players)) ? FREEAIM_AUTO : FREEAIM_NOW)
 
 #ifndef __R_LOCAL__
 #include "r_local.h"

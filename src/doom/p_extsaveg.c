@@ -539,6 +539,44 @@ static void P_ReadMPTotals (const char *key)
 	}
 }
 
+// the shooting statistics: this level's (0) and those before it (1)
+
+static void P_WriteMPStats (const char *key)
+{
+	int i, part;
+
+	for (part = 0; netgame && part < 2; part++)
+	{
+		for (i = 0; i < MAXPLAYERS; i++)
+		{
+			const mp_stats_t *const s = part ? &mp_stats_before[i] : &mp_stats[i];
+
+			if (playeringame[i])
+			{
+				M_snprintf(line, MAX_LINE_LEN, "%s %d %d %d %d %d %d %d %d %d\n",
+				           key, part, i, s->shots, s->hits, s->dealt,
+				           s->taken, s->friendly, s->streak, s->best);
+				fputs(line, save_stream);
+			}
+		}
+	}
+}
+
+static void P_ReadMPStats (const char *key)
+{
+	int part, who;
+	mp_stats_t s;
+
+	if (sscanf(line, "%s %d %d %d %d %d %d %d %d %d", string, &part, &who,
+	           &s.shots, &s.hits, &s.dealt, &s.taken, &s.friendly, &s.streak,
+	           &s.best) == 10 &&
+	    !strncmp(string, key, MAX_STRING_LEN) &&
+	    who >= 0 && who < MAXPLAYERS)
+	{
+		(part ? mp_stats_before : mp_stats)[who] = s;
+	}
+}
+
 typedef struct
 {
 	const char *key;
@@ -565,6 +603,7 @@ static const extsavegdata_t extsavegdata[] =
 	{"musinfo", P_WriteMusInfo, P_ReadMusInfo, 0},
 	{"localmp", P_WriteLocalMP, P_ReadLocalMP, 0},
 	{"mptotals", P_WriteMPTotals, P_ReadMPTotals, 1},
+	{"mpstats", P_WriteMPStats, P_ReadMPStats, 1},
 };
 
 void P_WriteExtendedSaveGameData (void)

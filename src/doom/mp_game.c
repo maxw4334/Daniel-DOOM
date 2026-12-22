@@ -512,11 +512,14 @@ void MP_CommandLine(void)
 mp_totals_t mp_totals[MAXPLAYERS];
 mp_totals_t mp_totals_max;
 int mp_totals_levels;
+mp_stats_t mp_stats[MAXPLAYERS], mp_stats_before[MAXPLAYERS];
 
 void MP_ResetScores(void)
 {
     memset(deaths, 0, sizeof(deaths));
     memset(mp_totals, 0, sizeof(mp_totals));
+    memset(mp_stats, 0, sizeof(mp_stats));
+    memset(mp_stats_before, 0, sizeof(mp_stats_before));
     memset(&mp_totals_max, 0, sizeof(mp_totals_max));
     mp_totals_levels = 0;
 }
@@ -525,6 +528,119 @@ void MP_ResetScores(void)
 void MP_LevelStart(void)
 {
     memset(deaths, 0, sizeof(deaths));
+    memset(mp_stats, 0, sizeof(mp_stats));
+}
+
+// The shooting statistics only look on: nothing in the game depends on
+// them, so demos and LAN games run the same.
+static boolean shot_counted[MAXPLAYERS];    // the last bullet attack has hit
+static mobj_t *spray;
+
+void MP_Shot(player_t *player)
+{
+    const int p = player - players;
+
+    mp_stats[p].shots++;
+    shot_counted[p] = false;
+}
+
+void MP_Spray(mobj_t *ball)
+{
+    spray = ball;
+}
+
+void MP_Damage(mobj_t *target, mobj_t *inflictor, mobj_t *source, int damage)
+{
+    const player_t *const victim = target->player;
+    const player_t *const shooter = source != NULL ? source->player : NULL;
+    int dealt = damage, p;
+
+    if (victim != NULL)
+    {
+        // what the armour takes counts as well
+        const int saved = victim->armortype
+            ? MIN(victim->armorpoints, damage / (victim->armortype == 1 ? 3 : 2)) : 0;
+
+        dealt = saved + MIN(damage - saved, MAX(target->health, 0));
+        mp_stats[victim - players].taken += dealt;
+    }
+    else
+    {
+        dealt = MIN(damage, target->health);
+    }
+    if (shooter == NULL || shooter == victim)
+    {
+        return;
+    }
+    p = shooter - players;
+    if (victim != NULL && MP_Allies(p, victim - players))
+    {
+        mp_stats[p].friendly += dealt;
+        return;
+    }
+    if (target->type != MT_BARREL)
+    {
+        mp_stats[p].dealt += dealt;
+    }
+
+    // which attack was it?  (a telefrag or a barrel: none)
+    if (spray != NULL)
+    {
+        inflictor = spray;
+    }
+    if (damage >= 10000 || inflictor == NULL || inflictor->type == MT_BARREL)
+    {
+        return;
+    }
+    if (inflictor == source)
+    {
+        if (shooter->readyweapon != wp_fist && shooter->readyweapon != wp_chainsaw
+         && !shot_counted[p])
+        {
+            shot_counted[p] = true;
+            mp_stats[p].hits++;
+        }
+    }
+    else if (!inflictor->counted)
+    {
+        inflictor->counted = true;
+        mp_stats[p].hits++;
+    }
+}
+
+void MP_Killed(mobj_t *target, mobj_t *source)
+{
+    const player_t *const shooter = source != NULL ? source->player : NULL;
+
+    if (shooter != NULL && target != source
+     && (target->player != NULL ? !MP_Allies(shooter - players, target->player - players)
+                                : (target->flags & MF_COUNTKILL) != 0))
+    {
+        mp_stats_t *const s = &mp_stats[shooter - players];
+
+        s->streak++;
+        s->best = MAX(s->best, s->streak);
+    }
+    if (target->player != NULL)
+    {
+        mp_stats[target->player - players].streak = 0;
+    }
+}
+
+int MP_HitRate(const mp_stats_t *s)
+{
+    // a missile still flying when a game was saved may hit twice
+    return s->shots > 0 ? MIN(100, s->hits * 100 / s->shots) : -1;
+}
+
+void MP_AddStats(mp_stats_t *to, const mp_stats_t *from)
+{
+    to->shots += from->shots;
+    to->hits += from->hits;
+    to->dealt += from->dealt;
+    to->taken += from->taken;
+    to->friendly += from->friendly;
+    to->best = MAX(to->best, from->best);
 }
 
 void MP_LevelDone(void)
@@ -540,6 +656,7 @@ void MP_LevelDone(void)
             mp_totals[i].secrets += players[i].secretcount;
             mp_totals[i].deaths += deaths[i];
             mp_totals[i].frags += MP_Frags(i);
+            MP_AddStats(&mp_stats_before[i], &mp_stats[i]);
         }
     }
     mp_totals_max.kills += totalkills;

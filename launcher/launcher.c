@@ -50,7 +50,7 @@
 // Missions, as the game numbers them (d_mode.h)
 enum { M_DOOM, M_DOOM2, M_TNT, M_PLUT, M_CHEX, M_HACX,
        M_HERETIC = 6, M_HEXEN = 7, M_DOOM2F = 9,
-       M_NERVE = 10, M_MASTER = 11, M_ALPHAS = 1000,
+       M_NERVE = 10, M_MASTER = 11,
        M_IPK3 = 1001,
        M_PSX = 2000,      // PlayStation Doom: a disc image or its files
        M_SNES = 2001,     // SNES Doom: the cartridge ROM (.sfc/.smc)
@@ -75,6 +75,10 @@ enum
     ID_HARDWARE, ID_FAST, ID_RESPAWN, ID_NOMONSTERS, ID_MODS, ID_UP, ID_DOWN,
     ID_ARGS, ID_MODSDIR, ID_COMMAND, ID_PATH, ID_ENGINE, ID_FINDENGINE,
     ID_FINDGAME,
+
+    // the menus of the ... buttons
+    ID_M_ADDDISC = 200, ID_M_ADDALPHA, ID_M_ADDENGINE, ID_M_REMOVEGAME,
+    ID_M_REMOVEENGINE, ID_M_BACK = 300,     // + the number in away[]
 };
 
 // ---------------------------------------------------------------------
@@ -115,6 +119,13 @@ static int numengines;
 
 static game_t games[48];
 static int numgames;
+
+// Games and engines found but left out of the lists: older copies of what
+// is there already, and the ones the player removed.  The ... buttons'
+// menus bring them back.
+#define M_ENGINE (-1)               // the mission of an engine here
+static game_t away[72];
+static int numaway;
 static mod_t mods[256];
 static int nummods;
 static level_t levels[256];
@@ -403,8 +414,7 @@ static int WadFind(const wad_t *w, const char *name)
 }
 
 // A WAD Daniel DOOM converted from the PlayStation Doom disc: it ends
-// with a PSXCONV stamp lump.  The game plays it as PlayStation Doom,
-// whether it is picked as the game or ticked as a mod over Doom II.
+// with a PSXCONV stamp lump.
 static BOOL IsPsxConverted(const wchar_t *path)
 {
     wad_t w;
@@ -487,18 +497,6 @@ static BOOL IsSnesRom(const wchar_t *path)
     }
     CloseHandle(f);
     return yes;
-}
-
-static BOOL IsPsxConvertedMod(const mod_t *m)
-{
-    wchar_t path[MAX_PATH];
-
-    if (!EndsWithI(m->file, L".wad"))
-    {
-        return FALSE;
-    }
-    ModPath(m, path);
-    return IsPsxConverted(path);
 }
 
 static char *WadRead(const wad_t *w, int lump, int *size)
@@ -873,7 +871,7 @@ static int CurrentGame(void)
 
 // The levels of a GZDoom-family game: its maps/NAME.wad files, read from
 // the zip archive's central directory (names only, nothing to unpack).
-static void ScanZipMaps(const wchar_t *path)
+static void ScanZipMaps(const wchar_t *path, BOOL from_mod)
 {
     DWORD size = 0;
     unsigned char *z = ReadAll(path, &size);
@@ -928,7 +926,7 @@ static void ScanZipMaps(const wchar_t *path)
                     map[j] = (char) toupper((unsigned char) name[5 + j]);
                 }
                 map[j] = 0;
-                AddLevel(map, FALSE);
+                AddLevel(map, from_mod);
             }
         }
         cd += 46 + nl + xl + cl;
@@ -936,8 +934,24 @@ static void ScanZipMaps(const wchar_t *path)
     free(z);
 }
 
-static int HexenGame(void);
+static const wchar_t *GamePath(int mission);
 static int AlphaVersionOf(const wchar_t *wad, char maps[][9], int *nmaps);
+
+// The alphas and the console versions show PC Doom's title.
+static void PcTitlePicture(void)
+{
+    const wchar_t *path = GamePath(M_DOOM);
+    wad_t w;
+
+    path = path != NULL ? path : GamePath(M_DOOM2);
+    if (path != NULL && WadOpen(path, &w))
+    {
+        TakeLump(&w, "TITLEPIC", &pic_lump, &pic_size);
+        TakeLump(&w, "PLAYPAL", &pal_lump, &pal_size);
+        WadClose(&w);
+    }
+    DecodePicture();
+}
 
 static void ScanLevels(void)
 {
@@ -953,12 +967,12 @@ static void ScanLevels(void)
     pic_lump = pal_lump = NULL;
     if (g >= 0 && games[g].mission == M_IPK3)
     {
-        ScanZipMaps(games[g].path);
+        ScanZipMaps(games[g].path, FALSE);
         qsort(levels, numlevels, sizeof(levels[0]), CompareLevels);
         have_picture = FALSE;
         return;
     }
-    if (g < 0 || games[g].mission == M_ALPHAS)
+    if (g < 0)
     {
         have_picture = FALSE;
         return;
@@ -978,20 +992,12 @@ static void ScanLevels(void)
             AddLevel(slot, FALSE);
             Utf8ToWide(maps[k], levels[numlevels - 1].title, 96);
         }
-        have_picture = FALSE;
+        PcTitlePicture();
         return;
     }
-    // PlayStation Doom: its own 59 levels, also when its converted WAD is
-    // ticked as a mod (the game then plays it in place of Doom II)
-    for (i = 0; games[g].mission != M_PSX && i < nummods; i++)
-    {
-        if (mods[i].on && IsPsxConvertedMod(&mods[i]))
-        {
-            break;
-        }
-    }
+    // The console versions have their own levels
     if (games[g].mission == M_PSX || games[g].mission == M_SNES
-     || IS_CART(games[g].mission) || i < nummods)
+     || IS_CART(games[g].mission))
     {
         const levelname_t *t;
         const levelname_t *table = games[g].mission == M_SNES ? names_snes
@@ -1003,14 +1009,14 @@ static void ScanLevels(void)
             AddLevel(t->map, FALSE);
             Utf8ToWide(t->name, levels[numlevels - 1].title, 96);
         }
-        have_picture = FALSE;
+        PcTitlePicture();
         return;
     }
 
     // Deathkings: Hexen's own WAD for the title picture and palette,
     // hexdd.wad for its levels and their names
-    if (games[g].mission == M_HEXDD && HexenGame() >= 0
-     && WadOpen(games[HexenGame()].path, &w))
+    if (games[g].mission == M_HEXDD && GamePath(M_HEXEN) != NULL
+     && WadOpen(GamePath(M_HEXEN), &w))
     {
         TakeLump(&w, "TITLE", &pic_lump, &pic_size);
         TakeLump(&w, "PLAYPAL", &pal_lump, &pal_size);
@@ -1076,6 +1082,11 @@ static void ScanLevels(void)
                 ParseDeh(text, games[g].mission);
                 free(text);
             }
+            continue;
+        }
+        if (IsPk(mods[i].file) && !IsPk7(mods[i].file))
+        {
+            ScanZipMaps(path, TRUE);
             continue;
         }
         if (!WadOpen(path, &w))
@@ -1187,6 +1198,44 @@ static void DirOf(const wchar_t *path, wchar_t *dir)
 
 static BOOL engine_by_mods;     // the ticked mods chose it, not the player
 static BOOL engine_picked;      // the player chose it with those mods ticked
+
+// "a|b|c" lists of paths in the settings.
+static BOOL IniListHas(const wchar_t *key, const wchar_t *path)
+{
+    wchar_t list[8192], *p, *ctx = NULL;
+
+    IniGet(key, list, 8192, L"");
+    for (p = wcstok_s(list, L"|", &ctx); p != NULL; p = wcstok_s(NULL, L"|", &ctx))
+    {
+        if (!_wcsicmp(p, path))
+        {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static void IniListSet(const wchar_t *key, const wchar_t *path, BOOL in)
+{
+    wchar_t list[8192], out[8192], *p, *ctx = NULL;
+
+    IniGet(key, list, 8192, L"");
+    out[0] = 0;
+    for (p = wcstok_s(list, L"|", &ctx); p != NULL; p = wcstok_s(NULL, L"|", &ctx))
+    {
+        if (_wcsicmp(p, path))
+        {
+            wcscat(out, out[0] ? L"|" : L"");
+            wcscat(out, p);
+        }
+    }
+    if (in && wcslen(out) + wcslen(path) < 8000)
+    {
+        wcscat(out, out[0] ? L"|" : L"");
+        wcscat(out, path);
+    }
+    IniSet(key, out);
+}
 
 // The UZDoom that comes with Daniel DOOM: uzdoom\uzdoom.exe beside it.
 static void OurEnginePath(wchar_t *out)
@@ -1302,12 +1351,52 @@ static void ScanEngineDir(const wchar_t *dir, int depth)
     }
 }
 
+static void PutAway(const wchar_t *path, const wchar_t *name, int mission)
+{
+    if (numaway < 72)
+    {
+        wcscpy(away[numaway].path, path);
+        wcsncpy(away[numaway].name, name, 127);
+        away[numaway].name[127] = 0;
+        away[numaway].mission = mission;
+        numaway++;
+    }
+}
+
+// Leave out the engines the player removed and, as UZDoom comes with
+// Daniel DOOM, any other copy on this PC that was not asked for.
+static void TidyEngines(void)
+{
+    wchar_t ours[MAX_PATH];
+    BOOL have;
+    int i, n = 1;
+
+    OurEnginePath(ours);
+    have = FileExists(ours);
+    for (i = 1; i < numengines; i++)
+    {
+        const wchar_t *path = engines[i].path;
+
+        if (!IsOurEngine(path) && (IniListHas(L"removed", path)
+                                || (have && !IniListHas(L"kept", path))))
+        {
+            PutAway(path, engines[i].name, M_ENGINE);
+        }
+        else
+        {
+            engines[n++] = engines[i];
+        }
+    }
+    numengines = n;
+}
+
 static void FindEngines(void)
 {
     wchar_t saved[8192], dir[MAX_PATH], *p, *ctx = NULL;
     DWORD n;
 
     numengines = 1;
+    numaway = 0;
     engines[0].path[0] = 0;
     wcscpy(engines[0].name, L"Daniel DOOM");
 
@@ -1335,6 +1424,7 @@ static void FindEngines(void)
     {
         ScanEngineDir(dir, 1);
     }
+    TidyEngines();
 }
 
 // GZDoom-family games (.ipk3) in DIR.
@@ -1465,7 +1555,7 @@ static void AddAlphaGames(void)
     static const int missions[] = { M_ALPHA5, M_ALPHA4, M_ALPHA3 };
     wchar_t dirs[16][MAX_PATH];
     const int ndirs = AlphaSearchDirs(dirs, 16);
-    int b, found = 0;
+    int b;
 
     for (b = 0; b < 3 && numgames < 31; b++)
     {
@@ -1500,16 +1590,7 @@ static void AddAlphaGames(void)
             wcscpy(games[numgames].name, names[b]);
             games[numgames].mission = missions[b];
             numgames++;
-            found++;
         }
-    }
-    if (found < 3 && numgames < 31)
-    {
-        wcscpy(games[numgames].path, L"");
-        wcscpy(games[numgames].name, found ? L"Doom alphas: add more (doom0_x.zip)"
-                                           : L"Doom alphas: add one (doom0_x.zip)");
-        games[numgames].mission = M_ALPHAS;
-        numgames++;
     }
 }
 
@@ -1618,6 +1699,7 @@ static int ImportAlpha(const wchar_t *file, const char **err)
     }
     _snwprintf(key, 16, L"alpha%d", ver);
     IniSet(key, wad);
+    IniListSet(L"removed", wad, FALSE);     // added again
     return ver;
 }
 
@@ -1733,14 +1815,57 @@ static void AddAlpha(void)
     GameChanged(NULL, NULL);
 }
 
+// Leave out the games the player removed, a second copy of PlayStation
+// Doom (the WAD converted from the disc, when the disc is there too), and
+// the games beside an engine that is left out.
+static void TidyGames(int nearby)
+{
+    int i, n = 0;
+    BOOL psx = FALSE;
+
+    for (i = 0; i < numgames; i++)
+    {
+        const wchar_t *path = games[i].path;
+        BOOL out = IniListHas(L"removed", path);
+
+        if (!out && !IniListHas(L"kept", path))
+        {
+            out = (games[i].mission == M_PSX && psx) || i >= nearby;
+        }
+        if (out)
+        {
+            PutAway(path, games[i].name, games[i].mission);
+        }
+        else
+        {
+            if (games[i].mission == M_PSX && !psx)
+            {
+                wcscpy(games[i].name, L"PlayStation Doom");
+                psx = TRUE;
+            }
+            games[n++] = games[i];
+        }
+    }
+    numgames = n;
+}
+
 static void FindGames(void)
 {
+    int i, k, nearby;
     wchar_t exe[MAX_PATH];
     DWORD n;
     char *text, *line;
 
     // the game's own IWAD search
     numgames = 0;
+    for (i = k = 0; i < numaway; i++)
+    {
+        if (away[i].mission == M_ENGINE)
+        {
+            away[k++] = away[i];
+        }
+    }
+    numaway = k;
     text = D_ListIWADs();
     for (line = text; line != NULL && *line && numgames < 31; )
     {
@@ -1807,8 +1932,7 @@ static void FindGames(void)
                  && IsPsxConverted(path))
                 {
                     wcscpy(games[numgames].path, path);
-                    wcscpy(games[numgames].name,
-                           L"PlayStation Doom (converted WAD)");
+                    wcscpy(games[numgames].name, L"PlayStation Doom (converted WAD)");
                     games[numgames].mission = M_PSX;
                     numgames++;
                 }
@@ -1956,6 +2080,16 @@ static void FindGames(void)
         DirOf(engines[n].path, exe);
         AddIpk3Games(exe);
     }
+    nearby = numgames;
+    for (i = 0; i < numaway; i++)
+    {
+        if (away[i].mission == M_ENGINE)
+        {
+            DirOf(away[i].path, exe);
+            AddIpk3Games(exe);
+        }
+    }
+    TidyGames(nearby);
 }
 
 static int CompareMods(const void *a, const void *b)
@@ -1977,6 +2111,41 @@ static mod_t *FindMod(const wchar_t *file)
     return NULL;
 }
 
+// A whole game rather than a mod: a WAD converted from the PlayStation
+// disc (it is in the Game list), an IWAD, or Doom 64's.
+static BOOL IsGameWad(const wchar_t *file)
+{
+    wchar_t path[MAX_PATH];
+    char id[4] = "";
+    DWORD got;
+    wad_t w;
+    BOOL yes;
+    int map;
+
+    if (!EndsWithI(file, L".wad"))
+    {
+        return FALSE;
+    }
+    _snwprintf(path, MAX_PATH, L"%s\\mods\\%s", exedir, file);
+    path[MAX_PATH - 1] = 0;
+    if (!WadOpen(path, &w))
+    {
+        return FALSE;
+    }
+    SetFilePointer(w.f, 0, NULL, FILE_BEGIN);
+    if (!ReadFile(w.f, id, 4, &got, NULL))
+    {
+        id[0] = 0;
+    }
+    map = WadFind(&w, "MAP01");
+    yes = WadFind(&w, "PSXCONV") >= 0
+       || (!memcmp(id, "IWAD", 4)
+        && ((WadFind(&w, "PLAYPAL") >= 0 && WadFind(&w, "TEXTURE1") >= 0)
+         || (map >= 0 && w.dir[map].size > 0)));   // Doom 64: maps in lumps
+    WadClose(&w);
+    return yes;
+}
+
 // The mods folder; saved order first ("1:a.wad|0:b.deh"), new files after.
 static void FindMods(void)
 {
@@ -1993,7 +2162,7 @@ static void FindMods(void)
     {
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
          && (EndsWithI(fd.cFileName, L".wad") || IsDeh(fd.cFileName)
-          || IsPk(fd.cFileName)))
+          || IsPk(fd.cFileName)) && !IsGameWad(fd.cFileName))
         {
             wcsncpy(found[numfound].file, fd.cFileName, MAX_PATH - 1);
             found[numfound].file[MAX_PATH - 1] = 0;
@@ -2179,46 +2348,28 @@ static void CurrentLevel(char *map)
 // PlayStation Doom in a GZDoom-family engine: Doom II's IWAD, the
 // converted WAD and the companion (UDMF maps, MAPINFO, fire sky) that
 // Daniel DOOM writes from it before the engine starts.
-static int Doom2Game(void)
+// Where the game of a mission is, whether it is in the list or was left
+// out of it (the console versions need the PC game's WAD); NULL if there
+// is none.
+static const wchar_t *GamePath(int mission)
 {
     int i;
 
     for (i = 0; i < numgames; i++)
     {
-        if (games[i].mission == M_DOOM2)
+        if (games[i].mission == mission)
         {
-            return i;
+            return games[i].path;
         }
     }
-    return -1;
-}
-
-static int DoomGame(void)
-{
-    int i;
-
-    for (i = 0; i < numgames; i++)
+    for (i = 0; i < numaway; i++)
     {
-        if (games[i].mission == M_DOOM)
+        if (away[i].mission == mission)
         {
-            return i;
+            return away[i].path;
         }
     }
-    return -1;
-}
-
-static int HexenGame(void)
-{
-    int i;
-
-    for (i = 0; i < numgames; i++)
-    {
-        if (games[i].mission == M_HEXEN)
-        {
-            return i;
-        }
-    }
-    return -1;
+    return NULL;
 }
 
 static void PsxConvertedPath(int g, wchar_t *out)
@@ -2253,6 +2404,9 @@ static BOOL FileTime(const wchar_t *path, FILETIME *t)
 }
 
 // Build the arguments; returns the game program to run.
+static void FindPsxDisc(void);
+static void FindEngine(void);
+
 static const wchar_t *BuildCommand(void)
 {
     static wchar_t exe[MAX_PATH];
@@ -2267,10 +2421,6 @@ static const wchar_t *BuildCommand(void)
     {
         return NULL;
     }
-    if (games[g].mission == M_ALPHAS)
-    {
-        return NULL;
-    }
     if (CurrentEngine() > 0)
     {
         wcscpy(exe, engines[CurrentEngine()].path);
@@ -2282,10 +2432,10 @@ static const wchar_t *BuildCommand(void)
                    : IS_RAVEN(games[g].mission) ? HEXEN_EXE : GAME_EXE);
     }
     _snwprintf(command, 8192, L"\"%s\"", exe);
-    if (CurrentEngine() > 0 && games[g].mission == M_PSX && Doom2Game() >= 0)
+    if (CurrentEngine() > 0 && games[g].mission == M_PSX && GamePath(M_DOOM2) != NULL)
     {
         Append(L"-iwad", FALSE);
-        Append(games[Doom2Game()].path, TRUE);
+        Append(GamePath(M_DOOM2), TRUE);
         Append(L"-file", FALSE);
         PsxConvertedPath(g, buf);
         Append(buf, TRUE);
@@ -2296,7 +2446,7 @@ static const wchar_t *BuildCommand(void)
     {
         // The cartridge's levels and art; menus, music and sounds from DOOM2.WAD
         Append(L"-iwad", FALSE);
-        Append(games[Doom2Game()].path, TRUE);
+        Append(GamePath(M_DOOM2), TRUE);
         Append(games[g].mission == M_32X ? L"-32x"
                : games[g].mission == M_GBA ? L"-gba" : L"-jaguar", FALSE);
         Append(games[g].path, TRUE);
@@ -2305,7 +2455,7 @@ static const wchar_t *BuildCommand(void)
     {
         // Deathkings is an add-on: Hexen's IWAD with hexdd.wad over it
         Append(L"-iwad", FALSE);
-        Append(HexenGame() >= 0 ? games[HexenGame()].path : L"HEXEN.WAD", TRUE);
+        Append(GamePath(M_HEXEN) != NULL ? GamePath(M_HEXEN) : L"HEXEN.WAD", TRUE);
         Append(L"-file", FALSE);
         Append(games[g].path, TRUE);
     }
@@ -2313,7 +2463,7 @@ static const wchar_t *BuildCommand(void)
     {
         // the alpha's maps and look; the game itself is DOOM.WAD's
         Append(L"-iwad", FALSE);
-        Append(DoomGame() >= 0 ? games[DoomGame()].path : L"DOOM.WAD", TRUE);
+        Append(GamePath(M_DOOM) != NULL ? GamePath(M_DOOM) : L"DOOM.WAD", TRUE);
         Append(L"-alpha", FALSE);
         Append(games[g].path, TRUE);
     }
@@ -2321,7 +2471,7 @@ static const wchar_t *BuildCommand(void)
     {
         // The cartridge's levels; the art and sounds still come from DOOM.WAD
         Append(L"-iwad", FALSE);
-        Append(games[DoomGame()].path, TRUE);
+        Append(GamePath(M_DOOM), TRUE);
         Append(L"-snes", FALSE);
         Append(games[g].path, TRUE);
     }
@@ -2355,12 +2505,6 @@ static const wchar_t *BuildCommand(void)
         for (i = 0; i < nummods; i++)
         {
             if (!mods[i].on || IsDeh(mods[i].file) != (pass == 1))
-            {
-                continue;
-            }
-            // PlayStation Doom is the game here: a converted WAD ticked
-            // as well would only load twice
-            if (games[g].mission == M_PSX && IsPsxConvertedMod(&mods[i]))
             {
                 continue;
             }
@@ -2541,17 +2685,17 @@ static const wchar_t *Blocked(void)
     {
         return NULL;
     }
-    if (ext && games[g].mission == M_PSX && Doom2Game() < 0)
+    if (ext && games[g].mission == M_PSX && GamePath(M_DOOM2) == NULL)
     {
         return L"PlayStation Doom in GZDoom or UZDoom needs DOOM2.WAD "
                L"beside the launcher: add it, or set Engine to Daniel DOOM.";
     }
-    if (games[g].mission == M_SNES && DoomGame() < 0)
+    if (games[g].mission == M_SNES && GamePath(M_DOOM) == NULL)
     {
         return L"SNES Doom needs DOOM.WAD (the Ultimate or registered one) "
                L"beside the launcher.";
     }
-    if (IS_CART(games[g].mission) && Doom2Game() < 0)
+    if (IS_CART(games[g].mission) && GamePath(M_DOOM2) == NULL)
     {
         return L"Jaguar, 32X and GBA Doom need DOOM2.WAD beside the launcher.";
     }
@@ -2564,7 +2708,7 @@ static const wchar_t *Blocked(void)
     {
         return L"SNES Doom only runs in Daniel DOOM: set Engine to Daniel DOOM.";
     }
-    if (IS_ALPHA(games[g].mission) && DoomGame() < 0)
+    if (IS_ALPHA(games[g].mission) && GamePath(M_DOOM) == NULL)
     {
         return L"The alphas' maps are played with DOOM.WAD (the Ultimate or "
                L"registered one): put it beside the launcher.";
@@ -2594,7 +2738,7 @@ static void UpdateState(void)
 {
     const int g = CurrentGame();
     const BOOL ext = CurrentEngine() > 0;
-    const BOOL doom = g >= 0 && games[g].mission != M_ALPHAS;
+    const BOOL doom = g >= 0;
     const wchar_t *blocked = Blocked();
     char map[16];
     wchar_t text[MAX_PATH * 2 + 16];
@@ -2988,11 +3132,6 @@ static void Play(void)
     PROCESS_INFORMATION pi;
     wchar_t dir[MAX_PATH];
 
-    if (CurrentGame() >= 0 && games[CurrentGame()].mission == M_ALPHAS)
-    {
-        AddAlpha();
-        return;
-    }
     exe = BuildCommand();
 
     if (exe == NULL)
@@ -3071,7 +3210,8 @@ static void FillEngines(int sel)
 
 static void FillGames(const wchar_t *want)
 {
-    int i, sel = 0;
+    int i, k, sel = 0;
+    BOOL found = FALSE;
 
     SendMessageW(w_game, CB_RESETCONTENT, 0, 0);
     for (i = 0; i < numgames; i++)
@@ -3080,20 +3220,221 @@ static void FillGames(const wchar_t *want)
         if (want != NULL && want[0] && !_wcsicmp(games[i].path, want))
         {
             sel = i;
+            found = TRUE;
+        }
+    }
+    // the wanted one was a copy that is left out now: the one that is shown
+    for (i = 0; want != NULL && !found && i < numaway; i++)
+    {
+        if (away[i].mission != M_ENGINE && !_wcsicmp(away[i].path, want))
+        {
+            for (k = 0; k < numgames; k++)
+            {
+                if (games[k].mission == away[i].mission)
+                {
+                    sel = k;
+                }
+            }
         }
     }
     SendMessageW(w_game, CB_SETCURSEL, numgames > 0 ? sel : -1, 0);
 }
 
 static void MatchEngine(void);
+static void MatchEngineToMods(void);
 
-// The ... button by Game: pick a PlayStation Doom disc image (.cue,
-// .bin or .iso), or the PSXDOOM folder's parent copied from the disc.
+// Look for games and engines again, and show GAME and ENGINE (paths).
+static void Refill(const wchar_t *game, const wchar_t *engine)
+{
+    wchar_t want_game[MAX_PATH], want_engine[MAX_PATH];
+    int i, e = 0;
+
+    wcscpy(want_game, game);        // they may be in the lists that change
+    wcscpy(want_engine, engine);
+    FindEngines();
+    for (i = 1; i < numengines; i++)
+    {
+        if (!_wcsicmp(engines[i].path, want_engine))
+        {
+            e = i;
+        }
+    }
+    FillEngines(e);
+    FindGames();
+    FillGames(want_game);
+    if (e == 0 && want_engine[0])
+    {
+        engine_picked = engine_by_mods = FALSE;     // it was taken out
+    }
+    MatchEngine();
+    MatchEngineToMods();
+    GameChanged(NULL, NULL);
+}
+
+static const wchar_t *CurrentGamePath(void)
+{
+    return CurrentGame() >= 0 ? games[CurrentGame()].path : L"";
+}
+
+// Take an entry out of the lists, or have it there again.
+static void KeepPath(const wchar_t *path, BOOL keep)
+{
+    IniListSet(L"removed", path, !keep);
+    IniListSet(L"kept", path, keep);
+}
+
+static void BringBack(int n)
+{
+    wchar_t path[MAX_PATH], dir[MAX_PATH], edir[MAX_PATH];
+    const int mission = away[n].mission;
+    int i;
+
+    wcscpy(path, away[n].path);
+    KeepPath(path, TRUE);
+    if (mission == M_ENGINE)
+    {
+        engine_by_mods = FALSE;
+        engine_picked = TRUE;
+        Refill(CurrentGamePath(), path);
+        return;
+    }
+    // a GZDoom-family game with an engine of its own: that comes with it
+    DirOf(path, dir);
+    for (i = 0; mission == M_IPK3 && i < numaway; i++)
+    {
+        DirOf(away[i].path, edir);
+        if (away[i].mission == M_ENGINE && !_wcsicmp(dir, edir))
+        {
+            KeepPath(away[i].path, TRUE);
+        }
+    }
+    Refill(path, engines[CurrentEngine()].path);
+}
+
+static void RemoveGame(void)
+{
+    const int g = CurrentGame();
+    wchar_t dir[MAX_PATH], edir[MAX_PATH];
+    int i;
+
+    // a GZDoom-family game takes the engine beside it along
+    DirOf(games[g].path, dir);
+    for (i = 1; games[g].mission == M_IPK3 && i < numengines; i++)
+    {
+        DirOf(engines[i].path, edir);
+        if (!IsOurEngine(engines[i].path) && !_wcsicmp(dir, edir))
+        {
+            KeepPath(engines[i].path, FALSE);
+        }
+    }
+    KeepPath(games[g].path, FALSE);
+    Refill(L"", engines[CurrentEngine()].path);
+}
+
+static BOOL in_menu;
+
+// The menu of a ... button (or a right click on its list): add, remove,
+// bring back.
+static void ListMenu(HWND at, BOOL engine)
+{
+    const HMENU m = CreatePopupMenu(), back = CreatePopupMenu();
+    const wchar_t *name = NULL;
+    wchar_t text[256];
+    RECT r;
+    int i, n = 0, cmd;
+
+    if (engine)
+    {
+        if (CurrentEngine() > 0 && !IsOurEngine(engines[CurrentEngine()].path))
+        {
+            name = engines[CurrentEngine()].name;
+        }
+        AppendMenuW(m, MF_STRING, ID_M_ADDENGINE,
+                    L"Add another engine (GZDoom, VKDoom, ...)...");
+    }
+    else
+    {
+        name = CurrentGame() >= 0 ? games[CurrentGame()].name : NULL;
+        AppendMenuW(m, MF_STRING, ID_M_ADDDISC,
+                    L"Add the PlayStation Doom disc...");
+        AppendMenuW(m, MF_STRING, ID_M_ADDALPHA,
+                    L"Add a Doom alpha (doom0_3, 0_4 or 0_5.zip)...");
+    }
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    if (name != NULL)
+    {
+        _snwprintf(text, 256, L"Remove \"%s\" from the list", name);
+    }
+    else
+    {
+        wcscpy(text, L"Remove from the list");
+    }
+    text[255] = 0;
+    AppendMenuW(m, name != NULL ? MF_STRING : MF_STRING | MF_GRAYED,
+                engine ? ID_M_REMOVEENGINE : ID_M_REMOVEGAME, text);
+    for (i = 0; i < numaway; i++)
+    {
+        if ((away[i].mission == M_ENGINE) == engine)
+        {
+            const wchar_t *p = away[i].path;
+
+            // the end of a long path says more than its start
+            p += wcslen(p) > 70 ? wcslen(p) - 70 : 0;
+            _snwprintf(text, 256, L"%s   %s%s", away[i].name,
+                       p > away[i].path ? L"..." : L"", p);
+            text[255] = 0;
+            AppendMenuW(back, MF_STRING, ID_M_BACK + i, text);
+            n++;
+        }
+    }
+    AppendMenuW(m, n ? MF_POPUP : MF_STRING | MF_GRAYED, (UINT_PTR) back,
+                L"Bring back");
+    GetWindowRect(at, &r);
+    in_menu = TRUE;
+    cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTBUTTON,
+                         r.left, r.bottom, 0, wnd, NULL);
+    in_menu = FALSE;
+    DestroyMenu(m);
+    if (!n)
+    {
+        DestroyMenu(back);
+    }
+
+    switch (cmd)
+    {
+        case 0:
+            return;
+        case ID_M_ADDDISC:
+            FindPsxDisc();
+            return;
+        case ID_M_ADDALPHA:
+            AddAlpha();
+            return;
+        case ID_M_ADDENGINE:
+            FindEngine();
+            return;
+        case ID_M_REMOVEGAME:
+            RemoveGame();
+            return;
+        case ID_M_REMOVEENGINE:
+            KeepPath(engines[CurrentEngine()].path, FALSE);
+            engine_picked = engine_by_mods = FALSE;
+            Refill(CurrentGamePath(), L"");
+            return;
+        default:
+            if (cmd >= ID_M_BACK && cmd < ID_M_BACK + numaway)
+            {
+                BringBack(cmd - ID_M_BACK);
+            }
+            return;
+    }
+}
+
+// Pick a PlayStation Doom disc image (.cue, .bin or .iso).
 static void FindPsxDisc(void)
 {
     wchar_t path[MAX_PATH] = L"";
     OPENFILENAMEW ofn;
-    int i;
 
     memset(&ofn, 0, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
@@ -3109,33 +3450,15 @@ static void FindPsxDisc(void)
         return;
     }
     IniSet(L"psxdisc", path);
-    for (i = 0; i < numgames; i++)
-    {
-        if (games[i].mission == M_PSX)
-        {
-            wcscpy(games[i].path, path);
-            break;
-        }
-    }
-    if (i == numgames && numgames < 47)
-    {
-        wcscpy(games[numgames].path, path);
-        wcscpy(games[numgames].name, L"PlayStation Doom");
-        games[numgames].mission = M_PSX;
-        numgames++;
-    }
-    FillGames(path);
-    MatchEngine();
-    GameChanged(NULL, NULL);
+    KeepPath(path, TRUE);
+    Refill(path, L"");
 }
 
-// The ... button: pick a GZDoom-family program anywhere.
+// Pick a GZDoom-family program anywhere.
 static void FindEngine(void)
 {
-    wchar_t path[MAX_PATH] = L"", saved[8192], dir[MAX_PATH];
-    wchar_t game[MAX_PATH] = L"";
+    wchar_t path[MAX_PATH] = L"", saved[8192];
     OPENFILENAMEW ofn;
-    int e, g = CurrentGame();
 
     memset(&ofn, 0, sizeof(ofn));
     ofn.lStructSize = sizeof(ofn);
@@ -3149,11 +3472,6 @@ static void FindEngine(void)
     {
         return;
     }
-    e = AddEngine(path);
-    if (e < 0)
-    {
-        return;
-    }
     IniGet(L"engines", saved, 8192, L"");
     if (wcsstr(saved, path) == NULL && wcslen(saved) + wcslen(path) < 8000)
     {
@@ -3164,15 +3482,10 @@ static void FindEngine(void)
         wcscat(saved, path);
         IniSet(L"engines", saved);
     }
-    if (g >= 0)
-    {
-        wcscpy(game, games[g].path);
-    }
-    DirOf(path, dir);
-    AddIpk3Games(dir);
-    FillEngines(e);
-    FillGames(game);
-    GameChanged(NULL, NULL);
+    KeepPath(path, TRUE);
+    engine_by_mods = FALSE;
+    engine_picked = TRUE;
+    Refill(CurrentGamePath(), path);
 }
 
 // A game only one kind of engine runs: switch to it.  A GZDoom-family
@@ -3187,7 +3500,7 @@ static void MatchEngine(void)
     {
         return;
     }
-    if ((games[g].mission == M_ALPHAS || IS_ALPHA(games[g].mission)
+    if ((IS_ALPHA(games[g].mission)
       || games[g].mission == M_PSX
       || games[g].mission == M_SNES || IS_CART(games[g].mission))
      && CurrentEngine() > 0)
@@ -3226,7 +3539,7 @@ static void MatchEngineToMods(void)
     BOOL need = FALSE;
     int i;
 
-    if (g < 0 || games[g].mission == M_ALPHAS || IS_ALPHA(games[g].mission)
+    if (g < 0 || IS_ALPHA(games[g].mission)
      || games[g].mission == M_SNES || IS_CART(games[g].mission)
      || games[g].mission == M_IPK3)
     {
@@ -3337,6 +3650,20 @@ static void PadPress(WORD b)
 {
     HWND f = GetFocus();
 
+    if (in_menu)
+    {
+        // a ... button's menu takes keys
+        const WPARAM key = b & XB_UP ? VK_UP : b & XB_DOWN ? VK_DOWN
+                         : b & XB_LEFT ? VK_LEFT : b & XB_RIGHT ? VK_RIGHT
+                         : b & XB_A ? VK_RETURN : b & XB_B ? VK_ESCAPE : 0;
+
+        if (key)
+        {
+            PostMessageW(wnd, WM_KEYDOWN, key, 1);
+            PostMessageW(wnd, WM_KEYUP, key, (LPARAM) 0xc0000001);
+        }
+        return;
+    }
     if (b & XB_START)
     {
         Play();
@@ -3448,10 +3775,11 @@ static void PollPad(void)
         const WORD pressed = now & ~pad_held;
         const WORD dirs = now & (XB_UP | XB_DOWN | XB_LEFT | XB_RIGHT);
 
+        pad_held = now;     // a press may open a menu, which polls as well
         if (pressed)
         {
-            PadPress(pressed);
             pad_repeat_at = t + 400;
+            PadPress(pressed);
         }
         else if (dirs && t >= pad_repeat_at)
         {
@@ -3459,7 +3787,6 @@ static void PollPad(void)
             pad_repeat_at = t + 90;
         }
     }
-    pad_held = now;
 }
 
 // ---------------------------------------------------------------------
@@ -3490,7 +3817,8 @@ static void CreateControls(void)
     wchar_t want_game[MAX_PATH], want_version[32], want_level16[16];
     wchar_t args[MAX_PATH];
     char want_level[16];
-    int i, sel = 0;
+    BOOL gone = FALSE;
+    int i;
     LVCOLUMNW col;
 
     w_picture = Make(L"STATIC", L"", SS_OWNERDRAW, 16, 16, 480, 360,
@@ -3597,6 +3925,7 @@ static void CreateControls(void)
             }
         }
         FillEngines(e);
+        gone = want_engine[0] && e == 0;
     }
     FindGames();
     FindMods();
@@ -3607,10 +3936,10 @@ static void CreateControls(void)
     IniGet(L"level", want_level16, 16, L"");
     WideCharToMultiByte(CP_UTF8, 0, want_level16, -1, want_level, 16, NULL,
                         NULL);
-    (void) sel;
     FillGames(want_game);
     engine_by_mods = IniInt(L"engine_by_mods", 0) && CurrentEngine() > 0;
-    engine_picked = IniInt(L"engine_picked", 0);
+    engine_picked = IniInt(L"engine_picked", 0) && !gone;
+    MatchEngine();
     MatchEngineToMods();
     GameChanged(want_version, want_level);
     SetFocus(numgames > 0 ? w_play : w_quit);
@@ -3623,11 +3952,7 @@ static void DrawPicture(const DRAWITEMSTRUCT *d)
 
     if (!have_picture)
     {
-        const int g = CurrentGame();
-        const wchar_t *text = g >= 0 && games[g].mission == M_ALPHAS
-            ? L"The Doom alphas' maps\n\nPress Play and pick doom0_5.zip, "
-              L"doom0_4.zip or doom0_3.zip (or an alpha's DOOM.WAD)."
-            : L"No title picture";
+        const wchar_t *text = L"No title picture";
 
         FillRect(d->hDC, r, black);
         SetTextColor(d->hDC, RGB(200, 200, 200));
@@ -3734,10 +4059,8 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                     }
                     return 0;
                 case ID_FINDENGINE:
-                    FindEngine();
-                    return 0;
                 case ID_FINDGAME:
-                    FindPsxDisc();
+                    ListMenu((HWND) lp, LOWORD(wp) == ID_FINDENGINE);
                     return 0;
                 case ID_VERSION:
                 case ID_LEVEL:
@@ -3776,6 +4099,14 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                     ShellExecuteW(h, L"open", dir, NULL, NULL, SW_SHOWNORMAL);
                     return 0;
                 }
+            }
+            break;
+
+        case WM_CONTEXTMENU:
+            if ((HWND) wp == w_game || (HWND) wp == w_engine)
+            {
+                ListMenu((HWND) wp, (HWND) wp == w_engine);
+                return 0;
             }
             break;
 

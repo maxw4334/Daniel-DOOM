@@ -18,6 +18,7 @@
 //	[crispy] additional BOOM and MBF code pointers
 //
 
+#include "doomstat.h"
 #include "p_local.h"
 #include "m_random.h"
 #include "s_sound.h"
@@ -219,7 +220,7 @@ void A_FireOldBFG(mobj_t *mobj, player_t *player, pspdef_t *psp)
 	  // killough 8/2/98: make autoaiming prefer enemies
 	  int mask = 0;//MF_FRIEND;
 	  fixed_t slope;
-	  if (FREEAIM_NOW == FREEAIM_DIRECT)
+	  if (FREEAIM_FOR(player) == FREEAIM_DIRECT)
 	    slope = PLAYER_SLOPE(player);
 	  else
 	  do
@@ -230,7 +231,7 @@ void A_FireOldBFG(mobj_t *mobj, player_t *player, pspdef_t *psp)
 	      if (!linetarget)
 		slope = P_AimLineAttack(mo, an -= 2<<26, 16*64*FRACUNIT);//, mask);
 	      if (!linetarget)
-		slope = (FREEAIM_NOW == FREEAIM_BOTH) ? PLAYER_SLOPE(player) : 0, an = mo->angle;
+		slope = (FREEAIM_FOR(player) == FREEAIM_BOTH) ? PLAYER_SLOPE(player) : 0, an = mo->angle;
 	    }
 	  while (mask && (mask=0, !linetarget));     // killough 8/2/98
 	  an1 += an - mo->angle;

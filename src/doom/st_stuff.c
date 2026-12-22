@@ -2620,34 +2620,106 @@ void ST_DrawScoreboard(int view_y, int view_h)
     }
 }
 
+static void ScorePercent(int x, int y, int value)
+{
+    char text[16];
+
+    M_snprintf(text, sizeof(text), "%d%%", value);
+    SplitText(x, y, value < 0 ? "-" : text);
+}
+
+// How everyone shot and fared on the level, on the results screen.
+void ST_DrawStats(void)
+{
+    static const int cols[] = {80, 118, 164, 210}, cols_team[] = {80, 118, 164, 248, 210};
+    const int step = 11;
+    // harm to one's own side, where that can be
+    const boolean friendly = MP_FriendlyFire() && (!deathmatch || MP_Teams());
+    const int *const col = friendly ? cols_team : cols;
+    const int x = ORIGWIDTH / 2 - (friendly ? 148 : 130);
+    static const char *const title = "This level";
+    int i, y = 34;
+
+    SplitText(ORIGWIDTH / 2 - SplitTextWidth(title) / 2, y, title);
+    y += 2 * step;
+    SplitText(x + col[0], y, "Hits");
+    SplitText(x + col[1], y, "Dealt");
+    SplitText(x + col[2], y, "Taken");
+    SplitText(x + col[3], y, "Streak");
+    if (friendly)
+    {
+        SplitText(x + col[4], y, "Team");
+    }
+    for (i = 0; i < MAXPLAYERS; i++)
+    {
+        const mp_stats_t *const s = &mp_stats[i];
+
+        if (!playeringame[i])
+        {
+            continue;
+        }
+        y += step;
+        SplitText(x, y, MP_PlayerName(i));
+        ScorePercent(x + col[0], y, MP_HitRate(s));
+        ScoreNumber(x + col[1] + 4, y, s->dealt);
+        ScoreNumber(x + col[2] + 4, y, s->taken);
+        ScoreNumber(x + col[3] + 14, y, s->best);
+        if (friendly)
+        {
+            ScoreNumber(x + col[4] + 4, y, s->friendly);
+        }
+    }
+    y += step + step / 2;
+    {
+        static const char *const note = "Streak: kills without dying";
+        static const char *const team = "Team: harm to your own side";
+
+        SplitText(ORIGWIDTH / 2 - SplitTextWidth(note) / 2, y, note);
+        if (friendly)
+        {
+            SplitText(ORIGWIDTH / 2 - SplitTextWidth(team) / 2, y + step, team);
+        }
+    }
+}
+
 // The campaign so far, on the results screen: everyone's totals over the
 // levels finished in this game, and in co-op the share of what was there.
 void ST_DrawCampaign(void)
 {
-    static const int cols_coop[] = {92, 140, 186, 246}, cols_dm[] = {100, 160};
+    static const int cols_coop[] = {92, 140, 186, 246},
+                     cols_dm[] = {80, 126, 164, 202, 248};
     const int *const col = deathmatch ? cols_dm : cols_coop;
-    const int x = ORIGWIDTH / 2 - 136, step = 11;
+    const int x = ORIGWIDTH / 2 - (deathmatch ? 148 : 136), step = 11;
     const int seconds = totalleveltimes / TICRATE;
     mp_totals_t all;
-    char text[64];
+    mp_stats_t shooting;
+    char text[96];
     int i, y = 34;
 
     memset(&all, 0, sizeof(all));
+    memset(&shooting, 0, sizeof(shooting));
     M_snprintf(text, sizeof(text), "%s so far: %d levels, %d:%02d:%02d",
                deathmatch ? "Match" : "Campaign", mp_totals_levels,
                seconds / 3600, seconds / 60 % 60, seconds % 60);
     SplitText(ORIGWIDTH / 2 - SplitTextWidth(text) / 2, y, text);
     y += 2 * step;
     SplitText(x + col[0], y, deathmatch ? "Frags" : "Kills");
-    SplitText(x + col[1], y, deathmatch ? "Deaths" : "Items");
+    SplitText(x + col[1], y, deathmatch ? "Died" : "Items");
     if (!deathmatch)
     {
         SplitText(x + col[2], y, "Secrets");
         SplitText(x + col[3], y, "Deaths");
     }
+    else
+    {
+        SplitText(x + col[2], y, "Hits");
+        SplitText(x + col[3], y, "Dealt");
+        SplitText(x + col[4], y, "Streak");
+    }
     for (i = 0; i < MAXPLAYERS; i++)
     {
         const mp_totals_t *const t = &mp_totals[i];
+        const mp_stats_t *const s = &mp_stats_before[i];
 
         if (!playeringame[i])
         {
@@ -2662,6 +2734,13 @@ void ST_DrawCampaign(void)
             ScoreNumber(x + col[2] + 18, y, t->secrets);
             ScoreNumber(x + col[3] + 12, y, t->deaths);
         }
+        else
+        {
+            ScorePercent(x + col[2], y, MP_HitRate(s));
+            ScoreNumber(x + col[3] + 4, y, s->dealt);
+            ScoreNumber(x + col[4] + 14, y, s->best);
+        }
+        MP_AddStats(&shooting, s);
         all.kills += t->kills;
         all.items += t->items;
         all.secrets += t->secrets;
@@ -2683,6 +2762,13 @@ void ST_DrawCampaign(void)
             SplitText(x + col[i] + shift[i], y, text);
         }
         ScoreNumber(x + col[3] + 12, y, all.deaths);
+        y += step + step / 2;
+        M_snprintf(text, sizeof(text), "Hits %d%%  Dealt %d  Taken %d",
+                   MAX(0, MP_HitRate(&shooting)), shooting.dealt, shooting.taken);
+        SplitText(ORIGWIDTH / 2 - SplitTextWidth(text) / 2, y, text);
+        y += step;
+        M_snprintf(text, sizeof(text), "Best streak %d", shooting.best);
+        SplitText(ORIGWIDTH / 2 - SplitTextWidth(text) / 2, y, text);
     }
 }
 

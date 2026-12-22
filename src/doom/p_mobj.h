@@ -301,6 +301,11 @@ typedef struct mobj_s
     fixed_t		oldz;
     angle_t		oldangle;
 
+
+    // [Daniel DOOM] a player's missile that has hit something (the
+    // shooting statistics count it once)
+    boolean		counted;
+
 } mobj_t;
 
 

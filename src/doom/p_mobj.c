@@ -1481,7 +1481,7 @@ P_SpawnPlayerMissile
 
     // see which target is to be aimed at
     an = source->angle;
-    if (FREEAIM_NOW == FREEAIM_DIRECT)
+    if (FREEAIM_FOR(source->player) == FREEAIM_DIRECT)
     {
 	slope = PLAYER_SLOPE(source->player);
     }
@@ -1503,7 +1503,7 @@ P_SpawnPlayerMissile
 	if (!linetarget)
 	{
 	    an = source->angle;
-	    if (FREEAIM_NOW == FREEAIM_BOTH)
+	    if (FREEAIM_FOR(source->player) == FREEAIM_BOTH)
                slope = PLAYER_SLOPE(source->player);
 	    else
 	    slope = 0;

@@ -934,15 +934,15 @@ int WI_fragSum(int playernum)
 
 
 
-// [Daniel DOOM] games with several players, from the second level on: a
-// second page with the campaign so far
-static boolean	campaign_page;
+// [Daniel DOOM] games with several players: a second page with how everyone
+// shot and fared and, from the second level on, a third with the campaign
+static int	extra_page;	// 0 none, 1 the shooting, 2 the campaign
 
-static boolean WI_ShowCampaign(void)
+static boolean WI_NextPage(void)
 {
-    if (campaign_page || mp_totals_levels < 2 || demoplayback || demorecording)
+    if (extra_page >= (mp_totals_levels < 2 ? 1 : 2) || demoplayback || demorecording)
 	return false;
-    campaign_page = true;
+    extra_page++;
     acceleratestage = 0;
     S_StartSoundOptional(0, sfx_inttot, sfx_barexp);
     return true;
@@ -1064,7 +1064,7 @@ void WI_updateDeathmatchStats(void)
     }
     else if (dm_state == 4)
     {
-	if (acceleratestage && !WI_ShowCampaign())
+	if (acceleratestage && !WI_NextPage())
 	{
 	    S_StartSoundOptional(0, sfx_intdms, sfx_slop); // [NS] Optional inter sounds.
 
@@ -1099,9 +1099,12 @@ void WI_drawDeathmatchStats(void)
     
     // draw animated background
     WI_drawAnimatedBack(); 
-    if (campaign_page)
+    if (extra_page)
     {
-	ST_DrawCampaign();
+	if (extra_page == 1)
+	    ST_DrawStats();
+	else
+	    ST_DrawCampaign();
 	return;
     }
     WI_drawLF();
@@ -1350,7 +1353,7 @@ void WI_updateNetgameStats(void)
     }
     else if (ng_state == 10)
     {
-	if (acceleratestage && !WI_ShowCampaign())
+	if (acceleratestage && !WI_NextPage())
 	{
 	    S_StartSoundOptional(0, sfx_intnex, sfx_sgcock); // [NS] Optional inter sounds.
 	    if ( gamemode == commercial )
@@ -1383,9 +1386,12 @@ void WI_drawNetgameStats(void)
     // draw animated background
     WI_drawAnimatedBack(); 
 
-    if (campaign_page)
+    if (extra_page)
     {
-	ST_DrawCampaign();
+	if (extra_page == 1)
+	    ST_DrawStats();
+	else
+	    ST_DrawCampaign();
 	return;
     }
 
@@ -2080,7 +2086,7 @@ void WI_initVariables(wbstartstruct_t* wbstartstruct)
     RNGCHECK(wbs->pnum, 0, MAXPLAYERS);
 #endif
 
-    campaign_page = false;
+    extra_page = 0;
     acceleratestage = 0;
     cnt = bcnt = 0;
     firstrefresh = 1;

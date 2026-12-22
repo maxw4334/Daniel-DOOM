@@ -342,7 +342,7 @@ boolean PIT_CheckThing (mobj_t* thing)
     {
 	// [crispy] mobj or actual sprite height
 	const fixed_t thingheight = (tmthing->target && tmthing->target->player &&
-	                            FREEAIM_NOW == FREEAIM_DIRECT) ?
+	                            FREEAIM_FOR(tmthing->target->player) == FREEAIM_DIRECT) ?
 	                            thing->info->actualheight : thing->height;
 	// see if it went over / under
 	if (tmthing->z > thing->z + thingheight)
@@ -1169,7 +1169,7 @@ boolean PTR_ShootTraverse (intercept_t* in)
     // check angles to see if the thing can be aimed at
     dist = FixedMul (attackrange, in->frac);
     // [crispy] mobj or actual sprite height
-    thingheight = (shootthing->player && FREEAIM_NOW == FREEAIM_DIRECT) ?
+    thingheight = (shootthing->player && FREEAIM_FOR(shootthing->player) == FREEAIM_DIRECT) ?
                   th->info->actualheight : th->height;
     thingtopslope = FixedDiv (th->z+thingheight - shootz , dist);
 

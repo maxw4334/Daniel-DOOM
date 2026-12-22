@@ -761,6 +761,7 @@ P_KillMobj
     mobjtype_t	item;
     mobj_t*	mo;
 	
+    MP_Killed(target, source); // [Daniel DOOM] statistics
     target->flags &= ~(MF_SHOOTABLE|MF_FLOAT|MF_SKULLFLY);
 
     if (target->type != MT_SKULL)
@@ -960,6 +961,8 @@ P_DamageMobj
     }
     
     // player specific
+    if (!player)
+	MP_Damage(target, inflictor, source, damage); // [Daniel DOOM] statistics
     if (player)
     {
 	// end of game hell hack
@@ -979,6 +982,8 @@ P_DamageMobj
 	    return;
 	}
 	
+	MP_Damage(target, inflictor, source, damage); // [Daniel DOOM] statistics
+
 	if (player->armortype)
 	{
 	    if (player->armortype == 1)

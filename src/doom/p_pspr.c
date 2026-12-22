@@ -25,6 +25,7 @@
 
 #include "m_random.h"
 #include "p_local.h"
+#include "mp_game.h" // [Daniel DOOM]
 #include "p_haptic.h" // [Daniel DOOM]
 #include "s_sound.h"
 
@@ -635,6 +636,7 @@ A_FireMissile
 {
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     P_HapticWeapon(player); // [Daniel DOOM]
+    MP_Shot(player); // [Daniel DOOM] statistics
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);
     P_SpawnPlayerMissile (player->mo, MT_ROCKET);
 }
@@ -651,6 +653,7 @@ A_FireBFG
 {
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     P_HapticWeapon(player); // [Daniel DOOM]
+    MP_Shot(player); // [Daniel DOOM] statistics
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 
                  deh_bfg_cells_per_shot);
     P_SpawnPlayerMissile (player->mo, MT_BFG);
@@ -669,6 +672,7 @@ A_FirePlasma
 {
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     P_HapticWeapon(player); // [Daniel DOOM]
+    MP_Shot(player); // [Daniel DOOM] statistics
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);
 
     P_SetPsprite (player,
@@ -692,7 +696,7 @@ void P_BulletSlope (mobj_t*	mo)
 {
     angle_t	an;
     
-    if (FREEAIM_NOW == FREEAIM_DIRECT)
+    if (FREEAIM_FOR(mo->player) == FREEAIM_DIRECT)
     {
 	bulletslope = PLAYER_SLOPE(mo->player);
     }
@@ -710,7 +714,7 @@ void P_BulletSlope (mobj_t*	mo)
 	{
 	    an -= 2<<26;
 	    bulletslope = P_AimLineAttack (mo, an, 16*64*FRACUNIT);
-	    if (!linetarget && FREEAIM_NOW == FREEAIM_BOTH)
+	    if (!linetarget && FREEAIM_FOR(mo->player) == FREEAIM_BOTH)
 	    {
 		bulletslope = PLAYER_SLOPE(mo->player);
 	    }
@@ -752,6 +756,7 @@ A_FirePistol
 {
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     P_HapticWeapon(player); // [Daniel DOOM]
+    MP_Shot(player); // [Daniel DOOM] statistics
     S_StartSound (player->so, sfx_pistol); // [crispy] weapon sound source
 
     P_SetMobjState (player->mo, S_PLAY_ATK2);
@@ -781,6 +786,7 @@ A_FireShotgun
 	
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     P_HapticWeapon(player); // [Daniel DOOM]
+    MP_Shot(player); // [Daniel DOOM] statistics
     S_StartSound (player->so, sfx_shotgn); // [crispy] weapon sound source
     P_SetMobjState (player->mo, S_PLAY_ATK2);
 
@@ -816,6 +822,7 @@ A_FireShotgun2
 	
     if (!player) return; // [crispy] let pspr action pointers get called from mobj states
     P_HapticWeapon(player); // [Daniel DOOM]
+    MP_Shot(player); // [Daniel DOOM] statistics
     S_StartSound (player->so, sfx_dshtgn); // [crispy] weapon sound source
     P_SetMobjState (player->mo, S_PLAY_ATK2);
 
@@ -857,6 +864,7 @@ A_FireCGun
     if (!player->ammo[weaponinfo[player->readyweapon].ammo])
 	return;
     P_HapticWeapon(player); // [Daniel DOOM]
+    MP_Shot(player); // [Daniel DOOM] statistics
 		
     P_SetMobjState (player->mo, S_PLAY_ATK2);
     DecreaseAmmo(player, weaponinfo[player->readyweapon].ammo, 1);
@@ -909,6 +917,8 @@ void A_BFGSpray (mobj_t* mo)
     int			damage;
     angle_t		an;
 	
+    MP_Spray(mo); // [Daniel DOOM] statistics
+
     // offset angles from its attack angle
     for (i=0 ; i<40 ; i++)
     {
@@ -932,6 +942,7 @@ void A_BFGSpray (mobj_t* mo)
 
 	P_DamageMobj (linetarget, mo->target,mo->target, damage);
     }
+    MP_Spray(NULL);
 }
 
 
