@@ -83,7 +83,7 @@ boolean advancedemo;
 
 FILE *debugfile;
 
-static int show_endoom = 0;
+int show_endoom = 0; // [Daniel DOOM] off; in the menu
 
 void D_ConnectNetGame(void);
 void D_CheckNetGame(void);

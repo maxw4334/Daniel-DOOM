@@ -163,6 +163,7 @@ static boolean CrispyCrosshair(int option);
 static boolean CrispyCrosshairShape(int option);
 static boolean CrispyCrosshairColor(int option);
 static boolean CrispyUncapped(int option);
+static boolean CrispyEndScreen(int option);
 static boolean CrispyFpsLimit(int option);
 static boolean CrispyVsync(int option);
 static boolean CrispyNextPage(int option);
@@ -456,7 +457,7 @@ static MenuItem_t Crispness2Items[] = {
     {ITT_LRFUNC2, "SHOW PLAYER COORDS:", CrispyPlayerCoords, 0, MENU_NONE},
     {ITT_LRFUNC2, "REPORT REVEALED SECRETS:", CrispySecretMessage, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
-    {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
+    {ITT_LRFUNC2, "END SCREEN AFTER QUITTING:", CrispyEndScreen, 0, MENU_NONE},
     {ITT_EMPTY, NULL, NULL, 0, MENU_NONE},
     {ITT_EFUNC, "NEXT PAGE", CrispyNextPage, 0, MENU_NONE},
     {ITT_EFUNC, "PREV PAGE", CrispyPrevPage, 0, MENU_NONE},
@@ -2109,6 +2110,15 @@ static boolean CrispySmoothing(int option)
     return true;
 }
 
+// [Daniel DOOM] the text screen Heretic ends with
+extern int show_endoom;
+
+static boolean CrispyEndScreen(int option)
+{
+    show_endoom = !show_endoom;
+    return true;
+}
+
 static boolean CrispyUncapped(int option)
 {
     crispy->uncapped = !crispy->uncapped;
@@ -3584,6 +3594,9 @@ static void DrawCrispness2(void)
 
     // Show secret message
     DrawCrispnessMultiItem(crispy->secretmessage, 250, 115, multiitem_secretmessage, false);
+
+    // [Daniel DOOM] End screen
+    DrawCrispnessItem(show_endoom, 68 + MN_TextAWidth("END SCREEN AFTER QUITTING:") + 4, 135);
 }
 
 static void DrawCrispness3(void)
