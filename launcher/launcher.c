@@ -1196,8 +1196,9 @@ static void DirOf(const wchar_t *path, wchar_t *dir)
     }
 }
 
-static BOOL engine_by_mods;     // the ticked mods chose it, not the player
-static BOOL engine_picked;      // the player chose it with those mods ticked
+// The player chose the engine: that stands for this game, until another
+// game is chosen or the ticked mods start or stop needing UZDoom.
+static BOOL engine_picked;
 
 // "a|b|c" lists of paths in the settings.
 static BOOL IniListHas(const wchar_t *key, const wchar_t *path)
@@ -2787,6 +2788,15 @@ static void UpdateState(void)
         _snwprintf(text, MAX_PATH * 2 + 16, L"PlayStation Doom in %s, with psxdoom-uzdoom.wad",
                    engines[CurrentEngine()].name);
     }
+    else if (ext && games[g].mission != M_IPK3
+          && games[g].mission != M_HERETIC && games[g].mission != M_HEXEN
+          && games[g].mission != M_HEXDD)
+    {
+        _snwprintf(text, MAX_PATH * 2 + 16, L"%s%s%s: no Multiplayer page",
+                   engines[CurrentEngine()].name,
+                   ActorMod() != NULL ? L", for " : L"",
+                   ActorMod() != NULL ? ActorMod()->file : L"");
+    }
     else if (ext)
     {
         _snwprintf(text, MAX_PATH * 2 + 16, L"%s, run by %s", games[g].path,
@@ -2832,7 +2842,6 @@ static void SaveSettings(void)
         IniSet(L"game", games[g].path);
     }
     IniSet(L"engine", engines[CurrentEngine()].path);
-    IniSetInt(L"engine_by_mods", engine_by_mods);
     IniSetInt(L"engine_picked", engine_picked);
     ver = (int) SendMessageW(w_version, CB_GETCURSEL, 0, 0);
     IniSet(L"version", ver >= 0 && v[ver].label != NULL ? v[ver].name : L"");
@@ -3264,7 +3273,7 @@ static void Refill(const wchar_t *game, const wchar_t *engine)
     FillGames(want_game);
     if (e == 0 && want_engine[0])
     {
-        engine_picked = engine_by_mods = FALSE;     // it was taken out
+        engine_picked = FALSE;      // it was taken out
     }
     MatchEngine();
     MatchEngineToMods();
@@ -3293,7 +3302,6 @@ static void BringBack(int n)
     KeepPath(path, TRUE);
     if (mission == M_ENGINE)
     {
-        engine_by_mods = FALSE;
         engine_picked = TRUE;
         Refill(CurrentGamePath(), path);
         return;
@@ -3308,6 +3316,7 @@ static void BringBack(int n)
             KeepPath(away[i].path, TRUE);
         }
     }
+    engine_picked = FALSE;
     Refill(path, engines[CurrentEngine()].path);
 }
 
@@ -3328,6 +3337,7 @@ static void RemoveGame(void)
         }
     }
     KeepPath(games[g].path, FALSE);
+    engine_picked = FALSE;
     Refill(L"", engines[CurrentEngine()].path);
 }
 
@@ -3418,7 +3428,7 @@ static void ListMenu(HWND at, BOOL engine)
             return;
         case ID_M_REMOVEENGINE:
             KeepPath(engines[CurrentEngine()].path, FALSE);
-            engine_picked = engine_by_mods = FALSE;
+            engine_picked = FALSE;
             Refill(CurrentGamePath(), L"");
             return;
         default:
@@ -3483,7 +3493,6 @@ static void FindEngine(void)
         IniSet(L"engines", saved);
     }
     KeepPath(path, TRUE);
-    engine_by_mods = FALSE;
     engine_picked = TRUE;
     Refill(CurrentGamePath(), path);
 }
@@ -3529,12 +3538,12 @@ static void MatchEngine(void)
     }
 }
 
-// The ticked mods need UZDoom: switch to it, and back once they are not
-// ticked any more.  Only a change made here is taken back: an engine the
-// player picked stays.
+// Daniel DOOM plays everything but the ticked mods that need UZDoom, unless
+// the player picked otherwise for this game.
 
 static void MatchEngineToMods(void)
 {
+    static int last_need = -1;
     const int g = CurrentGame();
     BOOL need = FALSE;
     int i;
@@ -3550,19 +3559,15 @@ static void MatchEngineToMods(void)
     {
         need = need || (mods[i].on && IsPk7(mods[i].file));
     }
-    if (!need)
+    if (last_need >= 0 && need != last_need)
     {
         engine_picked = FALSE;
     }
-    if (need && CurrentEngine() == 0 && !engine_picked && numengines > 1)
+    last_need = need;
+    if (!engine_picked && need != (CurrentEngine() > 0)
+     && (!need || numengines > 1))
     {
-        SendMessageW(w_engine, CB_SETCURSEL, 1, 0);
-        engine_by_mods = TRUE;
-    }
-    else if (!need && engine_by_mods)
-    {
-        SendMessageW(w_engine, CB_SETCURSEL, 0, 0);
-        engine_by_mods = FALSE;
+        SendMessageW(w_engine, CB_SETCURSEL, need, 0);
     }
 }
 
@@ -3937,7 +3942,6 @@ static void CreateControls(void)
     WideCharToMultiByte(CP_UTF8, 0, want_level16, -1, want_level, 16, NULL,
                         NULL);
     FillGames(want_game);
-    engine_by_mods = IniInt(L"engine_by_mods", 0) && CurrentEngine() > 0;
     engine_picked = IniInt(L"engine_picked", 0) && !gone;
     MatchEngine();
     MatchEngineToMods();
@@ -4045,6 +4049,7 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 case ID_GAME:
                     if (HIWORD(wp) == CBN_SELCHANGE)
                     {
+                        engine_picked = FALSE;
                         MatchEngine();
                         MatchEngineToMods();
                         GameChanged(NULL, NULL);
@@ -4053,7 +4058,6 @@ static LRESULT CALLBACK WndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 case ID_ENGINE:
                     if (HIWORD(wp) == CBN_SELCHANGE)
                     {
-                        engine_by_mods = FALSE;
                         engine_picked = TRUE;
                         GameChanged(NULL, NULL);
                     }
